@@ -343,8 +343,8 @@ namespace OFScript
             // 0x518294: a character that carries the Bobby Pin (MISC 0xA) picks it; one with the key opens it
             const bool pin = npc != nullptr && mActors.itemCount(user, masterForm(0xA)) > 0;
             const bool key = lock.mKey != 0 && mActors.itemCount(user, lock.mKey) > 0; // 0x11C9350 is the player's
-            // shortcut: the pin is not put in the hand (0x8DAB40 only asks for an equip that 0x8DAE00 does later); show
-            // it when that is read
+            // shortcut: the pin is not put in the hand; 0x8DAB40 asks for it and 0x8DAE00 queues a real equip in slot 2
+            // (0x497F20), whose end was not read (R41 Q5)
             if (!key && !pin)
                 return NpcDoor::Refused;
             // 0x5183C8 to 0x518465, 0x518660 to 0x518714: picking clears the lock it has
@@ -361,9 +361,14 @@ namespace OFScript
         }
         // 0x518714: a High process whose fade is not the door's yet fades out first (0x8FE960 with state 4), and the
         // activation is not done (0x518974)
-        // shortcut: the door's open animation (0x518774 to 0x5188E5, event 0x102) is not played
         if (fades)
+        {
+            // 0x518767 to 0x5188E5: the door's open sound (its base's SNAM, +0x78 loaded at 0x517B0F) plays at the
+            // door when the door has its 3D; the door itself does not swing
+            if (!base->mOpenSound.isZeroOrUnset() && door.getRefData().getBaseNode() != nullptr)
+                playSound(base->mOpenSound.toUint32(), reference);
             return NpcDoor::Fading;
+        }
         // 0x51897B to 0x518AE1: it is put at the door's marker in the far door's cell (0x575830, 0x573800), turned to
         // the marker's heading when that cell is loaded (0x4511E0, 0x5757D0, 0x575770); the lock stays as it is
         Place far;

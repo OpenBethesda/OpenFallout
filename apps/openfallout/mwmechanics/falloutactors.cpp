@@ -932,8 +932,10 @@ namespace OFMechanics
             return;
         // NV 0x973DE0 runs over every actor with a process when the player's load ends (0x93CCA7). The actors of the
         // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
-        // shortcut: the pass runs after every door the player takes; for a door to an exterior the exe runs it from
-        // the player's update (0x93F434) on the flag 0x20000 of [player+0x410], which is not read (R22 open R)
+        // shortcut: the pass runs once after every door the player takes. The exe runs it at the end of an interior
+        // load (0x93CCA7), and from the player's update (0x93F434) once [player+0x205] is clear (0x9466D0) and the
+        // flag 0x20000 of its character controller ([controller+0x414]) is set, which 0xC6E980 sets while the
+        // controller's contact of this frame is of the kind 0xF; what that kind is was not read (R41 Q1)
         mDoorFollowers.clear();
         mDoorFrom = player.getCell();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
@@ -942,13 +944,17 @@ namespace OFMechanics
             const OFWorld::Ptr& ptr = mind->mPtr;
             if (!ptr.isInCell() || !ptr.getCellRef().getRefNum().isSet())
                 continue;
-            // 0x9549A0: its current package is of the type 1 or 7 at the player (0x881510, [process+0x128]); or it
-            // is a teammate of the player ([actor+0x18D], SetPlayerTeammate 0x8BCAF4)
-            // shortcut: the other tests of 0x9549A0 (vfunc 0x234, 0x437BF0, 0x8A6210) are not read
+            // 0x9549A0: it is not paralyzed (vfunc 0x234 = 0x8BE4F0, actor value 0x2F above 0, 0x8B9D29) nor
+            // restrained (0x437BF0, life state 5), and its current package is of the type 1 or 7 at the player
+            // (0x881510, [process+0x128]); or it is a teammate of the player ([actor+0x18D], SetPlayerTeammate
+            // 0x8BCAF4)
+            // shortcut: the last test of 0x9549A0 (0x8A6210: the running package's flag 0x10000 or its step 0xD) is
+            // not made
             const ESM4::AIPackage* package = mind->mPackage;
             const bool follows = package != nullptr
                 && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
-                && mind->mFollowing.mPlayer;
+                && mind->mFollowing.mPlayer && scripts != nullptr && !scripts->isParalyzed(ptr)
+                && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
             if (follows || teammate)
                 mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), teammate });
@@ -987,8 +993,10 @@ namespace OFMechanics
                 continue;
             // 0x8AD910 with 0x8AD1C0: the actor is put where the player is, with the player's heading, X turned to 0
             // in a loaded cell (0x5757D0, 0x575770), in the player's cell (0x573800)
-            // shortcut: the actors that follow it in turn (its ExtraFollower, placed on a line behind it and snapped
-            // to the navmesh, 0x8AD27F to 0x8AD78E) are not moved with it
+            // shortcut: the actors that follow it in turn (its ExtraFollower 0x1D, and theirs, 0x8AD27F to 0x8AD318)
+            // are not moved with it; 0x8AD1C0 puts each on a line behind it at the sum of the radii, snapped along a
+            // path when the cell is loaded (0x8AD62D to 0x8AD78E); who the engine lists as an actor's followers was not
+            // read
             Log(Debug::Info) << ptr.getCellRef().getRefId() << " comes through the door with the player";
             const OFWorld::Ptr moved = world.moveObject(ptr, there, at.asVec3(), true, true);
             world.rotateObject(
@@ -1987,10 +1995,6 @@ namespace OFMechanics
         Walk walkTo(const Frame& frame, FalloutActors::Mind& mind, const osg::Vec3f& destination, float duration,
             float arrival = 0.f, bool run = false, bool nearEnough = true, const NavMeshPather::Spot* space = nullptr)
         {
-            // shortcut: it stands while it fades out to a door (process +0x3E8 = 4), where what the exe's package and
-            // mover do meanwhile is not read (R22 open D)
-            if (mind.mFade == 4)
-                return Walk::Moving;
             // A character that is there already has arrived, whether it could walk or not
             if (nearEnough && arrival > 0.f && space == nullptr && isNear(mind.position(), destination, arrival))
             {
@@ -3219,6 +3223,15 @@ namespace OFMechanics
                 probeDoors(frame, mind, duration);
                 fadeThroughDoor(frame, mind, duration); // 0x887CF1
             }
+            else if (mind.mFade != 0)
+            {
+                // The fade is the High process's (+0x3E8; a MiddleHigh process is 0x25C bytes, 0x932268): a new level
+                // (0x9320E0) loses it with its door and alpha, and the door is not used. The 3D keeps the alpha it
+                // has (0x883800 does not call 0x8C4640)
+                mind.mFade = 0;
+                mind.mFadeDoor = 0;
+                mind.mAlpha = 1.f;
+            }
 
             // It is dead (a blow or a script killed it): it does nothing more, and its body falls, at once for one
             // that was dead when it came into view
@@ -3239,6 +3252,10 @@ namespace OFMechanics
                     thrown(frame, mind, duration);
                 continue;
             }
+            // 0x8EEF80 to 0x8EEFB5: while it fades out to a door (4) or in from one (3), its High process does nothing
+            // more this update (no package, no fight); its mover keeps its path and does nothing either (0x9DC1D7)
+            if (mind.mFade == 3 || mind.mFade == 4)
+                continue;
             mind.mSeenAlive = true;
             // It heals by its heal rate, as the player does (fallout-rules.md D.R1)
             if (frame.mScripts != nullptr)

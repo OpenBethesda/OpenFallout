@@ -102,6 +102,12 @@ namespace OFScript
         return reference != 0 && (mCombat.unconscious(reference) || mCombat.restrained(reference));
     }
 
+    bool FalloutScripts::isRestrained(const OFWorld::Ptr& actor) const
+    {
+        const FalloutScript::FormId reference = scriptReferenceOf(actor);
+        return reference != 0 && mCombat.restrained(reference);
+    }
+
     std::optional<osg::Vec3f> FalloutScripts::facingPoint(const OFWorld::Ptr& actor)
     {
         const FalloutScript::FormId target = mPresentation.facing(scriptReferenceOf(actor));

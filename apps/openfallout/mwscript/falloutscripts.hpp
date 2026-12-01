@@ -2218,6 +2218,8 @@ namespace OFScript
         /// Its life state is Unconscious (3, SetUnconscious, NV 0x8ACE10) or Restrained (5, SetRestrained, 0x8ACE50):
         /// the path handler gives it no movement (NV 0x9E2AAF to 0x9E2ACD)
         bool heldStill(const OFWorld::Ptr& actor) const;
+        /// Its life state is Restrained (5, SetRestrained, NV 0x8ACE50)
+        bool isRestrained(const OFWorld::Ptr& actor) const;
         /// Where what a script's Look told it to face is (NV process +0x2AC, its position each frame, 0x8EF49A to
         /// 0x8EF4E3); none when it faces nothing or that is not in the world
         std::optional<osg::Vec3f> facingPoint(const OFWorld::Ptr& actor);
