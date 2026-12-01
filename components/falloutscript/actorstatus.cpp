@@ -487,19 +487,24 @@ namespace FalloutScript
 
         // The two flags that make the actor run or sneak whatever its AI would have it do (the bytes at +0x124 and
         // +0x125 of the actor, FalloutNV.exe 0x5CE7B0 and 0x5CE910; the getters read them back)
+        // Both answer 1 for an actor (0x5CE7E0, 0x5CE940)
         interpreter.setHandler("SetForceRun", [&status, &world](CallContext& call) {
-            if (const FormId actor = actorOf(call, world); actor != 0)
-                status.setForceRun(actor, intArgument(call, 0) != 0);
-            return 0.0;
+            const FormId actor = actorOf(call, world);
+            if (actor == 0)
+                return 0.0;
+            status.setForceRun(actor, intArgument(call, 0) != 0);
+            return 1.0;
         });
         interpreter.setHandler("GetForceRun", [&status, &world](CallContext& call) {
             const FormId actor = actorOf(call, world);
             return actor != 0 && status.overrideOf(actor).mForceRun ? 1.0 : 0.0;
         });
         interpreter.setHandler("SetForceSneak", [&status, &world](CallContext& call) {
-            if (const FormId actor = actorOf(call, world); actor != 0)
-                status.setForceSneak(actor, intArgument(call, 0) != 0);
-            return 0.0;
+            const FormId actor = actorOf(call, world);
+            if (actor == 0)
+                return 0.0;
+            status.setForceSneak(actor, intArgument(call, 0) != 0);
+            return 1.0;
         });
         interpreter.setHandler("GetForceSneak", [&status, &world](CallContext& call) {
             const FormId actor = actorOf(call, world);

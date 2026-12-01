@@ -359,7 +359,7 @@ namespace FalloutScript
         // The player can not be their own teammate
         interpreter.setHandler("SetPlayerTeammate", [&state, &records](CallContext& call) {
             if (call.mReference != 0 && call.mReference != records.player() && records.isActor(call.mReference))
-                state.setTeammate(call.mReference, argument(call, 0) > 0);
+                state.setTeammate(call.mReference, intArgument(call, 0) != 0); // 0x5D93D3
             return 0.0;
         });
         interpreter.setHandler("GetPlayerTeammate", [&state](CallContext& call) {
@@ -367,7 +367,7 @@ namespace FalloutScript
         });
         interpreter.setHandler("SetPCEnemyofFaction", [&state](CallContext& call) {
             if (const FormId faction = formArgument(call, 0); faction != 0)
-                state.setEnemyOfFaction(faction, argument(call, 1) > 0);
+                state.setEnemyOfFaction(faction, intArgument(call, 1) != 0); // 0x5CE1DB
             return 0.0;
         });
         interpreter.setHandler("GetPCEnemyofFaction", [&state](CallContext& call) {

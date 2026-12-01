@@ -597,6 +597,18 @@ namespace
         return arguments(1).add(refArg(item));
     }
 
+    TEST(FalloutScriptEquipmentCommandsTest, the_animation_type_goes_through_the_table_of_the_games)
+    {
+        // DNAM 5 is 5 and 8 is 7 in the table 0x118A838
+        Runner setup;
+        const auto type = [&setup] { return setup.mInterpreter.call(0x106C, guard, true, {}); };
+        EXPECT_EQ(type(), 0.0);
+        setup.mSetup.mEquipment.equip(guard, pistol);
+        EXPECT_EQ(type(), 5.0);
+        setup.mSetup.mEquipment.equip(guard, rifle);
+        EXPECT_EQ(type(), 7.0);
+    }
+
     TEST(FalloutScriptEquipmentCommandsTest, a_script_equips_and_takes_off_what_the_character_carries)
     {
         Runner setup;
