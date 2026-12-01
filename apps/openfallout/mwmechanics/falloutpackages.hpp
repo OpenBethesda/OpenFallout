@@ -27,10 +27,13 @@ namespace OFMechanics
         float mRadius = 0.f;
         /// What a Use package takes: the piece of furniture that the character goes to and uses when it is there
         ESM::FormId mTarget;
-        /// The place of the package is in another space (a building and the world outside it): the character goes to
-        /// the door that leads there (the center), and is at the place, whose reference this is, when it has gone
-        /// through
+        /// The place of the package is in another space (a building and the world outside it), whose reference this is:
+        /// the path goes through the doors that lead there (TeleportDoorSearch), and the package is chosen again on
+        /// the other side
         ESM::FormId mThrough;
+        /// That space: its interior cell, or its world space
+        std::uint32_t mThroughInterior = 0;
+        std::uint32_t mThroughWorld = 0;
         /// A Stay goal near a reference: the radius of the TRAVEL done test (FalloutNV.exe 0x6768D0), whether that
         /// takes no slack, and whether the target is furniture (the test of a seated or sleeping actor, 0x676D9B)
         bool mTravel = false;

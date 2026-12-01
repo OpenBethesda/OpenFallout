@@ -117,8 +117,6 @@ namespace OFMechanics
         constexpr int failuresBeforeJump = 2;
         // A thrown actor looks for what it meets from this far above its feet
         constexpr float straightKneeHeight = 35.f;
-        /// How near to a door a character that goes through it has arrived
-        constexpr float doorArrival = 96.f;
         // A follower asks for a new path when the one it follows has gone this far from where its path ends
         constexpr float repathDistance = 150.f;
         // A follower that runs does so at this speed when its animation does not say, units a second
@@ -1380,20 +1378,18 @@ namespace OFMechanics
                     const OFWorld::Ptr reference = OFBase::Environment::get().getWorldModel()->getPtr(target);
                     if (!reference.isEmpty() && !reference.getRefData().isEnabled())
                         return false;
-                    // Only where it can go from where it is: a place in another space (a building and the world outside
-                    // it) is gone to through the door that leads there, as the characters of the games leave a building
-                    // by its door (the place may be in a cell that is not loaded). Only a package that goes to the
-                    // place and stays there does so: the others (going about the place, using furniture there) go on
-                    // as they did, which is to be left out.
+                    // A place in another space (a building and the world outside it, the place may be in a cell that
+                    // is not loaded) is gone to on a path through the doors that lead there (NV 0x6C9B20). Only a
+                    // package that goes to the place and stays there does so: the others (going about the place, using
+                    // furniture there) go on as they did, which is to be left out.
                     if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
                     {
-                        osg::Vec3f door;
                         if (goal.mBehaviour != ESM4::PackageBehaviour::Stay || frame.mScripts == nullptr
-                            || !frame.mScripts->doorTowards(mind.mPtr, target.toUint32(), door))
+                            || !frame.mScripts->spaceOfReference(
+                                target.toUint32(), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
                             return false;
-                        goal.mCenter = door;
                         goal.mThrough = target;
-                        goal.mRadius = doorArrival;
+                        goal.mRadius = falloutGoalRadius(package.mLocation.radius, goal.mBehaviour);
                         return true;
                     }
                     goal.mCenter = reference.getRefData().getPosition().asVec3();
@@ -1573,7 +1569,8 @@ namespace OFMechanics
 
         /// The way from where the actor is to the place, by the pather (NV 0x6C8E10)
         std::optional<PathFollower::Path> findPath(const Frame& frame, FalloutActors::Mind& mind,
-            const NavMeshSearch::Request& request, const osg::Vec3f& destination)
+            const NavMeshSearch::Request& request, const osg::Vec3f& destination,
+            const NavMeshPather::Spot* space = nullptr)
         {
             mind.mPartial = false;
             mind.mPathStatus.clear();
@@ -1585,8 +1582,8 @@ namespace OFMechanics
                 if (const auto nearest = NavMeshSearch::locateNearest(
                         world.mCandidates(start.mCell), start.mPoint, world.mWater(start.mCell, start.mPoint)))
                     start.mPoint = nearest->second;
-            std::optional<NavMeshPather::Path> path
-                = NavMeshPather::findPath(world, request, start, spotAt(frame, toPoint(destination), start));
+            std::optional<NavMeshPather::Path> path = NavMeshPather::findPath(
+                world, request, start, spotAt(frame, toPoint(destination), space ? *space : start));
             if (!path || path->mPoints.empty())
             {
                 mind.mPathStatus = start.mCell == 0 ? "the actor is in no loaded cell" : "the pather found no way";
@@ -1987,14 +1984,14 @@ namespace OFMechanics
         /// One frame of walking to the place, as the path handler of the executables walks it (NV 0x9E0470, 0x9E0A00).
         /// The actor is there within `arrival` units of the place (0: the request's goal radius) and may run.
         Walk walkTo(const Frame& frame, FalloutActors::Mind& mind, const osg::Vec3f& destination, float duration,
-            float arrival = 0.f, bool run = false, bool nearEnough = true)
+            float arrival = 0.f, bool run = false, bool nearEnough = true, const NavMeshPather::Spot* space = nullptr)
         {
             // shortcut: it stands while it fades out to a door (process +0x3E8 = 4), where what the exe's package and
             // mover do meanwhile is not read (R22 open D)
             if (mind.mFade == 4)
                 return Walk::Moving;
             // A character that is there already has arrived, whether it could walk or not
-            if (nearEnough && arrival > 0.f && isNear(mind.position(), destination, arrival))
+            if (nearEnough && arrival > 0.f && space == nullptr && isNear(mind.position(), destination, arrival))
             {
                 mind.mFollower.stop();
                 return Walk::Arrived;
@@ -2045,7 +2042,7 @@ namespace OFMechanics
                 NavMeshSearch::Request request = requestOf(frame, mind, arrival);
                 // 0x9DB740 / 0x9DB793: the actors around it go in the request as circles (0x9E71B0)
                 request.mAvoidObjects = mind.mFollower.avoidAround(actor, duration, request.mRadius);
-                std::optional<PathFollower::Path> path = findPath(frame, mind, request, destination);
+                std::optional<PathFollower::Path> path = findPath(frame, mind, request, destination, space);
                 if (!path)
                 {
                     mind.mPathRetry = pathRetryTime;
@@ -2060,7 +2057,7 @@ namespace OFMechanics
                 {
                     if (const std::optional<Walk> door = useEndDoor(frame, mind))
                         return *door;
-                    return mind.mPartial ? Walk::Waiting : Walk::Arrived;
+                    return mind.mPartial || space != nullptr ? Walk::Waiting : Walk::Arrived;
                 }
             }
 
@@ -2079,7 +2076,7 @@ namespace OFMechanics
                 // 0x9D5D52) takes the end of the path there too; no request here has it, read those callers to confirm
                 const osg::Vec3f end
                     = mind.mPartial ? destination : toVec(mind.mFollower.path().back().mLocation.mPoint);
-                std::optional<PathFollower::Path> path = findPath(frame, mind, request, end);
+                std::optional<PathFollower::Path> path = findPath(frame, mind, request, end, space);
                 if (!path)
                 {
                     mind.mFollower.stop();
@@ -2095,7 +2092,7 @@ namespace OFMechanics
                 {
                     if (const std::optional<Walk> door = useEndDoor(frame, mind))
                         return *door;
-                    return mind.mPartial ? Walk::Waiting : Walk::Arrived;
+                    return mind.mPartial || space != nullptr ? Walk::Waiting : Walk::Arrived;
                 }
                 out = PathFollower::Frame{};
                 result = mind.mFollower.update(actor, duration, out);
@@ -2133,8 +2130,9 @@ namespace OFMechanics
                     if (const std::optional<Walk> door = useEndDoor(frame, mind))
                         return *door;
                     // the end of a path that stops short is no arrival: the mover is finished and the package asks
-                    // for a new path from where the actor stands (NV 0x9DCD40, 0x8ED9F2)
-                    if (mind.mPartial)
+                    // for a new path from where the actor stands (NV 0x9DCD40, 0x8ED9F2); nor is the end of one that
+                    // is still in another space than its place
+                    if (mind.mPartial || space != nullptr)
                     {
                         mind.mFollower.stop();
                         return Walk::Waiting;
@@ -2350,6 +2348,8 @@ namespace OFMechanics
                     {
                         mind.mGoal.mTarget = chosen.mGoal.mTarget;
                         mind.mGoal.mThrough = chosen.mGoal.mThrough;
+                        mind.mGoal.mThroughInterior = chosen.mGoal.mThroughInterior;
+                        mind.mGoal.mThroughWorld = chosen.mGoal.mThroughWorld;
                         mind.mGoal.mCenter = chosen.mGoal.mCenter;
                         mind.mGoal.mRadius = chosen.mGoal.mRadius;
                         mind.mAtGoal = false;
@@ -2434,10 +2434,6 @@ namespace OFMechanics
             if (package == nullptr)
                 return;
             const bool done = mind.mDone.count(package) != 0;
-            // A character that has got to the door that leads to its place goes through it: it is at the place, in the
-            // cell of it, the next frame
-            if (!mind.mGoal.mThrough.isZeroOrUnset() && !done && frame.mScripts != nullptr)
-                frame.mScripts->goThrough(mind.mPtr, mind.mGoal.mThrough.toUint32());
             const bool uses = mind.mGoal.mBehaviour == ESM4::PackageBehaviour::Use;
             // Eating and sleeping are done on furniture: they are never done as such, the character stays on it
             const bool beds = package->mData.type == ESM4::Package_Eat || package->mData.type == ESM4::Package_Sleep;
@@ -2523,6 +2519,13 @@ namespace OFMechanics
                              << static_cast<int>(mind.mGoal.mCenter.z()) << ")" << (jump ? ", put there" : "");
             if (!jump)
                 return;
+            // a place in another space: it is put at the place's reference, in its cell
+            if (!mind.mGoal.mThrough.isZeroOrUnset() && frame.mScripts != nullptr)
+            {
+                frame.mScripts->goThrough(mind.mPtr, mind.mGoal.mThrough.toUint32());
+                mind.mWait = 0.f;
+                return;
+            }
             osg::Vec3f place = mind.mGoal.mCenter;
             place.z() = groundHeight(frame.mWorld, place);
             frame.mWorld.moveObject(mind.mPtr, place);
@@ -2574,7 +2577,13 @@ namespace OFMechanics
                 return arrive();
             // a TRAVEL package is done only by its done test: at the end of a path short of it the actor mover is
             // finished and the package asks for a new path from where it stands (NV 0x8ED9F2, 0x8EDB62)
-            switch (walkTo(frame, mind, mind.mGoal.mCenter, duration, mind.mGoal.mRadius, false, !travel))
+            // a place in another space: its space for the path (0x6DD280)
+            NavMeshPather::Spot elsewhere;
+            elsewhere.mInterior = mind.mGoal.mThroughInterior;
+            elsewhere.mWorld = mind.mGoal.mThroughWorld;
+            const bool through = !mind.mGoal.mThrough.isZeroOrUnset();
+            switch (walkTo(frame, mind, mind.mGoal.mCenter, duration, mind.mGoal.mRadius, false, !travel,
+                through ? &elsewhere : nullptr))
             {
                 case Walk::Arrived:
                     if (travel && !travelDone(frame, mind))

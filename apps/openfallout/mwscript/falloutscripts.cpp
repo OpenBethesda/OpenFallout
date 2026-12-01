@@ -5631,40 +5631,31 @@ namespace OFScript
         return true;
     }
 
-    bool FalloutScripts::doorTowards(const OFWorld::Ptr& actor, FalloutScript::FormId reference, osg::Vec3f& position)
+    bool FalloutScripts::spaceOfReference(
+        FalloutScript::FormId reference, osg::Vec3f& position, std::uint32_t& interior, std::uint32_t& world)
     {
         Place wanted;
-        if (actor.isEmpty() || actor.getCell() == nullptr || !whereIs(reference, wanted))
+        if (!whereIs(reference, wanted))
             return false;
-        const OFWorld::CellStore* target = cellAt(wanted);
-        if (target == nullptr)
+        const OFWorld::CellStore* cell = cellAt(wanted);
+        if (cell == nullptr)
             return false;
-        OFWorld::WorldModel* model = OFBase::Environment::get().getWorldModel();
-        const osg::Vec3f from = actor.getRefData().getPosition().asVec3();
-        float nearest = std::numeric_limits<float>::max();
-        bool found = false;
-        actor.getCell()->forEachType<ESM4::Door>([&](const OFWorld::Ptr& door) {
-            if (!door.getCellRef().getTeleport() || !door.getRefData().isEnabled())
-                return true;
-            const OFWorld::CellStore* leadsTo = model->findCell(door.getCellRef().getDestCell());
-            if (leadsTo == nullptr)
-                return true;
-            const bool sameSpace = leadsTo == target
-                || (leadsTo->isExterior() && target->isExterior()
-                    && leadsTo->getCell()->getWorldSpace() == target->getCell()->getWorldSpace());
-            if (!sameSpace)
-                return true;
-            const osg::Vec3f at = door.getRefData().getPosition().asVec3();
-            const float distance = (at - from).length();
-            if (distance < nearest)
-            {
-                nearest = distance;
-                position = at;
-                found = true;
-            }
+        position = wanted.mPosition;
+        interior = 0;
+        world = 0;
+        if (cell->isExterior())
+        {
+            const ESM::FormId* id = cell->getCell()->getWorldSpace().getIf<ESM::FormId>();
+            if (id == nullptr)
+                return false;
+            world = id->toUint32();
             return true;
-        });
-        return found;
+        }
+        const ESM::FormId* id = cell->getCell()->getId().getIf<ESM::FormId>();
+        if (id == nullptr)
+            return false;
+        interior = id->toUint32();
+        return true;
     }
 
     void FalloutScripts::goThrough(const OFWorld::Ptr& actor, FalloutScript::FormId reference)

@@ -1879,10 +1879,10 @@ namespace OFScript
         /// sound plays (the click of a switch, the swallowing at a sink) and the player drinks the water the activator
         /// holds (the consume spell of the water type: a sink or a toilet heals a little and, in hardcore, quenches)
         void activateActivator(const OFWorld::Ptr& activator, const OFWorld::Ptr& actor);
-        /// The place a character that cannot walk to the reference (it is in another cell, or outside while the
-        /// character is in a building) goes to first: the door of the cell of the actor that leads to the cell of the
-        /// reference (or to the same worldspace), the nearest one to the actor. False when no door does.
-        bool doorTowards(const OFWorld::Ptr& actor, FalloutScript::FormId reference, osg::Vec3f& position);
+        /// Where a reference is and its space, for a path to it (NV 0x6DD280: an interior's cell, else the world space
+        /// of its exterior cell); false when it is nowhere
+        bool spaceOfReference(
+            FalloutScript::FormId reference, osg::Vec3f& position, std::uint32_t& interior, std::uint32_t& world);
         /// The open state of a door (FalloutScript::OpenState, as NV 0x47B250 gives it): 0 for what is not a door
         int doorOpenState(const OFWorld::Ptr& door);
         /// The same of the door of a reference in a loaded cell, 0 for none
