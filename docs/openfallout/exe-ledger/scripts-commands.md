@@ -147,7 +147,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1086 | SameRaceAsPC | `standing.cpp:412` | `0x5C6990` | `0x59D3C0` | `0x524890` | `0x514450` | 0 | unread |  |
 | 0x1087 | SameSexAsPC | `standing.cpp:415` | `0x5C69C0` | `0x59D3E0` | `0x5248B0` | `0x514470` | 0 | unread |  |
 | 0x1088 | GetIsReference | `objectcommands.cpp:115` | `0x5C7DA0` | `0x59FBB0` | `0x525B00` | `0x510810` | 832 | confirmed | G1: thisObj and param non-null and equal |
-| 0x1089 | SetFactionRank | `actors.cpp:677` | `0x5C7E60` |  | `0x525BC0` |  | 189 | open (partly fixed in a572ae4dbb) | the rank is a signed byte (fixed); a rank at or below -2 is not read yet |
+| 0x1089 | SetFactionRank | `actors.cpp:677` | `0x5C7E60` |  | `0x525BC0` |  | 189 | differs (fixed in 5f55ee5b3d) | rank is a signed byte; below -1 the record decides membership (0x436F20; 0x436F80; 0x8B8E90) |
 | 0x108A | ModFactionRank | `standing.cpp:359` | `0x5C7F10` |  | `0x525C60` |  | 0 | unread |  |
 | 0x108B | KillActor | `actors.cpp:660` | `0x5BE2A0` |  | `0x522030` |  | 1284 | differs (open) | G2: exe refuses when 0x8BD700 says protected (flag 0x80000000, 0x8ACE90, or child); essential flag is not tested; kill may be queued; engine rule "essential does not die" is not in the exe gate |
 | 0x108C | ResurrectActor | `actorvalues.cpp:407` | `0x5BE5E0` |  | `0x531AA0` |  | 545 | open (partly fixed in ba454b84ea) | health back only when the argument is 1 (0x5be660) fixed; the rest of 0x89f780 not read |
@@ -418,7 +418,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11A8 | RemovePerk | `playerprogress.cpp:371` | `0x5D4F00` |  | `0x52C770` |  | 378 | open (partly fixed in 496d0a527d) | player only fixed; the companion list is a missing feature |
 | 0x11A9 | DisableAllActors | `actorstatus.cpp:481` | `0x5C47E0` |  | `0x533840` |  | 0 | unread | G9: exe loops process list 3; whether the player is in it not read |
 | 0x11AA | GetIsFormType | `worldcommands.cpp:306` | `0x5C4940` |  | `0x523F30` |  | 0 | unread |  |
-| 0x11AB | GetIsVoiceType | `actortraits.cpp:38` | `0x5C4A10` | `0x59F450` | `0x524040` | `0x5103F0` | 18664 | differs (open) | G2: core matches (own voice, else race voice by sex); exe has no zero guard so param 0 matches a voice of 0, and a one-entry cache on the base voice; engine returns 0 for param 0 |
+| 0x11AB | GetIsVoiceType | `actortraits.cpp:38` | `0x5C4A10` | `0x59F450` | `0x524040` | `0x5103F0` | 18664 | open (partly fixed in 92a89051c1) | no guard for a 0 argument fixed; the exe's one-entry voice cache (0x11CAB18) is not copied |
 | 0x11AC | GetPlantedExplosive | `mwscript/falloutmines.cpp:400` | `0x5C9720` | `0x5A4340` | `0x526740` | `0x513230` | 0 | stand-in |  |
 | 0x11AD | CompleteAllObjectives | `quests.cpp:462` | `0x5C9740` |  | `0x526760` |  | 170 | differs (fixed in a572ae4dbb) | the record's objectives only |
 | 0x11AE | IsActorTalkingThroughActivator | `queries.cpp:64` | `0x5D8300` | `0x5A43B0` | `0x52E150` | `0x513280` | 136 | unread | G7: exe walks a global activator list; the field compared (base+0x90) not identified |
