@@ -241,6 +241,8 @@ namespace OFMechanics
         float mDoorProbeTime = doorProbeTime;
         std::uint32_t mProbedDoor = 0;
         std::uint32_t mMove = 0; // the movement word the follower published last (0x8846E0)
+        // What the mover passed on of the handler's plan (ActorMover +0x10, 0x9DDF28): its movement this frame
+        FalloutScript::PathFollower::Point mMoved{};
         std::string mPathStatus; // why the last path asked for was not one (said when a package cannot be walked)
         bool mAtGoal = false; // a goal that stays is reached
         bool mSpoke = false; // a Dialogue package: it has said what it came to say, and is done when the lines are over
@@ -1705,14 +1707,104 @@ namespace OFMechanics
             // 0x8E5100: the box shape has a convex radius of 0.1 Havok units (0x10C72BC) around its half extents
             constexpr float convexRadius = 0.1f * 6.999125f;
             std::uint32_t found = 0;
+            // Fallout doors are World bodies (ESM4Impl::insertObjectPhysics), so the record type picks them out
             for (const OFWorld::Ptr& object :
                 frame.mWorld.getObjectsInBox(centre, osg::Quat(yaw, osg::Vec3f(0.f, 0.f, 1.f)) * attitude,
-                    half + osg::Vec3f(convexRadius, convexRadius, convexRadius), OFPhysics::CollisionType_Door))
+                    half + osg::Vec3f(convexRadius, convexRadius, convexRadius), OFPhysics::CollisionType_World))
                 // shortcut: Bullet lists the bodies it touches in its own order, not Havok's, which only matters when
                 // the box touches two doors at once
                 if (object.getType() == ESM4::Door::sRecordId && !object.getCellRef().getTeleport())
                     found = frame.mScripts->formOfReference(object);
             mind.mProbedDoor = found; // 0x8B3CB0
+        }
+
+        /// NV 0x8BE1B0 (0x885020): half the larger of its widths on the map, or of 32
+        float avoidRadius(const Frame& frame, const OFWorld::Ptr& ptr)
+        {
+            const osg::Vec3f half = frame.mWorld.getHalfExtents(ptr);
+            return 0.5f * std::max(2.f * std::max(half.x(), half.y()), 32.f);
+        }
+
+        /// An actor as the avoidance of others reads it (NV 0x9E5690, 0x9E5AE0)
+        PathFollower::Other otherOf(const Frame& frame, const FalloutActors::Mind& other, const OFWorld::Ptr& me)
+        {
+            PathFollower::Other out;
+            out.mId = frame.mScripts->formOfReference(other.mPtr);
+            out.mPosition = toPoint(other.position());
+            out.mHeading = other.mPtr.getRefData().getPosition().rot[2];
+            out.mRadius = avoidRadius(frame, other.mPtr);
+            const bool walking = other.mWalking && other.mFollower.active();
+            out.mMoving = walking && (other.mMove & 0xFu) != 0; // a finished mover has no way bits (0x9DDB70)
+            out.mRunning = walking && (other.mMove & 0x200u) != 0;
+            out.mStill = !walking || other.mFollower.path().size() < 2 || other.mFollower.waiting(); // 0x9DCB30
+            if (!out.mStill)
+                out.mDestination = other.mFollower.path().back().mLocation.mPoint;
+            out.mMoved = walking ? other.mMoved : PathFollower::Point{};
+            out.mInFurniture = frame.mScripts->usesFurniture(other.mPtr); // [actor+0x1AC] 4 (sits) or 9 (sleeps)
+            // ExtraFollower (0x8BC790): it follows me
+            out.mFollowsMe = !other.mFollowing.mPlayer && other.mFollowing.mRef.isSet()
+                && other.mFollowing.mRef == me.getCellRef().getRefNum();
+            return out;
+        }
+
+        /// The actors near enough to matter to one that walks: the others of its space that have a mind, and the
+        /// player (0x9E5A4E)
+        void othersOf(const Frame& frame, const FalloutActors::Mind& mind, PathFollower::Actor& actor)
+        {
+            if (frame.mScripts == nullptr || frame.mMinds == nullptr)
+                return;
+            const OFWorld::CellStore* cell = mind.mPtr.getCell();
+            const auto sameSpace = [&](const OFWorld::Ptr& ptr) {
+                const OFWorld::CellStore* other = ptr.getCell();
+                if (cell == nullptr || other == nullptr)
+                    return false;
+                if (!cell->isExterior() || !other->isExterior())
+                    return cell == other;
+                return cell->getCell()->getWorldSpace() == other->getCell()->getWorldSpace();
+            };
+            for (const auto& [key, other] : *frame.mMinds)
+                if (other->mPtr != mind.mPtr && other->mPtr.isInCell() && other->mPtr.getRefData().isEnabled()
+                    && !frame.mScripts->isDead(other->mPtr) && sameSpace(other->mPtr))
+                    actor.mOthers.push_back(otherOf(frame, *other, mind.mPtr));
+            const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
+            if (!player.isEmpty() && sameSpace(player))
+            {
+                PathFollower::Other out; // no mover of its own: still, with no plan (PlayerMover 0x9E9E50)
+                out.mId = frame.mScripts->formOfReference(player);
+                out.mPosition = toPoint(player.getRefData().getPosition().asVec3());
+                out.mHeading = player.getRefData().getPosition().rot[2];
+                out.mRadius = avoidRadius(frame, player);
+                actor.mPlayer = out;
+            }
+            actor.mHalfLength = frame.mWorld.getHalfExtents(mind.mPtr).y(); // 0x8852E0
+            // 0x9E5B3D: no 3D, no avoidance
+            // shortcut: the culled flag 0x100000 (HighActorCuller 0x8D6D40) is not kept, so an actor culled and more
+            // than fLODActorAvoidanceDistance from the player still avoids; read 0x8D6D90 to 0x8D6EEB to keep it
+            actor.mNoAvoidance = mind.mPtr.getRefData().getBaseNode() == nullptr;
+            // 0x9E6A05: its package's target, avoided only on a package of the type 1 (Follow)
+            if (mind.mFollowing.mRef.isSet() && !mind.mFollowing.mPlayer)
+            {
+                if (const OFWorld::Ptr target
+                    = OFBase::Environment::get().getWorldModel()->getPtr(mind.mFollowing.mRef);
+                    !target.isEmpty())
+                    actor.mPackageTarget = frame.mScripts->formOfReference(target);
+                actor.mPackageFollows = true;
+            }
+            else if (mind.mFollowing.mPlayer && !player.isEmpty())
+            {
+                actor.mPackageTarget = frame.mScripts->formOfReference(player);
+                actor.mPackageFollows = true;
+            }
+            else if (mind.mPackage != nullptr && mind.mPackage->mTarget.type == 0)
+            {
+                actor.mPackageTarget = mind.mPackage->mTarget.target;
+                actor.mPackageFollows = mind.mPackage->mData.type == 1;
+                // 0x9E55E0: the partner is that target while a Travel (6) or Accompany (7) package goes to it
+                // shortcut: the step rows 6 and 7 of the table 0x11A3FF0 are taken for those types ([pkg+0x18] is
+                // not read); read the writer of [pkg+0x18] to confirm
+                if ((mind.mPackage->mData.type == 6 || mind.mPackage->mData.type == 7) && !mind.mAtGoal)
+                    actor.mPartner = actor.mPackageTarget;
+            }
         }
 
         /// What the path follower reads of the actor (NV DetailedActorPathHandler, 0x9E0A00)
@@ -1836,7 +1928,8 @@ namespace OFMechanics
             const float walk = speedOf(false);
             const float runs = running ? speedOf(true) : walk;
 
-            const PathFollower::Actor actor = followerActor(frame, mind, *animation, walk, runs, running);
+            PathFollower::Actor actor = followerActor(frame, mind, *animation, walk, runs, running);
+            othersOf(frame, mind, actor);
             if (!mind.mFollower.active())
             {
                 if (mind.mPathRetry > 0.f)
@@ -1844,7 +1937,9 @@ namespace OFMechanics
                     mind.mPathRetry -= duration;
                     return Walk::Waiting;
                 }
-                const NavMeshSearch::Request request = requestOf(frame, mind, arrival);
+                NavMeshSearch::Request request = requestOf(frame, mind, arrival);
+                // 0x9DB740 / 0x9DB793: the actors around it go in the request as circles (0x9E71B0)
+                request.mAvoidObjects = mind.mFollower.avoidAround(actor, duration, request.mRadius);
                 std::optional<PathFollower::Path> path = findPath(frame, mind, request, destination);
                 if (!path)
                 {
@@ -1861,7 +1956,37 @@ namespace OFMechanics
             }
 
             PathFollower::Frame out;
-            const PathFollower::Result result = mind.mFollower.update(actor, duration, out);
+            PathFollower::Result result = mind.mFollower.update(actor, duration, out);
+            if (result == PathFollower::Result::Repath)
+            {
+                // 0x9E1052 to 0x9E1220: a new request from where it stands to the same end, round the circles; the
+                // search answers at once here (0x6EB9D0 without bBackgroundPathing), so the new handler takes over in
+                // state 4 and moves in the same frame (0x9DC0F1)
+                NavMeshSearch::Request request = requestOf(frame, mind, arrival);
+                request.mAvoidObjects = std::move(out.mAvoid);
+                // 0x9E112F: the end of the path; on one that stops short, the old request's goal
+                // shortcut: a goal with the location flag 2 (0x8DF000, from 0x8DE56D, 0x8DE9BF, 0x9046F9, 0x918D2C and
+                // 0x9D5D52) takes the end of the path there too; no request here has it, read those callers to confirm
+                const osg::Vec3f end
+                    = mind.mPartial ? destination : toVec(mind.mFollower.path().back().mLocation.mPoint);
+                std::optional<PathFollower::Path> path = findPath(frame, mind, request, end);
+                if (!path)
+                {
+                    mind.mFollower.stop();
+                    mind.mPathRetry = pathRetryTime;
+                    return Walk::Failed;
+                }
+                PathFollower::Start start;
+                start.mRadius = request.mRadius;
+                start.mGoalRadius = request.mGoalRadius;
+                start.mPartial = mind.mPartial;
+                start.mDoors = mind.mPathDoors;
+                if (mind.mFollower.start(std::move(*path), start, actor) == PathFollower::Result::Arrived)
+                    return mind.mPartial ? Walk::Waiting : Walk::Arrived;
+                out = PathFollower::Frame{};
+                result = mind.mFollower.update(actor, duration, out);
+            }
+            mind.mMoved = mind.mFollower.planned();
             // NV 0x9DDC00 publishes the word for the animation (0x895110), which plays the group of it at the speed of
             // the rules for the gait of the word
             animation->setPathMovement(out.mMove, (out.mMove & 0x200u) != 0 ? runs : walk);
@@ -1913,6 +2038,10 @@ namespace OFMechanics
                                          << out.mStuckAt[0] << "," << out.mStuckAt[1] << "," << out.mStuckAt[2]
                                          << ": the place is marked and the path is made again";
                     }
+                    mind.mFollower.stop();
+                    return Walk::Moving;
+                case PathFollower::Result::Repath:
+                    // the new path met others at once: the next frame asks for one from scratch
                     mind.mFollower.stop();
                     return Walk::Moving;
                 default:

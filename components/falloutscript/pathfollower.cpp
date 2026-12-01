@@ -10,6 +10,15 @@ namespace FalloutScript::PathFollower
         constexpr float pi = 3.1415927f; // 0x102B3C8
         constexpr float twoPi = 6.2831855f; // 0x101FF50
         constexpr float degree = 0.0174533f; // 0x1023128
+        // The settings of the avoidance (Pathfinding, defaults)
+        constexpr float avoidanceDetectionTime = 0.5f; // fAvoidanceDetectionTime 0x11F2B1C
+        constexpr float avoidanceDefaultWaitTime = 5.f; // 0x11F2B74
+        constexpr float avoidanceMinWaitTime = 0.25f; // 0x11F2B2C
+        constexpr float avoidanceIgnoreTime = 5.f; // 0x11F2B3C
+        constexpr float avoidanceIgnoreMinTime = 2.5f; // 0x11F2BC4
+        constexpr float avoidanceAvoidNodeCost = 2.f; // 0x11F2B5C
+        constexpr float avoidanceAvoidAllRadius = 100.f; // 0x11F2B8C
+        constexpr float avoidanceTimeCheck = 0.75f; // 0x11F2B98
 
         Point minus(const Point& a, const Point& b)
         {
@@ -43,6 +52,19 @@ namespace FalloutScript::PathFollower
             const float c = std::cos(a);
             const float s = std::sin(a);
             return { v[0] * c + v[1] * s, -v[0] * s + v[1] * c, v[2] };
+        }
+
+        float dot(const Point& a, const Point& b)
+        {
+            return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        }
+        // NV 0x457910: made a unit vector in place; its old length
+        float normalize(Point& v)
+        {
+            const float l = std::sqrt(length2(v));
+            if (l > 0.f)
+                v = { v[0] / l, v[1] / l, v[2] / l };
+            return l;
         }
 
         // The point of segment `i` at `u` from 0 to 1 (NV 0x6E9AB0)
@@ -191,6 +213,12 @@ namespace FalloutScript::PathFollower
         mState = 1; // 0x9E047C
         if (mRunStart == 0)
             mRunStart = 3; // 0x9E0489 to 0x9E0495
+        // 0x9E3438: a path made round actors takes over the old handler's ignore time and set (state 3 is 4 now)
+        if (mAvoidance == 3)
+        {
+            mAvoidance = 4;
+            mWaitBudget = 0.f;
+        }
         if (mAvoidance != 2 && mAvoidance != 4) // 0x9E04A2
         {
             mAvoidance = 1;
@@ -565,6 +593,258 @@ namespace FalloutScript::PathFollower
         return false;
     }
 
+    const Other* Follower::find(const Actor& actor, std::uint32_t id) const
+    {
+        if (actor.mPlayer && actor.mPlayer->mId == id)
+            return &*actor.mPlayer;
+        for (const Other& other : actor.mOthers)
+            if (other.mId == id)
+                return &other;
+        return nullptr;
+    }
+
+    bool Follower::sees(
+        const Actor& actor, const Other& other, const Point& dir, float reach, float cosine, float& weight) const
+    {
+        weight = 0.f;
+        if ((mAvoidance == 3 || mAvoidance == 4)
+            && std::find(mAvoided.begin(), mAvoided.end(), other.mId) != mAvoided.end())
+            return false; // 0x9E6915 to 0x9E6949
+        Point v = minus(other.mPosition, actor.mPosition);
+        const float h = actor.mHalfLength;
+        const float s = other.mRadius + reach + h; // 0x9E698E
+        if (!(length2Across(v) < s * s) || std::abs(v[2]) >= 180.f) // 0x9E69B7, 0x9E69D7 (0x104ED58)
+            return false;
+        // (0x9E69DD: a rider does not avoid its mount; nobody rides in the engine)
+        if (actor.mPackageTarget != 0 && other.mId == actor.mPackageTarget && !actor.mPackageFollows)
+            return false; // 0x9E6A05 to 0x9E6A7D
+        v[2] = 0.f;
+        float len = normalize(v);
+        const bool close = len < avoidanceAvoidAllRadius; // 0x9E6AAE
+        len = std::max(len - h, 0.f); // 0x404010
+        const float d = dot(v, dir);
+        if (!(d >= cosine) && !close) // 0x9E6AF7
+            return false;
+        // 0x9E6B0C to 0x9E6B7E: the farther, the higher the power of the cosine (the table 0x9E6B90)
+        const float t = std::clamp(len / s, 0.f, 1.f);
+        switch (static_cast<int>(t * 4.f))
+        {
+            case 1:
+                weight = d * d;
+                break;
+            case 2:
+                weight = d * d * d * d;
+                break;
+            case 3:
+            case 4:
+                weight = std::pow(d, 8.f);
+                break;
+            default:
+                weight = d;
+                break;
+        }
+        return true;
+    }
+
+    std::vector<Follower::Seen> Follower::gather(
+        const Actor& actor, float radius, bool wide, const Point& moved, float dt) const
+    {
+        std::vector<Seen> seen;
+        const Point rv = rotate(moved, actor.mHeading);
+        Point rvN = rv;
+        const float speed = normalize(rvN);
+        const float ahead = avoidanceTimeCheck * (speed / dt); // 0x9E570C
+        const float r = radius;
+        const float cosine = wide ? 0.8660254f : 0.70710677f; // 0x11A5CFC, 0x11A5CF4
+        for (const Other& other : actor.mOthers)
+        {
+            const Point v = minus(other.mPosition, actor.mPosition);
+            const float d2 = length2Across(v);
+            if (d2 > 1e6f || other.mRadius < r * 0.33f) // 0x9E5820, 0x9E5843 (0x1026998)
+                continue;
+            Point dir = rv;
+            if (other.mMoving) // 0x9E5867: against its own movement
+                dir = minus(dir, rotate(other.mMoved, other.mHeading));
+            const float rl = normalize(dir);
+            if (!(d2 <= avoidanceAvoidAllRadius * avoidanceAvoidAllRadius)) // 0x9E58DD to 0x9E598E: ahead only
+            {
+                Point w = v;
+                normalize(w);
+                if (!(dot(w, rvN) >= 0.f))
+                    continue;
+            }
+            const float reach = std::max(r + avoidanceTimeCheck * (rl / dt), avoidanceAvoidAllRadius); // 0x9E59E5
+            float weight = 0.f;
+            if (sees(actor, other, dir, reach, cosine, weight))
+                seen.push_back({ &other, weight });
+        }
+        // 0x9E5A4E: the player last, with its own way and the look ahead for a reach
+        float weight = 0.f;
+        if (actor.mPlayer && sees(actor, *actor.mPlayer, rv, ahead, cosine, weight))
+            seen.push_back({ &*actor.mPlayer, weight });
+        return seen;
+    }
+
+    int Follower::avoid(const Actor& actor, float dt, Frame& out)
+    {
+        if (actor.mNoAvoidance) // 0x9E5B3D to 0x9E5B8A
+            return 0;
+        if (mAvoidance != 2 && length2Across(mPlanned) < 0.25f) // 0x9E5BB5
+            return 0;
+        if (mAvoidance != 3 && mAvoidance != 4)
+            mAvoided.clear(); // 0x9E5BD9
+        const bool wide = (mMove & 0x200u) != 0; // a run looks along a narrower cone
+        const std::vector<Seen> seen = gather(
+            actor, mRequest.mRadius, wide, mAvoidance == 2 ? Point{ 0.f, 1.f, 0.f } : mPlanned, dt); // 0x9E5C1C
+        const auto covers = [](const Point& end, const Point& spot, float radius) { // 0x6DEEB0
+            return length2(minus(spot, end)) <= radius * radius;
+        };
+        const std::optional<Point> end
+            = mPath.empty() ? std::nullopt : std::optional<Point>(mPath.back().mLocation.mPoint);
+        bool wait = false;
+        bool sawPlayer = false;
+        std::vector<const Other*> blockers;
+        for (const Seen& entry : seen)
+        {
+            const Other& other = *entry.mOther;
+            if (actor.mPlayer && &other == &*actor.mPlayer) // 0x9E5CDB
+            {
+                if (other.mId == actor.mPartner)
+                    continue;
+                if (end && covers(*end, other.mPosition, other.mRadius)) // 0x9E5D75
+                {
+                    if (mRequest.mGiveUpWhenBlocked)
+                        return 3;
+                    mRequest.mHoldOff = false; // 0x8E7C50
+                }
+                mWaitTime += entry.mWeight * dt;
+                blockers.push_back(&other);
+                sawPlayer = true;
+                continue;
+            }
+            // 0x9E5E4D: it walks a path away, unless that path ends where this one stands
+            bool away = other.mMoving && !other.mStill;
+            if (away && other.mDestination && covers(*other.mDestination, actor.mPosition, mRequest.mRadius))
+                away = false;
+            if (away)
+            {
+                if (mAvoidance == 2)
+                    return 1;
+                mWaitTime += entry.mWeight * dt;
+                if (wide)
+                {
+                    if (other.mRunning)
+                        wait = true;
+                    else
+                        blockers.push_back(&other);
+                }
+                else if (!other.mFollowsMe)
+                {
+                    wait = true;
+                    if (avoidanceDetectionTime <= mWaitTime) // 0x9E5FE4
+                        break;
+                }
+                continue;
+            }
+            if (mAvoidance == 2)
+                continue;
+            mWaitTime += entry.mWeight * 2.f * dt; // 0x9E601F
+            if (actor.mPartner != 0 && other.mId == actor.mPartner)
+                wait = true;
+            if (end && covers(*end, other.mPosition, other.mRadius)) // 0x9E60C3
+            {
+                if (mRequest.mGiveUpWhenBlocked)
+                    return 3;
+                mRequest.mHoldOff = false;
+            }
+            blockers.push_back(&other);
+        }
+        const auto tail = [&] { // 0x9E67DC to 0x9E6815
+            if (!wait && blockers.empty())
+                mWaitTime = std::max(mWaitTime - dt, 0.f);
+            return 0;
+        };
+        if (mAvoidance == 2 || mWaitTime == 0.f)
+            return 0;
+        if (mWaitTime < avoidanceDetectionTime)
+            return tail();
+        if (wait) // 0x9E6232
+        {
+            mWaitBudget = avoidanceDefaultWaitTime;
+            mIgnoreTime = avoidanceMinWaitTime;
+            return 1;
+        }
+        if (blockers.empty())
+            return tail();
+        // 0x9E62A9: how long it goes round them
+        mIgnoreTime = mAvoidance == 4 || sawPlayer || wide ? std::max(mIgnoreTime, avoidanceIgnoreMinTime)
+                                                           : avoidanceIgnoreTime;
+        for (const Other* other : blockers)
+            if (std::find(mAvoided.begin(), mAvoided.end(), other->mId) == mAvoided.end())
+                mAvoided.push_back(other->mId);
+        const float f = wide ? 1.75f : 1.5f; // 0x1028358, 0x1016088
+        out.mAvoid.clear();
+        for (const std::uint32_t id : mAvoided) // 0x9E630D to 0x9E673B
+        {
+            const Other* other = find(actor, id);
+            if (other == nullptr)
+                continue;
+            const float m
+                = std::sqrt(length2(minus(other->mPosition, actor.mPosition))) < other->mRadius + mRequest.mRadius
+                ? 1.5f
+                : 1.f; // 0x9E64BA
+            NavMeshSearch::AvoidObject circle;
+            circle.mType = other->mInFurniture ? 0 : 2;
+            circle.mRadius = other->mInFurniture ? other->mRadius * 0.5f * f : other->mRadius * f * m;
+            // 0x53D280: where its last step takes it in a second
+            const Point step = rotate(other->mMoved, other->mHeading);
+            const Point p{ step[0] / dt, step[1] / dt, step[2] / dt };
+            if (length2(p) > other->mRadius) // 0x9E65E3, as written: a squared length against a radius
+            {
+                circle.mA = { other->mPosition[0] + p[0], other->mPosition[1] + p[1], other->mPosition[2] + p[2] };
+                circle.mCost = 2.f; // 0x10162C0
+                out.mAvoid.push_back(circle);
+            }
+            circle.mA = other->mPosition;
+            circle.mCost = avoidanceAvoidNodeCost; // 0x9E66FE
+            out.mAvoid.push_back(circle);
+        }
+        return 2;
+    }
+
+    std::vector<NavMeshSearch::AvoidObject> Follower::avoidAround(const Actor& actor, float dt, float radius)
+    {
+        // 0x9DB740: with a handler (a path being walked) the actors go in its set and it is state 3; with none
+        // (0x9DB793) only the circles are made
+        const bool handler = !mPath.empty();
+        std::vector<NavMeshSearch::AvoidObject> list;
+        if (mAvoidance == 3 || dt <= 0.f) // 0x9E71EF
+            return list;
+        const std::vector<Seen> seen = gather(actor, radius, false, Point{}, dt); // flags 0x101, no movement
+        for (const Seen& entry : seen)
+        {
+            const Other& other = *entry.mOther;
+            if (handler && std::find(mAvoided.begin(), mAvoided.end(), other.mId) == mAvoided.end())
+                mAvoided.push_back(other.mId); // 0x9E72FB
+            NavMeshSearch::AvoidObject circle;
+            circle.mType = other.mInFurniture ? 0 : 2;
+            circle.mRadius = other.mInFurniture ? 0.5f * other.mRadius * 1.5f : other.mRadius * 1.5f;
+            circle.mCost = 2.f; // both circles here (0x10162C0)
+            const Point step = rotate(other.mMoved, other.mHeading);
+            const Point p{ step[0] / dt, step[1] / dt, step[2] / dt };
+            if (length2(p) > other.mRadius) // 0x9E73DE
+            {
+                circle.mA = { other.mPosition[0] + p[0], other.mPosition[1] + p[1], other.mPosition[2] + p[2] };
+                list.push_back(circle);
+            }
+            circle.mA = other.mPosition;
+            list.push_back(circle);
+        }
+        if (handler && !seen.empty())
+            mAvoidance = 3; // 0x9E7513
+        return list;
+    }
+
     int Follower::doors(const Actor& actor)
     {
         const auto stateOf = [&](std::uint32_t door) { return actor.mDoorState ? actor.mDoorState(door) : 0; };
@@ -663,6 +943,38 @@ namespace FalloutScript::PathFollower
             cleanup();
             return Result::Moving;
         }
+        // 0x9E0DB9: it waits for the actors in its way, standing, while its budget lasts
+        if (mAvoidance == 2)
+        {
+            mWaitBudget -= dt;
+            if (mWaitBudget <= 0.f)
+            {
+                mWaitBudget = 0.f;
+                mAvoidance = 1;
+            }
+            else
+            {
+                const int r = avoid(actor, dt, out);
+                if (r == 3)
+                {
+                    cleanup();
+                    return Result::Stuck; // 0x9E0E80: the update returns 1
+                }
+                if (r == 0)
+                {
+                    mIgnoreTime -= dt;
+                    if (mIgnoreTime <= 0.f)
+                    {
+                        mWaitBudget = 0.f;
+                        mAvoidance = 1;
+                    }
+                }
+                else
+                    mIgnoreTime = avoidanceMinWaitTime; // 0x9E0E97
+            }
+            cleanup();
+            return Result::Moving;
+        }
         // 0x9E0ECE: it waits while a door it opened opens, and the path fails on one it may not open
         if (const int door = doors(actor); door != 0)
         {
@@ -684,6 +996,46 @@ namespace FalloutScript::PathFollower
         // 0x9E3520: what its movement animation moved it, else forward at its gait
         const float speed = (mMove & 0x200u) != 0 ? actor.mRunSpeed : actor.mSpeed; // 0x8A0B10 by the word
         mPlanned = actor.mRootMotion ? *actor.mRootMotion : Point{ 0.f, speed * dt, 0.f };
+        // 0x9E0F94: the actors in the way (bUseActorAvoidance 1)
+        if (!mStuck)
+        {
+            const int r = avoid(actor, dt, out);
+            if (r != 0)
+                mWaitTime = 0.f; // 0x9E0FDD
+            if (r == 1)
+            {
+                mAvoidance = 2;
+                cleanup();
+                return Result::Moving;
+            }
+            if (r == 3)
+            {
+                cleanup();
+                return Result::Stuck;
+            }
+            if (r == 2)
+            {
+                // 0x9E10D9: with no path it waits; else a path to the same end round them (0x9E1204)
+                if (mPath.empty())
+                {
+                    mAvoidance = 2;
+                    cleanup();
+                    return Result::Moving;
+                }
+                mAvoidance = 3;
+                cleanup();
+                return Result::Repath;
+            }
+        }
+        if (mAvoidance == 4) // 0x9E12DC
+        {
+            mIgnoreTime -= dt;
+            if (mIgnoreTime < 0.f)
+            {
+                mIgnoreTime = 0.f;
+                mAvoidance = 1;
+            }
+        }
         float slow = 0.f;
         const float heading = turn(actor, dt, slow);
         out.mHeading = heading;

@@ -213,4 +213,71 @@ namespace
         ASSERT_EQ(second.start({ at(0, 0), at(0, 300) }, withDoor, stuck), Result::Moving);
         EXPECT_EQ(second.update(stuck, 0.05f, frame), Result::Door);
     }
+
+    TEST(FalloutScriptPathFollowerTest, an_actor_standing_in_the_way_is_gone_round)
+    {
+        Follower follower;
+        Actor actor;
+        actor.mSpeed = 100.f;
+        Other other;
+        other.mId = 9;
+        other.mPosition = { 0.f, 150.f, 0.f };
+        other.mRadius = 30.f;
+        actor.mOthers.push_back(other);
+        ASSERT_EQ(follower.start({ at(0, 0), at(0, 400) }, Start{}, actor), Result::Moving);
+        // 0x9E601F: a standing actor counts twice its weight; past fAvoidanceDetectionTime (0.5) it is gone round
+        Frame frame;
+        Result result = Result::Moving;
+        int frames = 0;
+        for (; frames < 100 && result == Result::Moving; ++frames)
+        {
+            result = follower.update(actor, 0.05f, frame);
+            for (int k = 0; k < 3; ++k)
+                actor.mPosition[k] += frame.mMovement[k];
+        }
+        ASSERT_EQ(result, Result::Repath);
+        EXPECT_LT(frames, 20);
+        ASSERT_EQ(frame.mAvoid.size(), 1u); // it does not move: no circle ahead of it
+        EXPECT_FLOAT_EQ(frame.mAvoid[0].mA[1], 150.f);
+        EXPECT_FLOAT_EQ(frame.mAvoid[0].mRadius, 45.f); // 1.5 by its radius, farther than both radii
+        EXPECT_EQ(frame.mAvoid[0].mType, 2);
+        // the new path takes over in state 4: it does not see that actor again while the ignore time lasts
+        ASSERT_EQ(follower.start({ at(0, 0), at(80, 150), at(0, 400) }, Start{}, actor), Result::Moving);
+        EXPECT_NE(follower.update(actor, 0.05f, frame), Result::Repath);
+    }
+
+    TEST(FalloutScriptPathFollowerTest, an_actor_walking_ahead_is_waited_for)
+    {
+        Follower follower;
+        Actor actor;
+        actor.mSpeed = 100.f;
+        Other other;
+        other.mId = 9;
+        other.mPosition = { 0.f, 120.f, 0.f };
+        other.mRadius = 30.f;
+        other.mMoving = true;
+        other.mStill = false;
+        other.mMoved = { 0.f, 2.f, 0.f };
+        actor.mOthers.push_back(other);
+        ASSERT_EQ(follower.start({ at(0, 0), at(0, 400) }, Start{}, actor), Result::Moving);
+        Frame frame;
+        // 0x9E5FC7: it waits once fAvoidanceDetectionTime (0.5) of it is seen, and stands (0x9E0DB9)
+        int waited = 0;
+        for (int i = 0; i < 20; ++i)
+        {
+            ASSERT_EQ(follower.update(actor, 0.05f, frame), Result::Moving);
+            if (frame.mMovement[1] == 0.f)
+                ++waited;
+        }
+        // waiting it looks ahead with (0, 1, 0) (0x9E5C1C): one that walks away faster than that leaves its cone, and
+        // the wait ends after fAvoidanceMinWaitTime
+        EXPECT_GE(waited, 5);
+        EXPECT_LT(waited, 20);
+        // its follower is not waited for (0x8BC7D0)
+        Follower second;
+        actor.mOthers[0].mFollowsMe = true;
+        ASSERT_EQ(second.start({ at(0, 0), at(0, 400) }, Start{}, actor), Result::Moving);
+        ASSERT_EQ(second.update(actor, 0.05f, frame), Result::Moving);
+        EXPECT_GT(frame.mMovement[1], 0.f);
+    }
 }

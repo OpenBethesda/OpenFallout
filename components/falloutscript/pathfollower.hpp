@@ -28,6 +28,28 @@ namespace FalloutScript::PathFollower
     /// before. False with the end of the path when it is not found.
     bool along(const Path& path, float t, float distance, float& outT, Point& outPoint);
 
+    /// Another actor, as the avoidance reads it (NV 0x9E5690, 0x9E6900, 0x9E5AE0)
+    struct Other
+    {
+        std::uint32_t mId = 0;
+        Point mPosition{};
+        float mHeading = 0.f;
+        float mRadius = 16.f; // 0x8BE1B0
+        /// The low bits of its movement word (0x4938E0), and its run bit 0x200 (0x8846E0)
+        bool mMoving = false;
+        bool mRunning = false;
+        /// 0x8B3C50: it has no usable path, or it waits for others (+0xD0 == 2)
+        bool mStill = true;
+        /// 0x8B3860: the end of its usable path
+        std::optional<Point> mDestination;
+        /// 0x8B3D50, ActorMover +0x10: what its handler planned last, in its own frame (y ahead), a frame's worth
+        Point mMoved{};
+        /// Its furniture state (vfunc 0x214) is 4 or 9: it sits or sleeps
+        bool mInFurniture = false;
+        /// 0x8BC7D0: it is one of the walker's followers (ExtraFollower)
+        bool mFollowsMe = false;
+    };
+
     /// What the follower reads of the actor this frame
     struct Actor
     {
@@ -83,6 +105,18 @@ namespace FalloutScript::PathFollower
         std::function<bool(const Point& from, const Point& to, std::uint32_t door)> mCrossesDoor;
         /// It activates the door (NV 0x573170 with (actor, 0, 0, 1)); false when the door does not let it
         std::function<bool(std::uint32_t door)> mOpenDoor;
+        /// The actors of its space that are not the player (the list 0x11F2BF8), and the player
+        std::vector<Other> mOthers;
+        std::optional<Other> mPlayer;
+        /// 0x8BE420 to 0x8852E0: the half length of its bounds by its scale
+        float mHalfLength = 0.f;
+        /// 0x9E5B3D to 0x9E5B8A: no avoidance (no 3D, or culled more than fLODActorAvoidanceDistance from the player)
+        bool mNoAvoidance = false;
+        /// 0x9E6A05: the target of its package, and whether the package's type is 1 (it avoids its target only then)
+        std::uint32_t mPackageTarget = 0;
+        bool mPackageFollows = false;
+        /// 0x9E55E0: the target of its package while the package's step is Travel (6), when that is an actor
+        std::uint32_t mPartner = 0;
     };
 
     /// What the path request says to the follower (NV PathingRequest)
@@ -97,6 +131,8 @@ namespace FalloutScript::PathFollower
         bool mPartial = false;
         /// +0x98: no door at all (NV 0x73CB80)
         bool mNoDoors = false;
+        /// +0xAC (0x632CE0): the path fails when someone stands on its end
+        bool mGiveUpWhenBlocked = false;
         /// The doors on the triangles of the way (path +0x30)
         std::vector<std::uint32_t> mDoors;
     };
@@ -114,6 +150,8 @@ namespace FalloutScript::PathFollower
         /// The movement word it publishes (H+0x60, published by 0x9DDC00 for the animation, 0x895110): 0x100 walk,
         /// 0x200 run; 1 forward, 2 backward, 4 left, 8 right, 0x10 and 0x20 a turn on the spot to the left and right
         std::uint32_t mMove = 0;
+        /// For Result::Repath: the circles round the actors to go round (the request's avoid list, 0x6D61E0)
+        std::vector<NavMeshSearch::AvoidObject> mAvoid;
     };
 
     enum class Result
@@ -122,6 +160,8 @@ namespace FalloutScript::PathFollower
         Stuck = 1, // the path is to be made again (NV 0x9DC5E0: owner +0x6C = 7)
         TooHigh = 2, // the end is too far above or below (NV 0x9E8000)
         Door = 3,
+        /// Around the actors in the way: a path to the same end with Frame::mAvoid (NV 0x9E1052 to 0x9E1220)
+        Repath = 4,
         Arrived = 5,
     };
 
@@ -137,11 +177,23 @@ namespace FalloutScript::PathFollower
         {
             mState = 5;
             mPath.clear();
+            // the mover lets its handler go (0x9DAF80); the next path has a new one (0x9E00BB)
+            mAvoidance = 0;
+            mAvoided.clear();
+            mIgnoreTime = 0.f;
+            mWaitBudget = 0.f;
         }
         const Path& path() const { return mPath; }
+        /// It waits for the actors in its way (+0xD0 == 2, NV 0x9E2A80)
+        bool waiting() const { return mAvoidance == 2; }
+        /// The movement it planned this frame, in its own frame (+0x1C; zero on a frame it did not move)
+        const Point& planned() const { return mPlanned; }
 
         /// NV 0x9E0A00
         Result update(const Actor& actor, float dt, Frame& out);
+        /// NV 0x9E71B0 at every path search (0x9DB740): circles round the actors near it, which it then ignores a
+        /// while (state 3, then 4 on the new path)
+        std::vector<NavMeshSearch::AvoidObject> avoidAround(const Actor& actor, float dt, float radius);
 
     private:
         void advance(const Actor& actor); // NV 0x9E3D50
@@ -152,6 +204,17 @@ namespace FalloutScript::PathFollower
         float turnStep(const Actor& actor, float dt); // NV 0x9E7D70
         void chooseMove(const Actor& actor, float dt); // NV 0x9E2AA0
         int doors(const Actor& actor); // NV 0x9E20C0
+        struct Seen
+        {
+            const Other* mOther;
+            float mWeight;
+        };
+        std::vector<Seen> gather(
+            const Actor& actor, float radius, bool wide, const Point& moved, float dt) const; // NV 0x9E5690
+        bool sees(const Actor& actor, const Other& other, const Point& dir, float reach, float cosine,
+            float& weight) const; // NV 0x9E6900
+        int avoid(const Actor& actor, float dt, Frame& out); // NV 0x9E5AE0
+        const Other* find(const Actor& actor, std::uint32_t id) const;
         bool doorOnWay(const Actor& actor, std::uint32_t door) const; // NV 0x9E22D0
 
         Path mPath;
@@ -169,6 +232,9 @@ namespace FalloutScript::PathFollower
         bool mStuck = false; // +0xDE
         int mState = 5; // +0xC8
         int mAvoidance = 0; // +0xD0
+        float mIgnoreTime = 0.f; // +0x74
+        float mWaitBudget = 0.f; // +0x98
+        std::vector<std::uint32_t> mAvoided; // +0x58
         float mWaitTime = 0.f; // +0x78
         bool mKeepHeading = false; // +0xC0 with +0xC1
         bool mTurning = false; // +0xDC
