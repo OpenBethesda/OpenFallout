@@ -444,24 +444,6 @@ namespace OFScript
         return searcher;
     }
 
-    std::optional<FalloutScript::NavMeshRoute::Space> FalloutScripts::spaceOfPlaced(const ESM4::Reference& placed)
-    {
-        const ESM4::Cell* cell = mStore.get<ESM4::Cell>().search(placed.mParent);
-        if (cell == nullptr)
-            return std::nullopt;
-        if (!cell->isExterior())
-        {
-            const ESM::FormId* id = cell->mId.getIf<ESM::FormId>();
-            if (id == nullptr)
-                return std::nullopt;
-            return FalloutScript::NavMeshRoute::Space{ true, id->toUint32(), 0 };
-        }
-        const ESM::FormId* world = cell->mParent.getIf<ESM::FormId>();
-        if (world == nullptr)
-            return std::nullopt;
-        return FalloutScript::NavMeshRoute::Space{ false, 0, world->toUint32() };
-    }
-
     bool FalloutScripts::passesTeleportDoor(
         const OFWorld::Ptr& actor, FalloutScript::FormId reference, const ESM4::Reference& placed)
     {
@@ -503,41 +485,49 @@ namespace OFScript
         if (!mSpaceDoorsIndexed)
         {
             // 0x54DB50 walks the references of the space ([x+0xAC]) for those whose base is a door other than the
-            // PrisonMarker the exe makes (form 4, 0x11CA258) and that have a teleport (0x568E50)
-            // shortcut: the doors the plugins placed, where the exe walks the space's list as it is while the game
-            // runs; a door that a script moves to another space stays in its first one
+            // PrisonMarker the exe makes (form 4, 0x11CA258) and that have a teleport (0x568E50): every such door, each
+            // in the space it is in now (a script may have moved it)
             const ESM::FormId prisonMarker = ESM::FormId::fromUint32(masterForm(0x4));
             mStore.get<ESM4::Reference>().forEachPlaced([&](const ESM4::Reference& placed) {
                 if (placed.mDoor.destDoor.isZeroOrUnset() || placed.mBaseObj == prisonMarker
                     || mStore.get<ESM4::Door>().search(placed.mBaseObj) == nullptr)
                     return;
-                if (const std::optional<FalloutScript::NavMeshRoute::Space> at = spaceOfPlaced(placed))
-                    mSpaceDoors[*at].push_back(&placed);
+                mSpaceDoors.push_back(&placed);
             });
             mSpaceDoorsIndexed = true;
         }
         std::vector<FalloutScript::NavMeshRoute::SpaceDoor> doors;
-        const auto found = mSpaceDoors.find(space);
-        if (found == mSpaceDoors.end())
-            return doors;
         const auto point = [](const ESM::Position& position) {
             return FalloutScript::NavMeshSearch::Point{ position.pos[0], position.pos[1], position.pos[2] };
         };
-        for (const ESM4::Reference* placed : found->second)
+        // where a reference is now, with the moves scripts asked for (whereIs)
+        const auto liveSpace = [this](FalloutScript::FormId reference,
+                                   osg::Vec3f& position) -> std::optional<FalloutScript::NavMeshRoute::Space> {
+            std::uint32_t interior = 0;
+            std::uint32_t world = 0;
+            if (!spaceOfReference(reference, position, interior, world))
+                return std::nullopt;
+            return FalloutScript::NavMeshRoute::Space{ interior != 0, interior, world };
+        };
+        for (const ESM4::Reference* placed : mSpaceDoors)
         {
             const FalloutScript::FormId reference = placed->mId.toUint32();
             if ((placed->mFlags & ESM4::Rec_Deleted) != 0 || isDisabled(reference)) // 0x440D80, 0x440DA0
                 continue;
+            osg::Vec3f at;
+            if (liveSpace(reference, at) != space)
+                continue;
             const ESM4::Reference* linked = mStore.get<ESM4::Reference>().search(placed->mDoor.destDoor);
             if (linked == nullptr)
                 continue;
+            osg::Vec3f linkedAt;
             const std::optional<FalloutScript::NavMeshRoute::Space> target
-                = spaceOfPlaced(*linked); // 0x43A320, 0x43A2B0
+                = liveSpace(linked->mId.toUint32(), linkedAt); // 0x43A320, 0x43A2B0
             if (!target)
                 continue;
             FalloutScript::NavMeshRoute::SpaceDoor door;
             door.mDoor = reference;
-            door.mPosition = point(placed->mPos); // vfunc 0x1F4
+            door.mPosition = { at.x(), at.y(), at.z() }; // vfunc 0x1F4
             door.mTarget = *target;
             door.mLanding = point(placed->mDoor.destPos);
             door.mNear = point(linked->mDoor.destPos); // 0x568FA0

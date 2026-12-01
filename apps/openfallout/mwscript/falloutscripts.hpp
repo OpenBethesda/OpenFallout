@@ -2310,10 +2310,8 @@ namespace OFScript
         /// 0x6B891B and 0x6F38AD)
         bool passesTeleportDoor(
             const OFWorld::Ptr& actor, FalloutScript::FormId reference, const ESM4::Reference& placed);
-        /// The space a placed reference is in: its interior cell, or the world space of its exterior cell
-        std::optional<FalloutScript::NavMeshRoute::Space> spaceOfPlaced(const ESM4::Reference& placed);
         /// The placed teleport doors of each space, made the first time they are asked for
-        std::map<FalloutScript::NavMeshRoute::Space, std::vector<const ESM4::Reference*>> mSpaceDoors;
+        std::vector<const ESM4::Reference*> mSpaceDoors;
         bool mSpaceDoorsIndexed = false;
         const ESM4::Cell* cellRecordOf(const OFWorld::CellStore* cell);
         const ESM4::EncounterZone* zoneOfCell(const ESM4::Cell* cell);
