@@ -117,68 +117,61 @@ namespace OFScript
             found->second, mPerks.apply(FalloutScript::EntryPoint::ignoreBrokenLock, mPlayer, 0.0));
     }
 
-    FalloutScript::NavMeshSearch::Door FalloutScripts::doorRule(
-        const OFWorld::Ptr& actor, FalloutScript::FormId reference)
+    const ESM4::Cell* FalloutScripts::cellRecordOf(const OFWorld::CellStore* cell)
     {
-        namespace NavMeshDoors = FalloutScript::NavMeshDoors;
-        using Door = FalloutScript::NavMeshSearch::Door;
-        const OFWorld::Ptr door = findReference(reference);
-        if (door.isEmpty() || door.getCell() == nullptr)
-            return Door::Open; // 0x6A71FF: no reference
-        const FalloutScript::FormId user = scriptReferenceOf(actor);
-        // a door made while the game runs has no record of a plugin: its lock and owners are its state alone
-        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(ESM::FormId::fromUint32(reference));
-        const ESM4::Reference blank{};
-        const ESM4::Reference& placed = record != nullptr ? *record : blank;
-        const ESM4::Door* base = door.getType() == ESM4::Door::sRecordId ? door.get<ESM4::Door>()->mBase : nullptr;
-        // 0x57B460: a door whose reference has the flag 0x100
-        if (base != nullptr && (placed.mFlags & 0x100) != 0)
-            return Door::Closed;
+        const ESM::FormId* id = cell != nullptr ? cell->getCell()->getId().getIf<ESM::FormId>() : nullptr;
+        return id != nullptr ? mStore.get<ESM4::Cell>().search(*id) : nullptr;
+    }
 
-        const ESM4::Reference* partner = placed.mDoor.destDoor.isZeroOrUnset()
-            ? nullptr
-            : mStore.get<ESM4::Reference>().search(placed.mDoor.destDoor);
-        const auto cellOf = [this](const OFWorld::CellStore* cell) -> const ESM4::Cell* {
-            const ESM::FormId* id = cell != nullptr ? cell->getCell()->getId().getIf<ESM::FormId>() : nullptr;
-            return id != nullptr ? mStore.get<ESM4::Cell>().search(*id) : nullptr;
-        };
+    const ESM4::EncounterZone* FalloutScripts::zoneOfCell(const ESM4::Cell* cell)
+    {
         // 0x546C20: the cell's zone, outside its world space's (XEZN, [ws+0xD0])
-        const auto zoneOfCell = [this](const ESM4::Cell* cell) -> const ESM4::EncounterZone* {
-            if (cell == nullptr)
-                return nullptr;
-            ESM::FormId zone = cell->mEncounterZone;
-            if (zone.isZeroOrUnset() && cell->isExterior())
-                if (const ESM4::World* world = mStore.get<ESM4::World>().search(cell->mParent))
-                    zone = world->mEncounterZone;
-            return zone.isZeroOrUnset() ? nullptr : mStore.get<ESM4::EncounterZone>().search(zone);
-        };
-        const auto ownerOf = [this](FalloutScript::FormId form, int rank) {
-            NavMeshDoors::Owner owner;
-            owner.mForm = form;
-            owner.mRank = rank < 0 ? 0 : rank;
-            if (form == 0)
-                owner.mKind = NavMeshDoors::Owner::Kind::None;
-            else if (mStore.get<ESM4::Npc>().search(ESM::FormId::fromUint32(form)) != nullptr)
-                owner.mKind = NavMeshDoors::Owner::Kind::Npc;
-            else if (mStore.get<ESM4::Faction>().search(ESM::FormId::fromUint32(form)) != nullptr)
-                owner.mKind = NavMeshDoors::Owner::Kind::Faction;
-            else
-                owner.mKind = NavMeshDoors::Owner::Kind::Other;
-            return owner;
-        };
-        // 0x546A40 and 0x546AC0: a cell's owner (its own, else its zone's) with the rank of the cell
-        const auto cellOwner = [&](const ESM4::Cell* cell) {
-            if (cell == nullptr)
-                return NavMeshDoors::Owner{};
-            const ESM::FormId* id = cell->mId.getIf<ESM::FormId>();
-            FalloutScript::FormId owner = id != nullptr ? mObjectState.cellOwner(id->toUint32()) : 0;
-            if (owner == 0)
-                if (const ESM4::EncounterZone* zone = zoneOfCell(cell))
-                    owner = zone->mData.mOwner;
-            return ownerOf(owner, cell->mFactionRank);
-        };
+        if (cell == nullptr)
+            return nullptr;
+        ESM::FormId zone = cell->mEncounterZone;
+        if (zone.isZeroOrUnset() && cell->isExterior())
+            if (const ESM4::World* world = mStore.get<ESM4::World>().search(cell->mParent))
+                zone = world->mEncounterZone;
+        return zone.isZeroOrUnset() ? nullptr : mStore.get<ESM4::EncounterZone>().search(zone);
+    }
 
-        const ESM4::Cell* cell = cellOf(door.getCell());
+    FalloutScript::NavMeshDoors::Owner FalloutScripts::ownerOf(FalloutScript::FormId form, int rank)
+    {
+        using Owner = FalloutScript::NavMeshDoors::Owner;
+        Owner owner;
+        owner.mForm = form;
+        owner.mRank = rank < 0 ? 0 : rank;
+        if (form == 0)
+            owner.mKind = Owner::Kind::None;
+        else if (mStore.get<ESM4::Npc>().search(ESM::FormId::fromUint32(form)) != nullptr)
+            owner.mKind = Owner::Kind::Npc;
+        else if (mStore.get<ESM4::Faction>().search(ESM::FormId::fromUint32(form)) != nullptr)
+            owner.mKind = Owner::Kind::Faction;
+        else
+            owner.mKind = Owner::Kind::Other;
+        return owner;
+    }
+
+    FalloutScript::NavMeshDoors::Owner FalloutScripts::cellOwnerOf(const ESM4::Cell* cell)
+    {
+        // 0x546A40 and 0x546AC0: a cell's owner (its own, else its zone's) with the rank of the cell (-1 is 0)
+        if (cell == nullptr)
+            return {};
+        const ESM::FormId* id = cell->mId.getIf<ESM::FormId>();
+        FalloutScript::FormId owner = id != nullptr ? mObjectState.cellOwner(id->toUint32()) : 0;
+        if (owner == 0)
+            if (const ESM4::EncounterZone* zone = zoneOfCell(cell))
+                owner = zone->mData.mOwner;
+        return ownerOf(owner, cell->mFactionRank);
+    }
+
+    FalloutScript::NavMeshDoors::DoorLock FalloutScripts::doorContext(const OFWorld::Ptr& door,
+        FalloutScript::FormId reference, const ESM4::Reference& placed, const ESM4::Reference* partner,
+        FalloutScript::FormId* lockOf)
+    {
+        // NV 0x501D20 (the activation's) and 0x501E80 (the search's) build the same
+        namespace NavMeshDoors = FalloutScript::NavMeshDoors;
+        const ESM4::Cell* cell = cellRecordOf(door.getCell());
         NavMeshDoors::DoorLock lock;
         // 0x569160: its own lock (from its record, or one a script gave it), else its teleport partner's
         const ESM4::Reference* locked = placed.mIsLocked || mReferenceState.isLocked(reference) ? &placed
@@ -188,6 +181,8 @@ namespace OFScript
         if (locked != nullptr)
         {
             const FalloutScript::FormId lockRef = locked == &placed ? reference : locked->mId.toUint32();
+            if (lockOf != nullptr)
+                *lockOf = lockRef;
             lock.mLocked = mReferenceState.isLocked(lockRef);
             lock.mKey = locked->mKey.toUint32();
             const Interaction::Setting setting
@@ -196,13 +191,13 @@ namespace OFScript
                 mReferenceState.lockLevel(lockRef), (locked->mLockFlags & 0x04) != 0, mProgress.level(), setting);
             lock.mKeyOnly = Interaction::lockClass(level, setting) == Interaction::LockClass::Impossible; // 0x430B40
         }
-        lock.mCellOwner = cellOwner(cell);
+        lock.mCellOwner = cellOwnerOf(cell);
         if (partner != nullptr) // ctx+4, the far cell of a load door
         {
             const OFWorld::Ptr far = OFBase::Environment::get().getWorldModel()->getPtr(placed.mDoor.destDoor);
             lock.mHasDestination = !far.isEmpty() && far.getCell() != nullptr;
             if (lock.mHasDestination)
-                lock.mDestinationOwner = cellOwner(cellOf(far.getCell()));
+                lock.mDestinationOwner = cellOwnerOf(cellRecordOf(far.getCell()));
         }
         // 0x567790: its own owner, its partner's, its cell's (a door takes no zone owner of its own)
         FalloutScript::FormId owner = mObjectState.owner(reference);
@@ -233,6 +228,150 @@ namespace OFScript
             global = cell->mGlobal;
         double value = 0.0;
         lock.mGlobalSet = !global.isZeroOrUnset() && getGlobal(global.toUint32(), value) && value != 0.0;
+        return lock;
+    }
+
+    int FalloutScripts::baseFactionRank(FalloutScript::FormId actor, FalloutScript::FormId faction)
+    {
+        // 0x47D680: the first entry of the faction in the list of the base (what scripts changed is not read), else -1
+        std::vector<std::pair<FalloutScript::FormId, int>> factions;
+        if (initialFactions(actor, factions))
+            for (const auto& [form, rank] : factions)
+                if (form == faction)
+                    return rank;
+        return -1;
+    }
+
+    bool FalloutScripts::npcTrespassing(const OFWorld::Ptr& actor, bool guard)
+    {
+        // NV 0x546DA0(cell, actor), the flag [char+0x1C0] (vfunc 0x448) of a character
+        using Kind = FalloutScript::NavMeshDoors::Owner::Kind;
+        const FalloutScript::FormId user = scriptReferenceOf(actor);
+        ESM::FormId base;
+        if (guard || user == 0 || !baseOf(user, base) || mStore.get<ESM4::Npc>().search(base) == nullptr)
+            return false; // vfunc 0x304, vfunc 0x218
+        const ESM4::Cell* cell = cellRecordOf(actor.getCell());
+        const FalloutScript::NavMeshDoors::Owner owner = cellOwnerOf(cell);
+        // 0x5443E0: the bits 0x20 and 0x40 of the cell; 0x546AA0: a global of the cell
+        if (owner.mKind == Kind::None || (cell->mCellFlags & 0x60) != 0 || !cell->mGlobal.isZeroOrUnset())
+            return false;
+        if (owner.mKind == Kind::Npc)
+            return owner.mForm != base.toUint32();
+        if (owner.mKind == Kind::Faction)
+            return baseFactionRank(user, owner.mForm) < owner.mRank;
+        return false;
+    }
+
+    bool FalloutScripts::npcOpensDoor(const OFWorld::Ptr& actor, FalloutScript::FormId reference)
+    {
+        using Kind = FalloutScript::NavMeshDoors::Owner::Kind;
+        const OFWorld::Ptr door = findReference(reference);
+        const FalloutScript::FormId user = scriptReferenceOf(actor);
+        if (door.isEmpty() || door.getType() != ESM4::Door::sRecordId || user == 0)
+            return false;
+        // 0x57330B: a destroyed door takes the activation and does nothing
+        if (mReferenceState.isDestroyed(reference))
+            return true;
+        // 0x573341: an actor does not open a door that has no name
+        const ESM4::Door* base = door.get<ESM4::Door>()->mBase;
+        if (base == nullptr || base->mFullName.empty())
+            return false;
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(ESM::FormId::fromUint32(reference));
+        const ESM4::Reference blank{};
+        const ESM4::Reference& placed = record != nullptr ? *record : blank;
+        if ((placed.mFlags & 0x100) != 0) // 0x57B460
+            return false;
+        // 0x573408: only the parents of XAPR may open a door with the bit 1 of XAPD (0x41EB60, 0x41E7B0)
+        if ((placed.mActivateParentFlags & 1) != 0
+            && std::none_of(placed.mActivateParents.begin(), placed.mActivateParents.end(),
+                [user](ESM::FormId parent) { return parent.toUint32() == user; }))
+            return false;
+        // 0x573512: the bit 1 of XACT clear gives the activation to the script (0x565870), and the door does not open
+        // unless the script activates it (an absent XACT reads 1, 0x41B395)
+        if (placed.mHasActionFlags && (placed.mActionFlags & 1) == 0)
+        {
+            activated(door, actor);
+            return false;
+        }
+        // 0x5180B0: one in a piece of furniture does not (0x5181F2: process +0x140 with the state [actor+0x1AC])
+        if (furnitureKindOf(actor) != 0)
+            return false;
+
+        const ESM4::Reference* partner = placed.mDoor.destDoor.isZeroOrUnset()
+            ? nullptr
+            : mStore.get<ESM4::Reference>().search(placed.mDoor.destDoor);
+        FalloutScript::FormId lockRef = 0;
+        const FalloutScript::NavMeshDoors::DoorLock lock = doorContext(door, reference, placed, partner, &lockRef);
+        ESM::FormId actorBase;
+        baseOf(user, actorBase);
+        const ESM4::Npc* npc = mStore.get<ESM4::Npc>().search(actorBase);
+        bool guard = false; // vfunc 0x304: the class flag 0x02
+        if (npc != nullptr)
+            if (const ESM4::Class* type = mStore.get<ESM4::Class>().search(npc->mClass))
+                guard = (type->mFo3Flags & 0x02) != 0;
+        // 0x518E60 then 0x501FD0 with (1, 1), for an in-cell door (a follower's pass is for load doors only, 0x518EB2)
+        const auto passes = [&] {
+            if (npcTrespassing(actor, guard)) // vfunc 0x448
+                return true;
+            if (!lock.mHasLock || !lock.mLocked) // 0x501FEA, 0x502001 (0x5021A0: bit 1 of the lock)
+                return true;
+            // 0x50202D: the owner of the actor's own cell takes it (0x546CA0, a character only)
+            const FalloutScript::NavMeshDoors::Owner here = cellOwnerOf(cellRecordOf(actor.getCell()));
+            if (npc != nullptr
+                && ((here.mKind == Kind::Npc && here.mForm == actorBase.toUint32())
+                    || (here.mKind == Kind::Faction && baseFactionRank(user, here.mForm) >= here.mRank)))
+                return true;
+            // 0x5021C0(ctx, actor, 1): the door's owner
+            const FalloutScript::NavMeshDoors::Owner& owner = lock.mOwner;
+            if (owner.mKind != Kind::None)
+            {
+                if (owner.mForm == actorBase.toUint32())
+                    return true;
+                if (owner.mKind == Kind::Faction ? baseFactionRank(user, owner.mForm) >= owner.mRank : lock.mGlobalSet)
+                    return true;
+            }
+            // 0x5020D1: a guard on a package of the type 0x15, which the engine makes none of (see doorRule)
+            return false;
+        };
+        if (!passes())
+        {
+            // 0x518294: a character that carries the Bobby Pin (MISC 0xA) picks it; one with the key opens it
+            const bool pin = npc != nullptr && mActors.itemCount(user, masterForm(0xA)) > 0;
+            const bool key = lock.mKey != 0 && mActors.itemCount(user, lock.mKey) > 0; // 0x11C9350 is the player's
+            // shortcut: the pin is not put in the hand (0x8DAB40 only asks for an equip that 0x8DAE00 does later); show
+            // it when that is read
+            if (!key && !pin)
+                return false;
+        }
+        // 0x518AE3: the lock it has (its own or its partner's) is opened, then 0x47A560 opens the door
+        if (lock.mHasLock && lockRef != 0)
+            mReferenceState.unlock(lockRef);
+        activateDoor(door);
+        return true;
+    }
+
+    FalloutScript::NavMeshSearch::Door FalloutScripts::doorRule(
+        const OFWorld::Ptr& actor, FalloutScript::FormId reference)
+    {
+        namespace NavMeshDoors = FalloutScript::NavMeshDoors;
+        using Door = FalloutScript::NavMeshSearch::Door;
+        const OFWorld::Ptr door = findReference(reference);
+        if (door.isEmpty() || door.getCell() == nullptr)
+            return Door::Open; // 0x6A71FF: no reference
+        const FalloutScript::FormId user = scriptReferenceOf(actor);
+        // a door made while the game runs has no record of a plugin: its lock and owners are its state alone
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(ESM::FormId::fromUint32(reference));
+        const ESM4::Reference blank{};
+        const ESM4::Reference& placed = record != nullptr ? *record : blank;
+        const ESM4::Door* base = door.getType() == ESM4::Door::sRecordId ? door.get<ESM4::Door>()->mBase : nullptr;
+        // 0x57B460: a door whose reference has the flag 0x100
+        if (base != nullptr && (placed.mFlags & 0x100) != 0)
+            return Door::Closed;
+
+        const ESM4::Reference* partner = placed.mDoor.destDoor.isZeroOrUnset()
+            ? nullptr
+            : mStore.get<ESM4::Reference>().search(placed.mDoor.destDoor);
+        const NavMeshDoors::DoorLock lock = doorContext(door, reference, placed, partner, nullptr);
 
         // 0x502670: the searcher
         NavMeshDoors::Searcher searcher;
@@ -244,7 +383,7 @@ namespace OFScript
         if (npc != nullptr)
             if (const ESM4::Class* type = mStore.get<ESM4::Class>().search(npc->mClass))
                 searcher.mGuardClass = (type->mFo3Flags & 0x02) != 0;
-        searcher.mRank = [this, user](std::uint32_t faction) { return mActors.factionRank(user, faction); };
+        searcher.mRank = [this, user](std::uint32_t faction) { return baseFactionRank(user, faction); };
         searcher.mCarries = [this, user](std::uint32_t item) { return mActors.itemCount(user, item) > 0; };
         // +8 (0x8A61B0): a package of the type 0x15, which the games make only while they run (no plugin package
         // has it); the engine makes none
@@ -252,10 +391,8 @@ namespace OFScript
         bool picking = false;
         if (!NavMeshDoors::passesLock(lock, searcher, masterForm(0xA), picking)) // MISC 0xA: Bobby Pin
             return Door::Closed;
-        // 0x518000: the base flag Minimal Use (FNAM 0x08), or what SetMinimalUse made it
-        // shortcut: SetMinimalUse 0 on a base whose record has the flag does not clear it; keep a set/unset state when
-        // a script needs that
-        if (base != nullptr && ((base->mDoorFlags & 0x08) != 0 || mWorldState.minimalUse(base->mId.toUint32())))
+        // 0x518000: the base flag Minimal Use (FNAM 0x08), as SetMinimalUse left it
+        if (base != nullptr && mWorldState.minimalUse(base->mId.toUint32(), (base->mDoorFlags & 0x08) != 0))
             return Door::Costly;
         return Door::Open;
     }

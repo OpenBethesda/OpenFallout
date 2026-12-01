@@ -236,6 +236,9 @@ namespace OFPhysics
             int collisionMask) const; ///< get handles this object collides with
         std::vector<ContactPoint> getCollisionsPoints(
             const OFWorld::ConstPtr& ptr, int collisionGroup, int collisionMask) const;
+        /// The objects of the groups of the mask that a box touches, as an actor's body would
+        std::vector<OFWorld::Ptr> getObjectsInBox(
+            const osg::Vec3f& centre, const osg::Quat& rotation, const osg::Vec3f& halfExtents, int mask) const;
         osg::Vec3f traceDown(const OFWorld::Ptr& ptr, const osg::Vec3f& position, float maxHeight);
 
         /// @param ignore Optional, a list of Ptr to ignore in the list of results. targets are actors to filter for,

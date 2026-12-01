@@ -132,7 +132,8 @@ namespace FalloutScript
         void setEaten(FormId corpse, bool eaten);
         bool eaten(FormId corpse) const;
         void setMinimalUse(FormId doorBase, bool minimal);
-        bool minimalUse(FormId doorBase) const;
+        /// What SetMinimalUse made the base, else the flag of its record (`recorded`)
+        bool minimalUse(FormId doorBase, bool recorded) const;
         void setLastExteriorDoor(FormId door);
         FormId lastExteriorDoor() const;
         void setAlwaysSubtitles(FormId actor, bool always);

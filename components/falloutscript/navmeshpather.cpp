@@ -849,6 +849,7 @@ namespace FalloutScript::NavMeshPather
                         mPath.mPoints.push_back(point);
                         mPath.mDoors.push_back(0);
                     }
+                    mPath.mDoorRefs.insert(mPath.mDoorRefs.end(), way.mDoors.begin(), way.mDoors.end());
                     if (way.mFound)
                         break;
                     for (const auto& edge : way.mNarrow)
@@ -1093,6 +1094,38 @@ namespace FalloutScript::NavMeshPather
     bool walk(const World& world, const Spot& from, const Point& to, Spot* out, const Crossing& filter)
     {
         return walkOn(world, from, to, nullptr, false, false, out, &filter);
+    }
+
+    bool crossesDoor(const World& world, const Spot& from, const Point& to, std::uint32_t door)
+    {
+        const auto doorOf = [&](const Place& place) -> std::optional<std::uint32_t> {
+            const Mesh* mesh = world.mMeshes(place.mMesh);
+            if (mesh == nullptr || (mesh->mTriangles[place.mTriangle].mFlags & NavMeshSearch::Flag_Door) == 0)
+                return std::nullopt;
+            for (const auto& [triangle, handle] : mesh->mDoors) // 0x699AF0: the first entry of the triangle
+                if (triangle == place.mTriangle)
+                    return handle;
+            return std::nullopt;
+        };
+        Spot start = from;
+        bool all = false; // +0xA
+        if (resolve(world, start) && hasTriangle(world, start)) // 0x6DD6F0, 0x691140(0x1000)
+            all = (world.mMeshes(start.mMesh)->mTriangles[*start.mTriangle].mFlags & NavMeshSearch::Flag_Door) != 0;
+        bool entered = false; // +8
+        bool left = false; // +9
+        // 0x9E26D0: a side counts when its triangle is a door triangle of this door; the filter never stops the walk
+        walk(world, from, to, nullptr, [&](const Place& a, const Place& b) {
+            const bool onA = doorOf(a) == door;
+            const bool onB = doorOf(b) == door;
+            if (!onA || !onB)
+                all = false;
+            if (onA && !onB)
+                left = true;
+            if (onB && !onA)
+                entered = true;
+            return true;
+        });
+        return entered || left || all; // 0x9E25D2 to 0x9E25E8
     }
 
     std::optional<Path> findPath(const World& world, const Request& request, Spot start, Spot goal)

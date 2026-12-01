@@ -46,6 +46,7 @@
 #include <components/nifbullet/havokshape.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/sceneutil/positionattitudetransform.hpp>
 
 #include <osg/Quat>
 
@@ -103,6 +104,9 @@ namespace OFMechanics
         // How long it waits before it asks for a path again, after there was none, and before it tries again to go
         // where it could not
         constexpr float pathRetryTime = 1.f;
+        /// fINIDetectDoorsForPathingTime:Pathing (NV 0x11E029C, an INI setting): the door probe runs every 0.8 to 1.2
+        /// times it
+        constexpr float doorProbeTime = 0.5f;
         constexpr float giveUpTime = 10.f;
         // A package that scripts wait for and has had no path for this long is logged once (the navigator makes its
         // mesh as the player goes about, and a character in a cell that it does not make one for waits for ever)
@@ -231,6 +235,12 @@ namespace OFMechanics
         bool mWalking = false; // it goes to mDestination
         bool mFleeing = false; // mDestination is a place to run to from the target of its fight, not the target
         bool mPartial = false; // the path it follows stops short of mDestination
+        std::vector<std::uint32_t> mPathDoors; // the doors on the triangles of that path (path +0x30)
+        // The door probe: its timer (process +0x438, first the setting, 0x8E507A) and the door it found last
+        // (ActorMover +0x2C)
+        float mDoorProbeTime = doorProbeTime;
+        std::uint32_t mProbedDoor = 0;
+        std::uint32_t mMove = 0; // the movement word the follower published last (0x8846E0)
         std::string mPathStatus; // why the last path asked for was not one (said when a package cannot be walked)
         bool mAtGoal = false; // a goal that stays is reached
         bool mSpoke = false; // a Dialogue package: it has said what it came to say, and is done when the lines are over
@@ -1563,6 +1573,7 @@ namespace OFMechanics
                 return std::nullopt;
             }
             mind.mPartial = path->mPartial;
+            mind.mPathDoors = std::move(path->mDoorRefs);
             return std::move(path->mPoints);
         }
 
@@ -1626,9 +1637,18 @@ namespace OFMechanics
                     continue;
                 const ESM::RefId space = cellStore->isExterior() ? cellStore->getCell()->getWorldSpace() : ESM::RefId();
                 cellStore->forEachType<ESM4::Door>([&](const OFWorld::Ptr& door) {
-                    if (door.getCellRef().getTeleport() || !door.getRefData().isEnabled()
-                        || door.getRefData().isDeletedByContentFile() || door.getRefData().getBaseNode() == nullptr)
+                    if (door.getCellRef().getTeleport())
                         return true;
+                    // A door that loses its 3D (disabled, deleted) is no obstacle any more (vfunc 0x1CC 0x5702E0 and
+                    // the removal 0x55A430 call 0x6C0C80 and 0x6C1060)
+                    if (!door.getRefData().isEnabled() || door.getRefData().isDeletedByContentFile()
+                        || door.getRefData().getBaseNode() == nullptr)
+                    {
+                        const std::uint32_t reference = scripts.formOfReference(door);
+                        if (reference != 0)
+                            navMeshes.setDoor(reference, *id, space, {}, false);
+                        return true;
+                    }
                     const int state = scripts.doorOpenState(door);
                     if (state == 0)
                         return true;
@@ -1642,6 +1662,57 @@ namespace OFMechanics
                 });
             }
             navMeshes.doorsMarked();
+        }
+
+        /// NV 0x8E51B0: the door probe of a High actor, every 0.4 to 0.6 seconds: a box ahead of it in the way it moves
+        /// finds the in-cell door it is about to walk into, the last one the box touches (0x8E5539 to 0x8E55FC)
+        void probeDoors(const Frame& frame, FalloutActors::Mind& mind, float duration)
+        {
+            mind.mDoorProbeTime -= duration;
+            if (mind.mDoorProbeTime > 0.f) // 0x8E5216
+                return;
+            // 0x476B70 with 0.8 and 1.2
+            const float factor = 0.8f + 0.4f * static_cast<float>(mind.mRandom.below(1u << 20)) / (1u << 20);
+            mind.mDoorProbeTime = factor * doorProbeTime;
+            osg::Vec3f half;
+            const SceneUtil::PositionAttitudeTransform* root = mind.mPtr.getRefData().getBaseNode();
+            if (frame.mScripts == nullptr || root == nullptr || !frame.mWorld.getDoorProbe(mind.mPtr, half))
+                return; // 0x8E5260 to 0x8E52D7: no BSBound, no 3D
+            // 0x8E534E to 0x8E547C: the box's near face at the actor, on its feet, its length along the way it moves
+            float yaw = 0.f;
+            osg::Vec3f offset(0.f, half.y(), half.z());
+            if ((mind.mMove & 2u) != 0)
+            {
+                yaw = osg::PI;
+                offset = osg::Vec3f(0.f, -half.y(), half.z());
+            }
+            else if ((mind.mMove & 4u) != 0)
+            {
+                yaw = osg::PI_2;
+                offset = osg::Vec3f(-half.y(), 0.f, half.z());
+            }
+            else if ((mind.mMove & 8u) != 0)
+            {
+                yaw = -osg::PI_2;
+                offset = osg::Vec3f(half.y(), 0.f, half.z());
+            }
+            // 0x62C250: with the world transform of its 3D, whose scale moves the box again
+            const osg::Quat& attitude = root->getAttitude();
+            const osg::Vec3f centre = root->getPosition()
+                + attitude
+                    * osg::Vec3f(offset.x() * root->getScale().x(), offset.y() * root->getScale().y(),
+                        offset.z() * root->getScale().z());
+            // 0x8E5100: the box shape has a convex radius of 0.1 Havok units (0x10C72BC) around its half extents
+            constexpr float convexRadius = 0.1f * 6.999125f;
+            std::uint32_t found = 0;
+            for (const OFWorld::Ptr& object :
+                frame.mWorld.getObjectsInBox(centre, osg::Quat(yaw, osg::Vec3f(0.f, 0.f, 1.f)) * attitude,
+                    half + osg::Vec3f(convexRadius, convexRadius, convexRadius), OFPhysics::CollisionType_Door))
+                // shortcut: Bullet lists the bodies it touches in its own order, not Havok's, which only matters when
+                // the box touches two doors at once
+                if (object.getType() == ESM4::Door::sRecordId && !object.getCellRef().getTeleport())
+                    found = frame.mScripts->formOfReference(object);
+            mind.mProbedDoor = found; // 0x8B3CB0
         }
 
         /// What the path follower reads of the actor (NV DetailedActorPathHandler, 0x9E0A00)
@@ -1694,6 +1765,20 @@ namespace OFMechanics
             }
             // (byte +0x104, riding: there are no mounts)
             actor.mMoving = animation.movementLeads();
+            // The door the probe found, for the door machine (0x9E20C0)
+            actor.mDoor = mind.mProbedDoor;
+            if (frame.mScripts != nullptr && mind.mProbedDoor != 0)
+            {
+                OFScript::FalloutScripts* scripts = frame.mScripts;
+                const OFWorld::Ptr ptr = mind.mPtr;
+                actor.mDoorState = [scripts](std::uint32_t door) { return scripts->doorOpenStateOf(door); };
+                actor.mCrossesDoor = [&frame, ptr](const PathFollower::Point& from, const PathFollower::Point& to,
+                                         std::uint32_t door) {
+                    return NavMeshPather::crossesDoor(
+                        patherWorld(frame, ptr), spotOf(frame, ptr, osg::Vec3f(from[0], from[1], from[2])), to, door);
+                };
+                actor.mOpenDoor = [scripts, ptr](std::uint32_t door) { return scripts->npcOpensDoor(ptr, door); };
+            }
             return actor;
         }
 
@@ -1770,6 +1855,7 @@ namespace OFMechanics
                 start.mRadius = request.mRadius;
                 start.mGoalRadius = request.mGoalRadius;
                 start.mPartial = mind.mPartial; // path byte +0x40: it ends 40 short (0x9E063D)
+                start.mDoors = mind.mPathDoors;
                 if (mind.mFollower.start(std::move(*path), start, actor) == PathFollower::Result::Arrived)
                     return mind.mPartial ? Walk::Waiting : Walk::Arrived;
             }
@@ -1779,6 +1865,7 @@ namespace OFMechanics
             // NV 0x9DDC00 publishes the word for the animation (0x895110), which plays the group of it at the speed of
             // the rules for the gait of the word
             animation->setPathMovement(out.mMove, (out.mMove & 0x200u) != 0 ? runs : walk);
+            mind.mMove = out.mMove;
             const ESM::Position& position = mind.mPtr.getRefData().getPosition();
             if (std::abs(out.mHeading - position.rot[2]) > 1e-6f)
                 frame.mWorld.rotateObject(
@@ -2869,6 +2956,9 @@ namespace OFMechanics
             const ProcessLevel level = tiers.levelOf(mind.mPtr);
             if (level != ProcessLevel::High && level != ProcessLevel::MiddleHigh)
                 continue;
+            // 0x96DC3F: the probe of the High actors (0x8E4E50 makes it for a High process only)
+            if (level == ProcessLevel::High)
+                probeDoors(frame, mind, duration);
 
             // It is dead (a blow or a script killed it): it does nothing more, and its body falls, at once for one
             // that was dead when it came into view

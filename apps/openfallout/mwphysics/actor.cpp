@@ -121,6 +121,18 @@ namespace OFPhysics
         mStepHeight = static_cast<float>(body.mStepHeight);
     }
 
+    bool Actor::getDoorProbe(osg::Vec3f& halfExtents) const
+    {
+        if (!mCharacterShape.mHasModel)
+            return false;
+        const FalloutScript::CharacterBody::Point& b = mCharacterShape.mBound.mHalfExtents;
+        const double s = static_cast<double>(mBuiltScale) * mCharacterShape.mSize; // 0x567400
+        const double length = b.mZ >= b.mY ? b.mY * 2.5 : b.mY; // 0x8E4EFE to 0x8E4F18
+        halfExtents = osg::Vec3f(
+            static_cast<float>(0.5 * b.mX * s), static_cast<float>(length * s), static_cast<float>(b.mZ * s));
+        return true;
+    }
+
     Actor::~Actor()
     {
         mTaskScheduler->removeCollisionObject(mCollisionObject.get());

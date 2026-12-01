@@ -517,6 +517,13 @@ namespace OFBase
         /// 0xC6E280, bit 1 of [ctrl+0x414]); false when it has none
         virtual bool getBodyRadius(const OFWorld::ConstPtr& actor, float& radius, bool& lying) const = 0;
 
+        /// The half extents of an actor's door probe in game units (FalloutNV.exe 0x8E4EDB); false when it has none
+        virtual bool getDoorProbe(const OFWorld::ConstPtr& actor, osg::Vec3f& halfExtents) const = 0;
+
+        /// The objects of the collision groups of the mask (OFPhysics::CollisionType) that a box touches
+        virtual std::vector<OFWorld::Ptr> getObjectsInBox(
+            const osg::Vec3f& centre, const osg::Quat& rotation, const osg::Vec3f& halfExtents, int mask) const = 0;
+
         /// Export scene graph to a file and return the filename.
         /// \param ptr object to export scene graph for (if empty, export entire scene graph)
         virtual std::filesystem::path exportSceneGraph(const OFWorld::Ptr& ptr) = 0;

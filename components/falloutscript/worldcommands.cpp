@@ -126,12 +126,13 @@ namespace FalloutScript
 
     void WorldState::setMinimalUse(FormId doorBase, bool minimal)
     {
-        mSwitches.set(keyOf("MinimalUse", doorBase), minimal ? 1 : 0);
+        mSwitches.set(keyOf("MinimalUse", doorBase), minimal ? 1 : -1);
     }
 
-    bool WorldState::minimalUse(FormId doorBase) const
+    bool WorldState::minimalUse(FormId doorBase, bool recorded) const
     {
-        return mSwitches.get(keyOf("MinimalUse", doorBase)) != 0;
+        const auto value = mSwitches.get(keyOf("MinimalUse", doorBase));
+        return value == 0 ? recorded : value > 0;
     }
 
     void WorldState::setLastExteriorDoor(FormId door)

@@ -2802,6 +2802,18 @@ namespace OFWorld
         return true;
     }
 
+    bool World::getDoorProbe(const ConstPtr& actor, osg::Vec3f& halfExtents) const
+    {
+        const OFPhysics::Actor* body = mPhysics->getActor(actor);
+        return body != nullptr && body->getDoorProbe(halfExtents);
+    }
+
+    std::vector<Ptr> World::getObjectsInBox(
+        const osg::Vec3f& centre, const osg::Quat& rotation, const osg::Vec3f& halfExtents, int mask) const
+    {
+        return mPhysics->getObjectsInBox(centre, rotation, halfExtents, mask);
+    }
+
     std::filesystem::path World::exportSceneGraph(const Ptr& ptr)
     {
         auto file = mUserDataPath / "openfallout.osgt";

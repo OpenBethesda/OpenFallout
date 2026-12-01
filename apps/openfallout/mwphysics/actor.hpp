@@ -87,6 +87,11 @@ namespace OFPhysics
         float getBodyRadius() const { return mBodyRadius; }
         bool isLying() const { return mLying; }
 
+        /// The half extents of the box of the door probe in game units (FalloutNV.exe 0x8E4EDB to 0x8E4F60): the
+        /// BSBound's by the scale, half as wide, and 2.5 times as long when the bound is not longer than it is high;
+        /// false for a character with no skeleton, which has no BSBound and no probe (process vfunc 0x5F0)
+        bool getDoorProbe(osg::Vec3f& halfExtents) const;
+
         /**
          * Returns the half extents of the collision body (not scaled)
          */

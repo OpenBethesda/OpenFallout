@@ -170,4 +170,47 @@ namespace
             EXPECT_EQ(frame.mMove, i < 5 ? 0x101u : 0x201u);
         }
     }
+
+    TEST(FalloutScriptPathFollowerTest, a_closed_door_on_the_way_is_opened_and_waited_for)
+    {
+        Follower follower;
+        Actor actor;
+        actor.mSpeed = 100.f;
+        int state = 3; // closed
+        int opened = 0;
+        std::vector<std::pair<Point, Point>> walks;
+        actor.mDoor = 7;
+        actor.mDoorState = [&](std::uint32_t) { return state; };
+        actor.mCrossesDoor = [&](const Point& from, const Point& to, std::uint32_t) {
+            walks.emplace_back(from, to);
+            return to[1] > 200.f;
+        };
+        actor.mOpenDoor = [&](std::uint32_t) {
+            ++opened;
+            state = 2; // opening
+            return true;
+        };
+        ASSERT_EQ(follower.start({ at(0, 0), at(0, 300) }, Start{}, actor), Result::Moving);
+        Frame frame;
+        // 0x9E2469: the path in halves of a point, from its start; 0x9E0ED9: state 1 waits with no movement
+        EXPECT_EQ(follower.update(actor, 0.05f, frame), Result::Moving);
+        EXPECT_EQ(opened, 1);
+        EXPECT_EQ(walks.size(), 2u);
+        EXPECT_FLOAT_EQ(frame.mMovement[1], 0.f);
+        // open: it goes on
+        state = 1;
+        EXPECT_EQ(walk(follower, actor, 400), Result::Arrived);
+        EXPECT_EQ(opened, 1);
+        // a door of the way's triangles (path +0x30) needs no walk; one that does not open fails the path
+        Follower second;
+        Actor stuck = actor;
+        stuck.mPosition = { 0.f, 0.f, 0.f };
+        state = 3;
+        stuck.mOpenDoor = [](std::uint32_t) { return false; };
+        stuck.mCrossesDoor = [](const Point&, const Point&, std::uint32_t) { return false; };
+        Start withDoor;
+        withDoor.mDoors = { 7 };
+        ASSERT_EQ(second.start({ at(0, 0), at(0, 300) }, withDoor, stuck), Result::Moving);
+        EXPECT_EQ(second.update(stuck, 0.05f, frame), Result::Door);
+    }
 }

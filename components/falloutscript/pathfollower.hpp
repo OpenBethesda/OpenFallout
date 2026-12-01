@@ -78,8 +78,9 @@ namespace FalloutScript::PathFollower
         std::uint32_t mDoor = 0;
         /// A door's state (NV 0x47B250): 0 none, 1 open, 2 opening, 3 closed, 4 closing
         std::function<int(std::uint32_t door)> mDoorState;
-        /// The door is on the way it walks (NV 0x9E22D0)
-        std::function<bool(std::uint32_t door)> mDoorOnWay;
+        /// A walk on the map from one point to another goes over the door (NV 0x9E2690 with 0x6D7490, from the
+        /// actor's cell)
+        std::function<bool(const Point& from, const Point& to, std::uint32_t door)> mCrossesDoor;
         /// It activates the door (NV 0x573170 with (actor, 0, 0, 1)); false when the door does not let it
         std::function<bool(std::uint32_t door)> mOpenDoor;
     };
@@ -96,6 +97,8 @@ namespace FalloutScript::PathFollower
         bool mPartial = false;
         /// +0x98: no door at all (NV 0x73CB80)
         bool mNoDoors = false;
+        /// The doors on the triangles of the way (path +0x30)
+        std::vector<std::uint32_t> mDoors;
     };
 
     /// What the follower does this frame
@@ -149,6 +152,7 @@ namespace FalloutScript::PathFollower
         float turnStep(const Actor& actor, float dt); // NV 0x9E7D70
         void chooseMove(const Actor& actor, float dt); // NV 0x9E2AA0
         int doors(const Actor& actor); // NV 0x9E20C0
+        bool doorOnWay(const Actor& actor, std::uint32_t door) const; // NV 0x9E22D0
 
         Path mPath;
         Start mRequest;

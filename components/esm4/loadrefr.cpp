@@ -95,6 +95,34 @@ void ESM4::Reference::load(ESM4::Reader& reader)
             case ESM::fourCC("XEZN"):
                 reader.getFormId(mEncounterZone);
                 break;
+            case ESM::fourCC("XAPD"): // 1 byte, or 4 (0x415722)
+            {
+                if (subHdr.dataSize == 1)
+                    reader.get(mActivateParentFlags);
+                else if (subHdr.dataSize == 4)
+                {
+                    std::uint32_t flags = 0;
+                    reader.get(flags);
+                    mActivateParentFlags = static_cast<std::uint8_t>(flags);
+                }
+                else
+                    reader.skipSubRecordData();
+                break;
+            }
+            case ESM::fourCC("XAPR"): // a reference and a delay
+            {
+                if (subHdr.dataSize != 8)
+                {
+                    reader.skipSubRecordData();
+                    break;
+                }
+                ESM::FormId parent;
+                float delay = 0.f;
+                reader.getFormId(parent);
+                reader.get(delay);
+                mActivateParents.push_back(parent);
+                break;
+            }
             case ESM::fourCC("XESP"):
             {
                 reader.getFormId(mEsp.parent);
@@ -188,9 +216,8 @@ void ESM4::Reference::load(ESM4::Reader& reader)
             {
                 if (subHdr.dataSize == 4)
                 {
-                    uint32_t data;
-                    reader.get(data);
-                    // std::cout << "REFR XACT " << std::hex << (int)data << std::endl;
+                    reader.get(mActionFlags);
+                    mHasActionFlags = true;
                     break;
                 }
 
@@ -375,8 +402,6 @@ void ESM4::Reference::load(ESM4::Reader& reader)
             case ESM::fourCC("PDTO"):
             case ESM::fourCC("SCHR"):
             case ESM::fourCC("SCTX"):
-            case ESM::fourCC("XAPD"):
-            case ESM::fourCC("XAPR"):
             case ESM::fourCC("XCVL"):
             case ESM::fourCC("XCZA"):
             case ESM::fourCC("XCZC"):

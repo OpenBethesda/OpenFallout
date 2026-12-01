@@ -117,6 +117,13 @@ namespace ESM4
         /// Fallout, XEZN: its own encounter zone (NV extra data 0x74, 0x567D20), none when it takes its cell's
         ESM::FormId mEncounterZone;
         std::int32_t mFactionRank = -1;
+        /// XACT: the bit 1 (use the default activation), 4 (open) and 8 (open by default) of ExtraAction (NV 0x414923)
+        bool mHasActionFlags = false;
+        std::uint32_t mActionFlags = 0;
+        /// XAPD: bit 1, only the parents of XAPR may activate it (FalloutNV.exe 0x41EB60, ExtraActivateRef +0x14)
+        std::uint8_t mActivateParentFlags = 0;
+        /// XAPR: the references that may activate it (ExtraActivateRef +0xC, 0x415966; each with a delay)
+        std::vector<ESM::FormId> mActivateParents;
 
         bool mIsMapMarker = false;
         std::uint16_t mMapMarker{ 0 };

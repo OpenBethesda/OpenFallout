@@ -68,6 +68,8 @@ namespace FalloutScript::NavMeshPather
     {
         std::vector<WayPoint> mPoints;
         std::vector<std::uint32_t> mDoors;
+        /// +0x30: the doors on the triangles of the ways of the smoother (0x6AD770), read by 0x9E2660
+        std::vector<std::uint32_t> mDoorRefs;
         /// +0x40: the path stops short of the goal (setter 0x6C9FA0)
         bool mPartial = false;
     };
@@ -82,6 +84,11 @@ namespace FalloutScript::NavMeshPather
     /// NV 0x6DD6F0: the mesh of a place and, when there is one, its triangle under the place; false when it is on no
     /// usable mesh
     bool resolve(const World& world, Spot& spot);
+
+    /// NV 0x9E2690 with 0x6D7490: a walk from a place to a point goes over the triangles of a door (0x1000, the door
+    /// of mesh +0x68): it starts on one of any door (0x9E25B6), or a crossing has the door on one side only
+    /// (0x9E26D0 sets +8 or +9), or every crossing has it on both sides
+    bool crossesDoor(const World& world, const Spot& from, const Point& to, std::uint32_t door);
 
     /// NV 0x6C8E10 with 0x6C8F50 and 0x6CA0E0: the path from `start` to `goal`, or nothing
     std::optional<Path> findPath(const World& world, const Request& request, Spot start, Spot goal);

@@ -182,4 +182,26 @@ namespace
         ASSERT_TRUE(back);
         EXPECT_FLOAT_EQ(back->mPoints.front().mTangent[0], 0.f);
     }
+
+    TEST(FalloutScriptNavMeshPatherTest, a_walk_goes_over_a_door_when_it_enters_leaves_or_stays_on_its_triangles)
+    {
+        Fixture fixture(grid(1, 3, 1));
+        for (const std::uint16_t t : { 2, 3 }) // the middle square
+        {
+            fixture.mMesh.mTriangles[t].mFlags |= NavMeshSearch::Flag_Door;
+            fixture.mMesh.mDoors.emplace_back(t, 7u);
+        }
+        const auto crosses = [&](float fromX, float toX, std::uint32_t door) {
+            return NavMeshPather::crossesDoor(fixture.mWorld, fixture.at(fromX, 50.f), { toX, 50.f, 0.f }, door);
+        };
+        // 0x9E26D0: into or out of the door's triangles
+        EXPECT_TRUE(crosses(20.f, 280.f, 7));
+        EXPECT_TRUE(crosses(150.f, 280.f, 7));
+        EXPECT_FALSE(crosses(20.f, 280.f, 8));
+        EXPECT_FALSE(crosses(220.f, 280.f, 7));
+        // 0x9E25B6: a start on a door triangle counts for any door until a crossing is not on the door both sides
+        EXPECT_TRUE(crosses(130.f, 180.f, 7));
+        EXPECT_FALSE(crosses(130.f, 180.f, 8));
+        EXPECT_TRUE(crosses(105.f, 110.f, 8));
+    }
 }

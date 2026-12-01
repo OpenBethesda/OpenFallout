@@ -548,6 +548,23 @@ namespace FalloutScript::PathFollower
         mMove = lo | hi;
     }
 
+    bool Follower::doorOnWay(const Actor& actor, std::uint32_t door) const
+    {
+        if (!actor.mCrossesDoor)
+            return false;
+        if (mPath.empty()) // 0x9E2304: from where it is to its waypoint
+            return actor.mCrossesDoor(actor.mPosition, mWaypoint, door);
+        // 0x9E2660: a door of the way
+        if (std::find(mRequest.mDoors.begin(), mRequest.mDoors.end(), door) != mRequest.mDoors.end())
+            return true;
+        // 0x9E2469 to 0x9E2640: the whole path from its start in halves of a point (0x1011588), where it is or not
+        const float last = static_cast<float>(mPath.size()) - 1.f;
+        for (float t = 0.f; t < last; t += 0.5f)
+            if (actor.mCrossesDoor(pointAt(mPath, t), pointAt(mPath, t + 0.5f), door))
+                return true;
+        return false;
+    }
+
     int Follower::doors(const Actor& actor)
     {
         const auto stateOf = [&](std::uint32_t door) { return actor.mDoorState ? actor.mDoorState(door) : 0; };
@@ -557,7 +574,7 @@ namespace FalloutScript::PathFollower
                 // (0x9E20C0 also asks the reference's vfunc 0xF0, which every reference answers true)
                 if (actor.mDoor == 0 || stateOf(actor.mDoor) != 3 || mRequest.mNoDoors)
                     return 0;
-                if (!actor.mDoorOnWay || !actor.mDoorOnWay(actor.mDoor))
+                if (!doorOnWay(actor, actor.mDoor))
                     return 0;
                 if (!actor.mOpenDoor || !actor.mOpenDoor(actor.mDoor))
                     mDoorStep = 2; // 0x9E21B1

@@ -72,6 +72,7 @@
 #include <components/falloutscript/messagecommands.hpp>
 #include <components/falloutscript/movement.hpp>
 #include <components/falloutscript/music.hpp>
+#include <components/falloutscript/navmeshdoors.hpp>
 #include <components/falloutscript/navmeshsearch.hpp>
 #include <components/falloutscript/objectcommands.hpp>
 #include <components/falloutscript/objects.hpp>
@@ -129,7 +130,10 @@ namespace ESM4
 {
     struct AIPackage;
     struct Armor;
+    struct Cell;
     struct Creature;
+    struct EncounterZone;
+    struct Reference;
     struct IdleAnimation;
     struct Weapon;
 }
@@ -1873,6 +1877,11 @@ namespace OFScript
         bool doorTowards(const OFWorld::Ptr& actor, FalloutScript::FormId reference, osg::Vec3f& position);
         /// The open state of a door (FalloutScript::OpenState, as NV 0x47B250 gives it): 0 for what is not a door
         int doorOpenState(const OFWorld::Ptr& door);
+        /// The same of the door of a reference in a loaded cell, 0 for none
+        int doorOpenStateOf(FalloutScript::FormId door) { return doorOpenState(findReference(door)); }
+        /// A character that is not the player activates an in-cell door on its way (NV 0x573170 with (actor, 0, 0, 1)
+        /// and the door's 0x5180B0): true when the door lets it, and then it opens
+        bool npcOpensDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door);
         /// The actor goes through a door to the reference: it is put at the place of the reference, in its cell (the
         /// cell may not be loaded; the character is there when it is)
         void goThrough(const OFWorld::Ptr& actor, FalloutScript::FormId reference);
@@ -2266,6 +2275,18 @@ namespace OFScript
         bool setGlobal(FalloutScript::FormId global, double value) override;
 
     private:
+        // The lock context of a door (NV 0x501D20): its lock (its own, else its teleport partner's; `lockOf` gets the
+        // reference that has it), owners, ranks and global
+        FalloutScript::NavMeshDoors::DoorLock doorContext(const OFWorld::Ptr& door, FalloutScript::FormId reference,
+            const ESM4::Reference& placed, const ESM4::Reference* partner, FalloutScript::FormId* lockOf);
+        const ESM4::Cell* cellRecordOf(const OFWorld::CellStore* cell);
+        const ESM4::EncounterZone* zoneOfCell(const ESM4::Cell* cell);
+        FalloutScript::NavMeshDoors::Owner ownerOf(FalloutScript::FormId form, int rank);
+        FalloutScript::NavMeshDoors::Owner cellOwnerOf(const ESM4::Cell* cell);
+        /// The rank of the actor in the faction by the list of its base (NV 0x47D680), -1 when it is not in it
+        int baseFactionRank(FalloutScript::FormId actor, FalloutScript::FormId faction);
+        /// A character that is not a guard is in a cell whose owner it does not belong to (NV 0x546DA0)
+        bool npcTrespassing(const OFWorld::Ptr& actor, bool guard);
         FalloutScript::Instance* findInstance(FalloutScript::FormId owner) override;
         void log(std::string_view message) override;
         FalloutScript::FormId player() override { return mPlayer; }

@@ -14,6 +14,7 @@
 #include <BulletCollision/CollisionDispatch/btCollisionObject.h>
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 #include <BulletCollision/CollisionDispatch/btDefaultCollisionConfiguration.h>
+#include <BulletCollision/CollisionShapes/btBoxShape.h>
 #include <BulletCollision/CollisionShapes/btBvhTriangleMeshShape.h>
 #include <BulletCollision/CollisionShapes/btConeShape.h>
 #include <BulletCollision/CollisionShapes/btCylinderShape.h>
@@ -370,6 +371,24 @@ namespace OFPhysics
         resultCallback.m_collisionFilterMask = collisionMask;
         mTaskScheduler->contactTest(me, resultCallback);
         return resultCallback.mResult;
+    }
+
+    std::vector<OFWorld::Ptr> PhysicsSystem::getObjectsInBox(
+        const osg::Vec3f& centre, const osg::Quat& rotation, const osg::Vec3f& halfExtents, int mask) const
+    {
+        btBoxShape shape(Misc::Convert::toBullet(halfExtents));
+        btCollisionObject box;
+        box.setCollisionShape(&shape);
+        box.setWorldTransform(btTransform(Misc::Convert::toBullet(rotation), Misc::Convert::toBullet(centre)));
+        ContactTestResultCallback resultCallback(&box);
+        resultCallback.m_collisionFilterGroup = CollisionType_Actor;
+        resultCallback.m_collisionFilterMask = mask;
+        mTaskScheduler->contactTest(&box, resultCallback);
+        std::vector<OFWorld::Ptr> objects;
+        for (const ContactPoint& contact : resultCallback.mResult)
+            if (std::find(objects.begin(), objects.end(), contact.mObject) == objects.end())
+                objects.push_back(contact.mObject);
+        return objects;
     }
 
     std::vector<OFWorld::Ptr> PhysicsSystem::getCollisions(
