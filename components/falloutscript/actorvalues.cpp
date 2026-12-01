@@ -30,6 +30,39 @@ namespace FalloutScript
             return amount;
         }
 
+        /// Karma and experience: flag 0x4000 of the actor value table (registered at 0x66EFE0), which the set, mod,
+        /// force, damage and restore commands refuse (0x5bdd41, 0x5bdf8f, ...): only the story rewards change them
+        bool scriptCannotWrite(int value)
+        {
+            return value == ActorValue::karma || value == ActorValue::experience;
+        }
+
+        /// The AI values with flag 0x100 and the number of their choices (the names given to 0x670120, which stores
+        /// it at +0x98): Aggression 4 (0x66f2be), Confidence 5, Mood 9, Assistance 3 (0x66f30f)
+        std::optional<int> aiValueChoices(int value)
+        {
+            switch (value)
+            {
+                case 0:
+                    return 4;
+                case 1:
+                    return 5;
+                case 4:
+                    return 9;
+                case 57:
+                    return 3;
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        /// The values with flag 0x200, which go up as they are damaged: RadiationRads, Dehydration, Hunger and
+        /// SleepDeprivation (registered with 0x220 and 0x221)
+        bool growsWithDamage(int value)
+        {
+            return value == 54 || (value >= 73 && value <= 75);
+        }
+
         int whole(double amount)
         {
             return static_cast<int>(std::clamp(std::trunc(bounded(amount)), -2147483648.0, 2147483647.0));
@@ -266,12 +299,6 @@ namespace FalloutScript
         };
         const auto progressValue
             = [&progress](int value) { return value == ActorValue::karma ? progress.karma() : progress.experience(); };
-        const auto rewardProgress = [&progress](int value, int amount) {
-            if (value == ActorValue::karma)
-                progress.rewardKarma(amount);
-            else
-                progress.rewardExperience(amount);
-        };
         // What the actor value is now, for a character that is dead its health is none
         const auto currentOf = [&values, &actors, isPlayersProgress, progressValue](
                                    const CallContext& call, int value) {
@@ -301,8 +328,9 @@ namespace FalloutScript
             const int value = intArgument(call, 0);
             if (call.mReference == 0 || !ActorValues::isValid(value))
                 return 0.0;
+            // The base as a whole number (0x59c619-0x59c62f)
             return isPlayersProgress(call, value) ? static_cast<double>(progressValue(value))
-                                                  : values.base(call.mReference, value);
+                                                  : std::floor(values.base(call.mReference, value));
         });
         interpreter.setHandler(
             "GetPermanentActorValue", [&values, isPlayersProgress, progressValue](CallContext& call) {
@@ -312,103 +340,106 @@ namespace FalloutScript
                 return isPlayersProgress(call, value) ? static_cast<double>(progressValue(value))
                                                       : values.permanent(call.mReference, value);
             });
-        interpreter.setHandler("SetActorValue",
-            [&values, isPlayersProgress, progressValue, rewardProgress, healthGuard, healthChanged](CallContext& call) {
-                const int value = intArgument(call, 0);
-                if (call.mReference == 0 || !ActorValues::isValid(value))
-                    return 0.0;
-                const auto guard = healthGuard(value);
-                if (isPlayersProgress(call, value))
-                    rewardProgress(value, whole(argument(call, 1) - progressValue(value)));
-                else
-                    values.setBase(call.mReference, value, argument(call, 1));
-                healthChanged(call, value);
-                return 0.0;
-            });
-        interpreter.setHandler("ModActorValue",
-            [&values, isPlayersProgress, rewardProgress, healthGuard, healthChanged](CallContext& call) {
-                const int value = intArgument(call, 0);
-                if (call.mReference == 0 || !ActorValues::isValid(value))
-                    return 0.0;
-                const auto guard = healthGuard(value);
-                if (isPlayersProgress(call, value))
-                    rewardProgress(value, whole(argument(call, 1)));
-                else
-                    values.modify(call.mReference, value, argument(call, 1));
-                healthChanged(call, value);
-                return 0.0;
-            });
-        interpreter.setHandler("ForceActorValue",
-            [&values, isPlayersProgress, progressValue, rewardProgress, healthGuard, healthChanged](CallContext& call) {
-                const int value = intArgument(call, 0);
-                if (call.mReference == 0 || !ActorValues::isValid(value))
-                    return 0.0;
-                const auto guard = healthGuard(value);
-                if (isPlayersProgress(call, value))
-                    rewardProgress(value, whole(argument(call, 1) - progressValue(value)));
-                else
-                    values.setCurrent(call.mReference, value, argument(call, 1));
-                healthChanged(call, value);
-                return 0.0;
-            });
-        interpreter.setHandler(
-            "DamageActorValue", [&values, &actors, isPlayersProgress, rewardProgress](CallContext& call) {
-                const int value = intArgument(call, 0);
-                if (call.mReference == 0 || !ActorValues::isValid(value))
-                    return 0.0;
-                if (isPlayersProgress(call, value))
-                {
-                    rewardProgress(value, -whole(argument(call, 1)));
-                    return 0.0;
-                }
-                if (value != ActorValue::health)
-                {
-                    values.damage(call.mReference, value, argument(call, 1));
-                    return 0.0;
-                }
-                // No blow comes between the damage to the health and the death or fall that follows
-                const auto transitions = actors.holdTransitions();
-                values.damage(call.mReference, value, argument(call, 1));
-                // A character with no health left is dead, unless it is one that falls (an essential one)
-                if (outOfHealth(values.current(call.mReference, value)) && !actors.falls(call.mReference))
-                    actors.setDead(call.mReference, true);
-                return 0.0;
-            });
-        interpreter.setHandler("RestoreActorValue", [&values, isPlayersProgress, healthGuard](CallContext& call) {
+        interpreter.setHandler("SetActorValue", [&values, healthGuard, healthChanged](CallContext& call) {
             const int value = intArgument(call, 0);
-            // Nothing is damaged in what the story rewards, so there is nothing to take back
-            if (call.mReference != 0 && ActorValues::isValid(value) && !isPlayersProgress(call, value))
+            if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value))
+                return 0.0;
+            const auto guard = healthGuard(value);
+            // The value is an Integer parameter (truncated, 0x5bdcd0); 0x880700 clamps the AI values to their choices
+            double amount = whole(argument(call, 1));
+            if (const std::optional<int> choices = aiValueChoices(value))
+                amount = amount < 0 ? 0.0 : std::min(amount, *choices - 1.0);
+            values.setBase(call.mReference, value, amount);
+            healthChanged(call, value);
+            return 0.0;
+        });
+        // ModActorValue 0x880c60 and ForceActorValue 0x880e00 leave the AI values alone (0x880ca1, 0x880e51)
+        interpreter.setHandler("ModActorValue", [&values, healthGuard, healthChanged](CallContext& call) {
+            const int value = intArgument(call, 0);
+            if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value)
+                || aiValueChoices(value))
+                return 0.0;
+            const auto guard = healthGuard(value);
+            values.modify(call.mReference, value, whole(argument(call, 1)));
+            healthChanged(call, value);
+            return 0.0;
+        });
+        interpreter.setHandler("ForceActorValue", [&values, healthGuard, healthChanged](CallContext& call) {
+            const int value = intArgument(call, 0);
+            if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value)
+                || aiValueChoices(value))
+                return 0.0;
+            const auto guard = healthGuard(value);
+            values.setCurrent(call.mReference, value, whole(argument(call, 1)));
+            healthChanged(call, value);
+            return 0.0;
+        });
+        // A negative amount damages as much as a positive one (0x5be015 fabs, 0x5be01d fchs); the AI values take
+        // no damage (0x88117f)
+        interpreter.setHandler("DamageActorValue", [&values, &actors](CallContext& call) {
+            const int value = intArgument(call, 0);
+            if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value)
+                || aiValueChoices(value))
+                return 0.0;
+            // The values with flag 0x200 (RadiationRads, the needs) take the amount with its sign (0x5be00c); what
+            // their damage list does with it is open (reported), so they keep the amount as it is
+            const double amount
+                = growsWithDamage(value) ? argument(call, 1) : std::fabs(static_cast<float>(argument(call, 1)));
+            if (value != ActorValue::health)
+            {
+                values.damage(call.mReference, value, amount);
+                return 0.0;
+            }
+            // No blow comes between the damage to the health and the death or fall that follows
+            const auto transitions = actors.holdTransitions();
+            values.damage(call.mReference, value, amount);
+            // A character with no health left is dead, unless it is one that falls (an essential one)
+            if (outOfHealth(values.current(call.mReference, value)) && !actors.falls(call.mReference))
+                actors.setDead(call.mReference, true);
+            return 0.0;
+        });
+        // A negative amount restores as much as a positive one (0x5be121-0x5be13c); restoring stops at no damage
+        // (the damage list 0x937810, mode 0)
+        interpreter.setHandler("RestoreActorValue", [&values, healthGuard](CallContext& call) {
+            const int value = intArgument(call, 0);
+            if (call.mReference != 0 && ActorValues::isValid(value) && !scriptCannotWrite(value))
             {
                 const auto guard = healthGuard(value);
-                values.restore(call.mReference, value, argument(call, 1));
+                values.restore(call.mReference, value,
+                    growsWithDamage(value) ? argument(call, 1) : std::fabs(static_cast<float>(argument(call, 1))));
             }
             return 0.0;
         });
 
-        // The share of its health that a character that lives has left: damage lowers it, and a character with
-        // no health at all (or none to begin with) has none
-        interpreter.setHandler("GetHealthPercentage", [&values, &actors](CallContext& call) {
-            if (call.mReference == 0 || actors.isDead(call.mReference))
+        // The current health over the base health taken as a whole number, 1 when that is 0 (0x893590); the exe
+        // neither clamps it nor looks at death
+        interpreter.setHandler("GetHealthPercentage", [&values, currentOf](CallContext& call) {
+            if (call.mReference == 0)
                 return 0.0;
-            const double most = values.permanent(call.mReference, ActorValue::health);
-            if (most <= 0)
-                return 0.0;
-            return std::clamp(values.current(call.mReference, ActorValue::health) / most, 0.0, 1.0);
+            const double base = std::floor(values.base(call.mReference, ActorValue::health));
+            const double share = base == 0 ? 1.0 : currentOf(call, ActorValue::health) / base;
+            return static_cast<double>(static_cast<float>(share));
         });
-        // The health of the character is all there is again; a character that is dead stays so (ResurrectActor)
+        // The health is restored by what it lacks of the permanent value, and each of the seven conditions of the head
+        // and limbs by 999 (0x5c6b60: 0x5c6be3, then 0x19-0x1F at 0x5c6bf7-0x5c6c6f with 999.0 at 0x103b2d0)
         interpreter.setHandler("ResetHealth", [&values, &actors](CallContext& call) {
-            if (call.mReference != 0)
-            {
-                const auto transitions = actors.holdTransitions();
-                values.heal(call.mReference, ActorValue::health);
-            }
+            if (call.mReference == 0)
+                return 0.0;
+            const auto transitions = actors.holdTransitions();
+            values.restore(call.mReference, ActorValue::health,
+                values.permanent(call.mReference, ActorValue::health)
+                    - values.current(call.mReference, ActorValue::health));
+            for (int condition = ActorValue::firstCondition; condition <= ActorValue::lastCondition; ++condition)
+                values.restore(call.mReference, condition, 999);
             return 0.0;
         });
+        // The health comes back only when the argument is 1 (0x5be660 `cmp [arg], 1; sete`, passed to 0x89f780)
         interpreter.setHandler("ResurrectActor", [&values, &actors](CallContext& call) {
             // Alive again and with its health back in one step: no blow comes in between
             const auto transitions = actors.holdTransitions();
             actors.revive(call.mReference);
-            values.heal(call.mReference, ActorValue::health);
+            if (intArgument(call, 0) == 1)
+                values.heal(call.mReference, ActorValue::health);
             return 0.0;
         });
         // The level of the player follows its experience; that of anyone else is the one its record gives (the level of
