@@ -97,16 +97,10 @@ namespace OFMechanics
         /// space is for the caller to check)
         void getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<OFWorld::Ptr>& objects) const;
 
-        /// The player goes through a load door, from where it stands now to `destination` in `cell`. The characters
-        /// and creatures of the cell it leaves that follow it (a Follow package or a script's command) come through the
-        /// same door after it: the executables have them walk to the door and use it ("PATHFINDING: Actor %s used
-        /// teleport door %s"), here each comes out where the player came out after the time it takes it to walk to
-        /// where the player went through.
+        /// The player goes through a load door (before its load): the actors that may come out with it are taken
         void playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId cell, const ESM::Position& destination);
-        /// The followers that come through a door when their time is up (each frame, whatever the cell they are in)
-        void updateArrivals(float duration);
-        /// The followers that are on their way through a door come out now (a save game does not keep the arrivals)
-        void finishArrivals();
+        /// When the player's load has ended, those actors are put where the player is (NV 0x973DE0)
+        void placeDoorFollowers();
 
         /// What the game keeps of one actor
         struct Mind;
@@ -131,15 +125,14 @@ namespace OFMechanics
         /// The navmeshes of the cells that are loaded, with what the actors marked on them
         FalloutNavMeshes mNavMeshes;
 
-        /// A follower on its way through a door after the player
-        struct Arrival
+        /// The actors taken when the player went through a load door, and the cell it left
+        struct DoorFollower
         {
             ESM::RefNum mRef;
-            ESM::RefId mCell;
-            ESM::Position mPosition;
-            float mWait = 0.f;
+            bool mTeammate = false;
         };
-        std::vector<Arrival> mArrivals;
+        std::vector<DoorFollower> mDoorFollowers;
+        const OFWorld::CellStore* mDoorFrom = nullptr;
     };
 }
 

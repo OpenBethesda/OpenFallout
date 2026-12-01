@@ -72,7 +72,7 @@ namespace OFMechanics
         mProcessLists.updateBodies(
             duration, paused, [this](const OFWorld::Ptr& ptr) { return mFalloutActors.isThrown(ptr); });
         if (!paused)
-            mFalloutActors.updateArrivals(duration);
+            mFalloutActors.placeDoorFollowers();
         if (!paused && mAI)
             mFalloutActors.update(duration, mProcessLists);
         if (mAI)
@@ -162,7 +162,7 @@ namespace OFMechanics
 
     void MechanicsManager::finishFollowerArrivals()
     {
-        mFalloutActors.finishArrivals();
+        mFalloutActors.placeDoorFollowers();
     }
 
     void MechanicsManager::stopFalloutFollowing(const OFWorld::Ptr& actor)

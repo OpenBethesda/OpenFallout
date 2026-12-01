@@ -928,81 +928,74 @@ namespace OFMechanics
         keepState(*found->second);
     }
 
-    void FalloutActors::playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId cell, const ESM::Position& destination)
+    void FalloutActors::playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId, const ESM::Position&)
     {
         if (player.isEmpty() || !player.isInCell())
             return;
-        const OFWorld::CellStore* from = player.getCell();
-        const osg::Vec3f door = player.getRefData().getPosition().asVec3();
+        // NV 0x973DE0 runs over every actor with a process when the player's load ends (0x93CCA7). The actors of the
+        // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
+        // shortcut: the pass runs after every door the player takes; for a door to an exterior the exe runs it from
+        // the player's update (0x93F434) on the flag 0x20000 of [player+0x410], which is not read (R22 open R)
+        mDoorFollowers.clear();
+        mDoorFrom = player.getCell();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
-        // A follower that is still on its way through the last door comes out where the player goes now
-        for (Arrival& arrival : mArrivals)
-        {
-            arrival.mCell = cell;
-            arrival.mPosition = destination;
-        }
         for (const auto& [key, mind] : mMinds)
         {
             const OFWorld::Ptr& ptr = mind->mPtr;
-            // (a follower: a Follow package after the player, or a commanded follow; an Escort or a Talk package
-            // that has the player for its target leads or waits, and stays)
-            if (ptr.getCell() != from || !mind->mFollowing.mPlayer || !(mind->mCommanded || mind->mPackage != nullptr)
-                || mind->mGoal.mBehaviour != ESM4::PackageBehaviour::Follow)
+            if (!ptr.isInCell() || !ptr.getCellRef().getRefNum().isSet())
                 continue;
-            if (!ptr.getRefData().isEnabled() || (scripts != nullptr && scripts->isDead(ptr)))
-                continue;
-            const ESM::RefNum ref = ptr.getCellRef().getRefNum();
-            if (!ref.isSet()
-                || std::any_of(mArrivals.begin(), mArrivals.end(), [&](const Arrival& a) { return a.mRef == ref; }))
-                continue;
-            // It walks, or runs when it is far behind, at the speed of the movement rules (a creature at a run)
-            const float away = (ptr.getRefData().getPosition().asVec3() - door).length();
-            const bool running = falloutFollowRuns(away, mind->mFollowing.mDistance);
-            float speed = 300.f;
-            if (scripts != nullptr)
-                if (const std::optional<double> ruled = scripts->characterMoveSpeed(ptr, running))
-                    speed = static_cast<float>(*ruled);
-            const float wait = away / std::max(speed, 1.f);
-            mArrivals.push_back({ ref, cell, destination, wait });
-            Log(Debug::Info) << ptr.getCellRef().getRefId()
-                             << " follows the player through the door: " << static_cast<int>(away)
-                             << " units behind, it comes out in " << wait << " s";
+            // 0x9549A0: its current package is of the type 1 or 7 at the player (0x881510, [process+0x128]); or it
+            // is a teammate of the player ([actor+0x18D], SetPlayerTeammate 0x8BCAF4)
+            // shortcut: the other tests of 0x9549A0 (vfunc 0x234, 0x437BF0, 0x8A6210) are not read
+            const ESM4::AIPackage* package = mind->mPackage;
+            const bool follows = package != nullptr
+                && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
+                && mind->mFollowing.mPlayer;
+            const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
+            if (follows || teammate)
+                mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), teammate });
         }
     }
 
-    void FalloutActors::updateArrivals(float duration)
+    void FalloutActors::placeDoorFollowers()
     {
-        if (mArrivals.empty())
+        if (mDoorFollowers.empty())
             return;
         OFBase::World& world = *OFBase::Environment::get().getWorld();
+        const OFWorld::Ptr player = world.getPlayerPtr();
+        if (player.isEmpty() || !player.isInCell() || player.getCell() == mDoorFrom)
+            return; // the load has not ended yet
         OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
-        std::vector<Arrival> due;
-        for (auto it = mArrivals.begin(); it != mArrivals.end();)
+        const std::vector<DoorFollower> followers = std::move(mDoorFollowers);
+        mDoorFollowers.clear();
+        const ESM::Position& at = player.getRefData().getPosition();
+        for (const DoorFollower& follower : followers)
         {
-            it->mWait -= duration;
-            if (it->mWait > 0.f)
-                ++it;
-            else
-            {
-                due.push_back(*it);
-                it = mArrivals.erase(it);
-            }
-        }
-        for (const Arrival& arrival : due)
-        {
-            const OFWorld::Ptr ptr = model.getPtr(arrival.mRef);
-            if (ptr.isEmpty() || !ptr.getRefData().isEnabled() || (scripts != nullptr && scripts->isDead(ptr)))
+            const OFWorld::Ptr ptr = model.getPtr(follower.mRef);
+            // 0x973E58: an actor that is alive (vfunc 0x22C), and 0x9549A0 tests that it is enabled
+            if (ptr.isEmpty() || !ptr.isInCell() || !ptr.getRefData().isEnabled()
+                || (scripts != nullptr && scripts->isDead(ptr)))
                 continue;
-            Log(Debug::Info) << ptr.getCellRef().getRefId() << " comes through the door after the player";
-            world.moveObject(ptr, &model.getCell(arrival.mCell), arrival.mPosition.asVec3(), true, true);
+            // 0x5723B0: the distance, FLT_MAX across two cells one of which is an interior or across world spaces;
+            // a follower more than 350 away (0x102C188, 0x973EA5) is moved, a teammate always (0x566950)
+            const OFWorld::CellStore* here = ptr.getCell();
+            OFWorld::CellStore* there = player.getCell();
+            const bool sameSpace = here == there
+                || (here->isExterior() && there->isExterior()
+                    && here->getCell()->getWorldSpace() == there->getCell()->getWorldSpace());
+            if (!follower.mTeammate && sameSpace
+                && !((ptr.getRefData().getPosition().asVec3() - at.asVec3()).length() > 350.f))
+                continue;
+            // 0x8AD910 with 0x8AD1C0: the actor is put where the player is, with the player's heading, X turned to 0
+            // in a loaded cell (0x5757D0, 0x575770), in the player's cell (0x573800)
+            // shortcut: the actors that follow it in turn (its ExtraFollower, placed on a line behind it and snapped
+            // to the navmesh, 0x8AD27F to 0x8AD78E) are not moved with it
+            Log(Debug::Info) << ptr.getCellRef().getRefId() << " comes through the door with the player";
+            const OFWorld::Ptr moved = world.moveObject(ptr, there, at.asVec3(), true, true);
+            world.rotateObject(
+                moved, osg::Vec3f(0.f, moved.getRefData().getPosition().rot[1], at.rot[2]), OFBase::RotationFlag_none);
         }
-    }
-
-    void FalloutActors::finishArrivals()
-    {
-        // (the arrivals are not kept in a save: the followers that are on their way come out now)
-        updateArrivals(std::numeric_limits<float>::max());
     }
 
     bool FalloutActors::isThrown(const OFWorld::Ptr& ptr) const
@@ -1133,7 +1126,7 @@ namespace OFMechanics
         // The cells are unloaded before this, so there are no minds left to give their agents back
         mMinds.clear();
         mUnminded.clear();
-        mArrivals.clear();
+        mDoorFollowers.clear();
         mCommands.clear();
     }
 
