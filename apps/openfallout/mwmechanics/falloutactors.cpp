@@ -6,6 +6,7 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include <components/debug/debuglog.hpp>
@@ -236,6 +237,12 @@ namespace OFMechanics
         bool mFleeing = false; // mDestination is a place to run to from the target of its fight, not the target
         bool mPartial = false; // the path it follows stops short of mDestination
         std::vector<std::uint32_t> mPathDoors; // the doors on the triangles of that path (path +0x30)
+        std::uint32_t mEndDoor = 0; // the teleport door its last point has (fine point +0x38, 0x6E22F0)
+        // The fade of a High process (+0x3E8 state: 0 none, 3 in, 4 out to go through the door +0x3F0; +0x3EC alpha)
+        int mFade = 0;
+        float mAlpha = 1.f;
+        std::uint32_t mFadeDoor = 0;
+        bool mHigh = false; // its process is High this frame
         // The door probe: its timer (process +0x438, first the setting, 0x8E507A) and the door it found last
         // (ActorMover +0x2C)
         float mDoorProbeTime = doorProbeTime;
@@ -465,6 +472,8 @@ namespace OFMechanics
             std::vector<PendingEvent>* mEvents = nullptr;
             /// Every actor that has a mind, for the pieces of furniture that others are on their way to
             const std::map<const OFWorld::LiveCellRefBase*, std::unique_ptr<FalloutActors::Mind>>* mMinds = nullptr;
+            /// The loaded actors that have no mind (nothing to do), which stand where others walk
+            const std::map<const OFWorld::LiveCellRefBase*, OFWorld::Ptr>* mUnminded = nullptr;
         };
 
         const std::vector<const ESM4::AIPackage*>& packagesOf(const OFWorld::Ptr& ptr)
@@ -1455,7 +1464,12 @@ namespace OFMechanics
             spot.mWorld = near.mWorld;
             if (near.mWorld == 0)
             {
-                spot.mCell = near.mCell;
+                // an interior is its cell, which the place has only while it is loaded
+                spot.mInterior = near.mInterior;
+                for (const OFWorld::CellStore* active : frame.mWorld.getActiveCells())
+                    if (const ESM::FormId* id = active->getCell()->getId().getIf<ESM::FormId>();
+                        !active->isExterior() && id != nullptr && id->toUint32() == near.mInterior)
+                        spot.mCell = near.mInterior;
                 return spot;
             }
             for (const OFWorld::CellStore* active : frame.mWorld.getActiveCells())
@@ -1479,7 +1493,11 @@ namespace OFMechanics
             if (const OFWorld::CellStore* cell = ptr.getCell())
             {
                 if (const ESM::FormId* id = cell->getCell()->getId().getIf<ESM::FormId>())
+                {
                     near.mCell = id->toUint32();
+                    if (!cell->isExterior())
+                        near.mInterior = near.mCell;
+                }
                 if (cell->isExterior())
                     if (const ESM::FormId* world = cell->getCell()->getWorldSpace().getIf<ESM::FormId>())
                         near.mWorld = world->toUint32();
@@ -1534,8 +1552,15 @@ namespace OFMechanics
             world.mDoors = [&frame, actor](std::uint32_t door) {
                 return frame.mScripts != nullptr ? frame.mScripts->doorRule(actor, door) : NavMeshSearch::Door::Open;
             };
-            // shortcut: no teleport door is read for the coarse route; that is the load door step
-            world.mRouteDoors = [](std::uint32_t) { return std::optional<FalloutScript::NavMeshRoute::Door>{}; };
+            // NV 0x6B88B9 to 0x6B8B31 and 0x6F36D0, for the same actor
+            world.mRouteDoors = [&frame, actor](std::uint32_t door) {
+                return frame.mScripts != nullptr ? frame.mScripts->routeDoor(actor, door)
+                                                 : std::optional<FalloutScript::NavMeshRoute::Door>{};
+            };
+            world.mSpaceDoors = [&frame, actor](const FalloutScript::NavMeshRoute::Space& space) {
+                return frame.mScripts != nullptr ? frame.mScripts->spaceDoors(actor, space)
+                                                 : std::vector<FalloutScript::NavMeshRoute::SpaceDoor>{};
+            };
             return world;
         }
 
@@ -1576,6 +1601,7 @@ namespace OFMechanics
             }
             mind.mPartial = path->mPartial;
             mind.mPathDoors = std::move(path->mDoorRefs);
+            mind.mEndDoor = path->mDoors.empty() ? 0 : path->mDoors.back();
             return std::move(path->mPoints);
         }
 
@@ -1747,8 +1773,20 @@ namespace OFMechanics
             return out;
         }
 
-        /// The actors near enough to matter to one that walks: the others of its space that have a mind, and the
-        /// player (0x9E5A4E)
+        /// An actor with no mover of its own (the player, PlayerMover 0x9E9E50, or one with nothing to do): still, with
+        /// no plan
+        PathFollower::Other stillOther(const Frame& frame, const OFWorld::Ptr& ptr)
+        {
+            PathFollower::Other out;
+            out.mId = frame.mScripts->formOfReference(ptr);
+            out.mPosition = toPoint(ptr.getRefData().getPosition().asVec3());
+            out.mHeading = ptr.getRefData().getPosition().rot[2];
+            out.mRadius = avoidRadius(frame, ptr);
+            out.mInFurniture = frame.mScripts->usesFurniture(ptr);
+            return out;
+        }
+
+        /// The actors near enough to matter to one that walks: the others of its space, and the player (0x9E5A4E)
         void othersOf(const Frame& frame, const FalloutActors::Mind& mind, PathFollower::Actor& actor)
         {
             if (frame.mScripts == nullptr || frame.mMinds == nullptr)
@@ -1766,16 +1804,14 @@ namespace OFMechanics
                 if (other->mPtr != mind.mPtr && other->mPtr.isInCell() && other->mPtr.getRefData().isEnabled()
                     && !frame.mScripts->isDead(other->mPtr) && sameSpace(other->mPtr))
                     actor.mOthers.push_back(otherOf(frame, *other, mind.mPtr));
+            if (frame.mUnminded != nullptr)
+                for (const auto& [key, other] : *frame.mUnminded)
+                    if (!other.isEmpty() && other != mind.mPtr && other.isInCell() && other.getRefData().isEnabled()
+                        && !frame.mScripts->isDead(other) && sameSpace(other))
+                        actor.mOthers.push_back(stillOther(frame, other));
             const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
             if (!player.isEmpty() && sameSpace(player))
-            {
-                PathFollower::Other out; // no mover of its own: still, with no plan (PlayerMover 0x9E9E50)
-                out.mId = frame.mScripts->formOfReference(player);
-                out.mPosition = toPoint(player.getRefData().getPosition().asVec3());
-                out.mHeading = player.getRefData().getPosition().rot[2];
-                out.mRadius = avoidRadius(frame, player);
-                actor.mPlayer = out;
-            }
+                actor.mPlayer = stillOther(frame, player);
             actor.mHalfLength = frame.mWorld.getHalfExtents(mind.mPtr).y(); // 0x8852E0
             // 0x9E5B3D: no 3D, no avoidance
             // shortcut: the culled flag 0x100000 (HighActorCuller 0x8D6D40) is not kept, so an actor culled and more
@@ -1883,11 +1919,87 @@ namespace OFMechanics
                     mind.mPtr, osg::Vec3f(position.rot[0], position.rot[1], turned), OFBase::RotationFlag_none);
         }
 
+        /// Its current package is a Follow package at the player (NV 0x8842C0: the type 1 without the package flag
+        /// 0x800; the process target 0x8D6F30 is the player)
+        bool followsPlayer(const FalloutActors::Mind& mind)
+        {
+            return mind.mPackage != nullptr && mind.mPackage->mData.type == ESM4::Package_Follow
+                && (mind.mPackage->mData.flags & 0x800u) == 0 && mind.mFollowing.mPlayer;
+        }
+
+        /// NV 0x9DC980 with 0x6E22F0: at the end of a path whose last point has a teleport door, the actor activates
+        /// the door. Nothing when there is none; else the walk is over (the package asks again, 0x9DD150) unless the
+        /// door does not let it through (state 7)
+        std::optional<Walk> useEndDoor(const Frame& frame, FalloutActors::Mind& mind)
+        {
+            const std::uint32_t door = std::exchange(mind.mEndDoor, 0);
+            if (door == 0 || frame.mScripts == nullptr)
+                return std::nullopt;
+            mind.mFollower.stop();
+            using NpcDoor = OFScript::FalloutScripts::NpcDoor;
+            switch (frame.mScripts->npcUsesDoor(mind.mPtr, door, followsPlayer(mind), mind.mHigh && mind.mFade != 4))
+            {
+                case NpcDoor::Refused:
+                    mind.mPathStatus = "the load door at the end of the path does not let it through";
+                    return Walk::Failed;
+                case NpcDoor::Fading:
+                    // 0x8FE960: the fade of the door, from where the alpha is
+                    mind.mFade = 4;
+                    mind.mFadeDoor = door;
+                    if (!(mind.mAlpha > 0.f))
+                        mind.mAlpha = 1.f;
+                    return Walk::Moving;
+                default:
+                    return Walk::Moving;
+            }
+        }
+
+        /// NV 0x8FEC10 for a High process that is not the player: the fade out to a door, which is activated again at
+        /// the end (0x8FEF34), then the fade in (0x8FE8F0 with state 3)
+        void fadeThroughDoor(const Frame& frame, FalloutActors::Mind& mind, float duration)
+        {
+            if (mind.mFade != 3 && mind.mFade != 4)
+                return;
+            const double seconds = frame.mScripts != nullptr
+                ? frame.mScripts->gameSetting("fActorTeleportFadeSeconds").value_or(0.5)
+                : 0.5; // 0x11CDAB8
+            const float step = duration / static_cast<float>(std::max(seconds, 1e-3));
+            if (mind.mFade == 4)
+            {
+                mind.mAlpha -= step;
+                if (mind.mAlpha < 0.f)
+                {
+                    mind.mAlpha = 0.f;
+                    const std::uint32_t door = std::exchange(mind.mFadeDoor, 0);
+                    if (frame.mScripts != nullptr && door != 0)
+                        frame.mScripts->npcUsesDoor(mind.mPtr, door, followsPlayer(mind), false);
+                    // 0x8FEF3C: it fades in where its process stays High (0x9334B0); an actor put in a cell that is not
+                    // loaded has no 3D to show
+                    mind.mFade = 3;
+                }
+            }
+            else
+            {
+                mind.mAlpha += step;
+                if (mind.mAlpha > 1.f)
+                {
+                    mind.mAlpha = 1.f;
+                    mind.mFade = 0;
+                }
+            }
+            if (OFRender::Animation* animation = frame.mWorld.getAnimation(mind.mPtr))
+                animation->setAlpha(mind.mAlpha, 1.f);
+        }
+
         /// One frame of walking to the place, as the path handler of the executables walks it (NV 0x9E0470, 0x9E0A00).
         /// The actor is there within `arrival` units of the place (0: the request's goal radius) and may run.
         Walk walkTo(const Frame& frame, FalloutActors::Mind& mind, const osg::Vec3f& destination, float duration,
             float arrival = 0.f, bool run = false, bool nearEnough = true)
         {
+            // shortcut: it stands while it fades out to a door (process +0x3E8 = 4), where what the exe's package and
+            // mover do meanwhile is not read (R22 open D)
+            if (mind.mFade == 4)
+                return Walk::Moving;
             // A character that is there already has arrived, whether it could walk or not
             if (nearEnough && arrival > 0.f && isNear(mind.position(), destination, arrival))
             {
@@ -1952,7 +2064,11 @@ namespace OFMechanics
                 start.mPartial = mind.mPartial; // path byte +0x40: it ends 40 short (0x9E063D)
                 start.mDoors = mind.mPathDoors;
                 if (mind.mFollower.start(std::move(*path), start, actor) == PathFollower::Result::Arrived)
+                {
+                    if (const std::optional<Walk> door = useEndDoor(frame, mind))
+                        return *door;
                     return mind.mPartial ? Walk::Waiting : Walk::Arrived;
+                }
             }
 
             PathFollower::Frame out;
@@ -1963,6 +2079,7 @@ namespace OFMechanics
                 // search answers at once here (0x6EB9D0 without bBackgroundPathing), so the new handler takes over in
                 // state 4 and moves in the same frame (0x9DC0F1)
                 NavMeshSearch::Request request = requestOf(frame, mind, arrival);
+                request.mHasStartHeading = false; // 0x9E11F9 (0x9E16C0 clears +0xA0)
                 request.mAvoidObjects = std::move(out.mAvoid);
                 // 0x9E112F: the end of the path; on one that stops short, the old request's goal
                 // shortcut: a goal with the location flag 2 (0x8DF000, from 0x8DE56D, 0x8DE9BF, 0x9046F9, 0x918D2C and
@@ -1982,7 +2099,11 @@ namespace OFMechanics
                 start.mPartial = mind.mPartial;
                 start.mDoors = mind.mPathDoors;
                 if (mind.mFollower.start(std::move(*path), start, actor) == PathFollower::Result::Arrived)
+                {
+                    if (const std::optional<Walk> door = useEndDoor(frame, mind))
+                        return *door;
                     return mind.mPartial ? Walk::Waiting : Walk::Arrived;
+                }
                 out = PathFollower::Frame{};
                 result = mind.mFollower.update(actor, duration, out);
             }
@@ -2015,6 +2136,9 @@ namespace OFMechanics
                 case PathFollower::Result::Moving:
                     return Walk::Moving;
                 case PathFollower::Result::Arrived:
+                    // 0x9DC62D: the door at the end comes first (0x9DC980)
+                    if (const std::optional<Walk> door = useEndDoor(frame, mind))
+                        return *door;
                     // the end of a path that stops short is no arrival: the mover is finished and the package asks
                     // for a new path from where the actor stands (NV 0x9DCD40, 0x8ED9F2)
                     if (mind.mPartial)
@@ -3062,7 +3186,7 @@ namespace OFMechanics
         if (OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
             markDoors(world, mNavMeshes, *scripts);
         Frame frame{ world, falloutClock(now.getHour(), now.getDay()), player.getRefData().getPosition().asVec3(),
-            &mNavMeshes, OFBase::Environment::get().getFalloutScripts(), &events, &mMinds };
+            &mNavMeshes, OFBase::Environment::get().getFalloutScripts(), &events, &mMinds, &mUnminded };
         duration = std::min(duration, longestStep);
 
         // The character that the player talks with
@@ -3086,8 +3210,12 @@ namespace OFMechanics
             if (level != ProcessLevel::High && level != ProcessLevel::MiddleHigh)
                 continue;
             // 0x96DC3F: the probe of the High actors (0x8E4E50 makes it for a High process only)
+            mind.mHigh = level == ProcessLevel::High;
             if (level == ProcessLevel::High)
+            {
                 probeDoors(frame, mind, duration);
+                fadeThroughDoor(frame, mind, duration); // 0x887CF1
+            }
 
             // It is dead (a blow or a script killed it): it does nothing more, and its body falls, at once for one
             // that was dead when it came into view

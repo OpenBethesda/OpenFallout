@@ -73,6 +73,7 @@
 #include <components/falloutscript/movement.hpp>
 #include <components/falloutscript/music.hpp>
 #include <components/falloutscript/navmeshdoors.hpp>
+#include <components/falloutscript/navmeshroute.hpp>
 #include <components/falloutscript/navmeshsearch.hpp>
 #include <components/falloutscript/objectcommands.hpp>
 #include <components/falloutscript/objects.hpp>
@@ -933,6 +934,13 @@ namespace OFScript
         /// flag Minimal Use (0x518000), else open
         /// `door` is the reference of the mesh's door (its script number, `formOfReference`)
         FalloutScript::NavMeshSearch::Door doorRule(const OFWorld::Ptr& actor, FalloutScript::FormId door);
+        /// A teleport door of a mesh as the search over the meshes reads it for an actor (NV 0x6B88B9 to 0x6B8B31):
+        /// nothing when it is disabled or has no teleport, no linked door or no XNDP on the linked door
+        std::optional<FalloutScript::NavMeshRoute::Door> routeDoor(
+            const OFWorld::Ptr& actor, FalloutScript::FormId door);
+        /// The teleport doors of a space as TeleportDoorSearch reads them for an actor (NV 0x6F36D0 with 0x54DB50)
+        std::vector<FalloutScript::NavMeshRoute::SpaceDoor> spaceDoors(
+            const OFWorld::Ptr& actor, const FalloutScript::NavMeshRoute::Space& space);
         /// The lock the player has in front of it: what it is, how hard, and what the player has to open it
         struct LockScreen
         {
@@ -1879,9 +1887,24 @@ namespace OFScript
         int doorOpenState(const OFWorld::Ptr& door);
         /// The same of the door of a reference in a loaded cell, 0 for none
         int doorOpenStateOf(FalloutScript::FormId door) { return doorOpenState(findReference(door)); }
-        /// A character that is not the player activates an in-cell door on its way (NV 0x573170 with (actor, 0, 0, 1)
-        /// and the door's 0x5180B0): true when the door lets it, and then it opens
-        bool npcOpensDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door);
+        /// What a door does when a character that is not the player activates it on its way (NV 0x573170 with
+        /// (actor, 0, 0, 1) and the door's 0x5180B0)
+        enum class NpcDoor
+        {
+            Refused,
+            Opened, // an in-cell door opens
+            Fading, // a load door: the character fades out first (0x8FE960), and activates it again at the end
+            Through, // a load door: the character is moved to the door's marker (0x51897B to 0x518AE1)
+        };
+        /// `followsPlayer`: its current package is a Follow package at the player (0x8842C0 with the process target,
+        /// 0x518E66 to 0x518EB2); `fades`: it is a High process whose fade is not the one of a door already
+        /// (0x51873E to 0x518761)
+        NpcDoor npcUsesDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door, bool followsPlayer, bool fades);
+        /// An in-cell door on the way: true when the door lets the character through, and then it opens
+        bool npcOpensDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door)
+        {
+            return npcUsesDoor(actor, door, false, false) != NpcDoor::Refused;
+        }
         /// The actor goes through a door to the reference: it is put at the place of the reference, in its cell (the
         /// cell may not be loaded; the character is there when it is)
         void goThrough(const OFWorld::Ptr& actor, FalloutScript::FormId reference);
@@ -2277,8 +2300,19 @@ namespace OFScript
     private:
         // The lock context of a door (NV 0x501D20): its lock (its own, else its teleport partner's; `lockOf` gets the
         // reference that has it), owners, ranks and global
-        FalloutScript::NavMeshDoors::DoorLock doorContext(const OFWorld::Ptr& door, FalloutScript::FormId reference,
+        FalloutScript::NavMeshDoors::DoorLock doorContext(const ESM4::Cell* cell, FalloutScript::FormId reference,
             const ESM4::Reference& placed, const ESM4::Reference* partner, FalloutScript::FormId* lockOf);
+        /// What the search reads of the actor it searches for (NV 0x502670)
+        FalloutScript::NavMeshDoors::Searcher searcherOf(const OFWorld::Ptr& actor);
+        /// The actor passes the lock of a teleport door without picking it (0x502450 true with its flag clear,
+        /// 0x6B891B and 0x6F38AD)
+        bool passesTeleportDoor(
+            const OFWorld::Ptr& actor, FalloutScript::FormId reference, const ESM4::Reference& placed);
+        /// The space a placed reference is in: its interior cell, or the world space of its exterior cell
+        std::optional<FalloutScript::NavMeshRoute::Space> spaceOfPlaced(const ESM4::Reference& placed);
+        /// The placed teleport doors of each space, made the first time they are asked for
+        std::map<FalloutScript::NavMeshRoute::Space, std::vector<const ESM4::Reference*>> mSpaceDoors;
+        bool mSpaceDoorsIndexed = false;
         const ESM4::Cell* cellRecordOf(const OFWorld::CellStore* cell);
         const ESM4::EncounterZone* zoneOfCell(const ESM4::Cell* cell);
         FalloutScript::NavMeshDoors::Owner ownerOf(FalloutScript::FormId form, int rank);

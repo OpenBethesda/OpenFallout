@@ -87,6 +87,7 @@ namespace OFMechanics
                 FalloutScript::NavMeshRoute::Info& info = mInfos[record.mId.toUint32()];
                 info.mId = record.mId.toUint32();
                 info.mFlags = data->mFlags;
+                info.mSpace = data->mSpace.toUint32();
                 // the world space it is in (0x690800: +0x1C as a TESWorldSpace), 0 in an interior
                 if (store.get<ESM4::World>().search(ESM::RefId(data->mSpace)) != nullptr)
                     info.mWorld = data->mSpace.toUint32();
@@ -202,9 +203,18 @@ namespace OFMechanics
         FalloutScript::NavMeshPather::Spot spot;
         const auto found = mLoaded.find(mesh);
         if (found == mLoaded.end())
+        {
+            // a mesh of a cell that is not loaded is in the space of its navigation data (NVMI +4)
+            if (const auto info = mInfos.find(mesh); info != mInfos.end())
+            {
+                spot.mWorld = info->second.mWorld;
+                spot.mInterior = info->second.mWorld == 0 ? info->second.mSpace : 0;
+            }
             return spot;
+        }
         spot.mCell = found->second.mCell.toUint32();
         spot.mWorld = found->second.mWorld;
+        spot.mInterior = spot.mWorld == 0 ? spot.mCell : 0;
         return spot;
     }
 

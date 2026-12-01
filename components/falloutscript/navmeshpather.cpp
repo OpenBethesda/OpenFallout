@@ -1128,6 +1128,120 @@ namespace FalloutScript::NavMeshPather
         return entered || left || all; // 0x9E25D2 to 0x9E25E8
     }
 
+    namespace
+    {
+        using RoutePoint = Pather::RoutePoint;
+
+        /// A point of the coarse route at a place: the start or the goal (0x6C90D0, flag 2 and 1 when it has a mesh)
+        RoutePoint placePoint(const Spot& spot)
+        {
+            RoutePoint p;
+            p.mSpot = spot;
+            p.mResolved = spot.mMesh != 0;
+            p.mHasPosition = true;
+            return p;
+        }
+
+        /// A point of the coarse route on a mesh: its centre (0x6C9920, flag 1), or a point given (0x6C99C0, flag 3)
+        RoutePoint meshPoint(const World& world, const NavMeshRoute::Info& info, const Point& position, bool positioned)
+        {
+            RoutePoint p;
+            p.mSpot = world.mSpotOfMesh(info.mId);
+            p.mSpot.mPoint = position;
+            p.mSpot.mMesh = info.mId;
+            p.mResolved = true;
+            p.mHasPosition = positioned;
+            return p;
+        }
+
+        /// The space of a place (0x6F3507 to 0x6F3586): its interior cell, else its world space; none without either
+        std::optional<NavMeshRoute::Space> spaceOf(const Spot& spot)
+        {
+            if (spot.mWorld != 0)
+                return NavMeshRoute::Space{ false, 0, spot.mWorld };
+            if (spot.mInterior != 0)
+                return NavMeshRoute::Space{ true, spot.mInterior, 0 };
+            return std::nullopt;
+        }
+
+        /// NV 0x6CE8B0: the piece of the route of TeleportDoorSearch in one space, from a point to a point, that ends
+        /// at `door` (0 for none); false when it fails (the route then stops short of its end)
+        bool appendSpace(const World& world, const Request& request, Pather& pather, const Point& from, const Point& to,
+            const NavMeshRoute::Space& space, std::uint32_t door)
+        {
+            Spot near;
+            near.mWorld = space.mWorld;
+            near.mInterior = space.mCell;
+            Spot a = world.mSpotAt(from, near); // 0x6DCEE0
+            Spot b = world.mSpotAt(to, near);
+            if (!resolve(world, a) || !resolve(world, b)) // 0x6DE250 at 0x6CE937 and 0x6CE977
+                return false;
+            const NavMeshRoute::Info* infoA = world.mInfos(a.mMesh);
+            const NavMeshRoute::Info* infoB = world.mInfos(b.mMesh);
+            if (infoA == nullptr || infoB == nullptr)
+                return false;
+            // 0x6B8C50 with no actor information and mode 0: no door is crossed inside a space
+            const NavMeshRoute::Found found
+                = NavMeshRoute::search(world.mInfos, world.mRouteDoors, *infoA, from, *infoB, to, false, false);
+            if (!found.mReached)
+            {
+                if (found.mInfos.empty() || !request.mPartial) // 0x6CEA5F to 0x6CEA8D
+                    return false;
+                pather.mPath.mPartial = true; // 0x6CEAEC
+            }
+            pather.mRoute.push_back(placePoint(a));
+            for (std::size_t i = 1; i + 1 < found.mInfos.size(); ++i) // 0x6CEB1D to 0x6CEB65
+                pather.mRoute.push_back(meshPoint(world, *found.mInfos[i], found.mInfos[i]->mCentre, false));
+            if (!found.mReached)
+            {
+                // the last mesh with its point (0x6C99C0, 0x6CEBA7 to 0x6CEBCF)
+                const NavMeshRoute::Info& last = *found.mInfos.back();
+                pather.mRoute.push_back(meshPoint(world, last, last.mCentre, true));
+                return false;
+            }
+            RoutePoint end = placePoint(b);
+            if (door != 0) // 0x6CE7E0 with 0x6F4DA0: the place with the door, flags 6 and 1 when it has a mesh
+            {
+                end.mDoor = true;
+                end.mDoorRef = door;
+            }
+            pather.mRoute.push_back(end);
+            return true;
+        }
+
+        /// NV 0x6C9B20: the route through the teleport doors of the spaces, a piece in each space; false when the
+        /// search or a piece fails
+        bool searchTeleportDoors(
+            const World& world, const Request& request, Pather& pather, const Spot& start, const Spot& goal)
+        {
+            const std::optional<NavMeshRoute::Space> from = spaceOf(start);
+            const std::optional<NavMeshRoute::Space> to = spaceOf(goal);
+            if (!from || !to)
+                return false; // 0x6F357F
+            // 0x6F34E0 with mode 0, no limit and mode2 0, through doors unless the request has none (0x6C9B9C)
+            const NavMeshRoute::SpaceRoute found
+                = NavMeshRoute::searchSpaces(world.mSpaceDoors, *from, start.mPoint, *to, !request.mNoDoors);
+            const auto piece
+                = [&](const Point& a, const Point& b, const NavMeshRoute::Space& space, std::uint32_t door) {
+                      if (appendSpace(world, request, pather, a, b, space, door))
+                          return true;
+                      pather.mPath.mPartial = true; // 0x6C9E4B, 0x6C9F1E
+                      return false;
+                  };
+            if (found.mSpaces.size() <= 1) // 0x6C9C0E
+                return found.mReached && piece(start.mPoint, goal.mPoint, found.mSpaces.front(), 0);
+            const std::vector<NavMeshRoute::SpaceDoor>& doors = found.mDoors;
+            if (!piece(start.mPoint, doors.front().mNear, found.mSpaces.front(), doors.front().mDoor)) // 0x6C9D24
+                return false;
+            for (std::size_t i = 0; i + 2 < found.mSpaces.size(); ++i) // 0x6C9D6F to 0x6C9E3F
+                if (!piece(doors[i].mLanding, doors[i + 1].mNear, found.mSpaces[i + 1], doors[i + 1].mDoor))
+                    return false;
+            if (!piece(doors.back().mLanding, goal.mPoint, found.mSpaces.back(), 0)) // 0x6C9F0C
+                return false;
+            return found.mReached; // 0x6C9F5E
+        }
+    }
+
     std::optional<Path> findPath(const World& world, const Request& request, Spot start, Spot goal)
     {
         // NV 0x6C8E2C: the triangles of the request's places are found again (0x6DDBE0)
@@ -1139,49 +1253,33 @@ namespace FalloutScript::NavMeshPather
         const bool goalOn = resolve(world, goal);
         const NavMeshRoute::Info* a = startOn ? world.mInfos(start.mMesh) : nullptr;
         const NavMeshRoute::Info* b = goalOn ? world.mInfos(goal.mMesh) : nullptr;
-        const auto place = [&](const Spot& spot) {
-            Pather::RoutePoint p;
-            p.mSpot = spot;
-            p.mResolved = spot.mMesh != 0;
-            p.mHasPosition = true;
-            return p;
-        };
         // NV 0x6C8F50
-        if (a != nullptr && b != nullptr)
+        if (a != nullptr && a == b)
+            pather.mRoute = { placePoint(start), placePoint(goal) };
+        else
         {
-            if (a == b)
-                pather.mRoute = { place(start), place(goal) };
-            else
+            bool found = false;
+            if (a != nullptr && b != nullptr)
             {
-                const NavMeshRoute::Found found = NavMeshRoute::search(
+                // 0x6C94C0: the route of the search, to the mesh nearest the goal when it does not get there
+                const NavMeshRoute::Found search = NavMeshRoute::search(
                     world.mInfos, world.mRouteDoors, *a, start.mPoint, *b, goal.mPoint, !request.mNoDoors, false);
-                const bool sameSpace
-                    = start.mWorld != 0 ? start.mWorld == goal.mWorld : start.mCell != 0 && start.mCell == goal.mCell;
-                if (!found.mReached && !sameSpace)
-                    return std::nullopt; // shortcut: TeleportDoorSearch (0x6C9B20) is the load door step, not built yet
-                const std::vector<NavMeshRoute::RoutePoint> route
-                    = NavMeshRoute::route(found, world.mRouteDoors, *a, start.mPoint, *b, goal.mPoint);
-                for (const NavMeshRoute::RoutePoint& point : route)
+                found = search.mReached;
+                for (const NavMeshRoute::RoutePoint& point :
+                    NavMeshRoute::route(search, world.mRouteDoors, *a, start.mPoint, *b, goal.mPoint))
                 {
-                    Pather::RoutePoint p;
+                    RoutePoint p;
                     switch (point.mKind)
                     {
                         case Kind::Location:
-                            p = place(pather.mRoute.empty() ? start : goal);
+                            p = placePoint(pather.mRoute.empty() ? start : goal);
                             break;
                         case Kind::Mesh:
-                            p.mSpot = world.mSpotOfMesh(point.mInfo->mId);
-                            p.mSpot.mPoint = point.mPosition;
-                            p.mSpot.mMesh = point.mInfo->mId;
-                            p.mResolved = true;
+                            p = meshPoint(world, *point.mInfo, point.mPosition, false);
                             break;
                         case Kind::Door:
                         case Kind::Landing:
-                            p.mSpot = world.mSpotOfMesh(point.mInfo->mId);
-                            p.mSpot.mPoint = point.mPosition;
-                            p.mSpot.mMesh = point.mInfo->mId;
-                            p.mResolved = true;
-                            p.mHasPosition = true;
+                            p = meshPoint(world, *point.mInfo, point.mPosition, true);
                             p.mDoor = point.mKind == Kind::Door;
                             p.mDoorRef = point.mDoor;
                             break;
@@ -1189,10 +1287,18 @@ namespace FalloutScript::NavMeshPather
                     pather.mRoute.push_back(p);
                 }
             }
+            // 0x6C8FCB to 0x6C9096: a search that fails inside one space with both meshes known is final; else the
+            // route is made again through the teleport doors (0x6C90A5, 0x6C90AD)
+            const bool oneSpace = start.mInterior != 0 ? start.mInterior == goal.mInterior
+                                                       : start.mWorld != 0 && start.mWorld == goal.mWorld;
+            if (!found && !(oneSpace && a != nullptr && b != nullptr))
+            {
+                pather.mRoute.clear();
+                searchTeleportDoors(world, request, pather, start, goal);
+            }
         }
-        else
-            return std::nullopt; // shortcut: an end on no mesh goes to TeleportDoorSearch (0x6C909A), the load door
-                                 // step
+        if (pather.mRoute.empty())
+            return std::nullopt;
 
         // NV 0x6CA0E0 with 0x6C9FC0: the run of route points in loaded cells from the start, up to the first door
         if (!pather.loaded(pather.mRoute.front()))

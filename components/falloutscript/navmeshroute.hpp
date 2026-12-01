@@ -21,6 +21,8 @@ namespace FalloutScript::NavMeshRoute
     {
         std::uint32_t mId = 0; // +0, the mesh's form
         std::uint32_t mFlags = 0; // +8
+        /// +4, its parent space: its interior cell, or its world space
+        std::uint32_t mSpace = 0;
         /// The world space it is in, 0 in an interior (0x690800 of +0x1C)
         std::uint32_t mWorld = 0;
         Point mCentre{}; // +0x10
@@ -107,6 +109,7 @@ namespace FalloutScript::NavMeshRoute
         Point mPosition{}; // vfunc 0x1F4
         Space mTarget; // the cell of its teleport, or its world space (0x43A320, 0x43A2B0)
         Point mLanding{}; // its teleport marker (0x717E50 of 0x568E50)
+        Point mNear{}; // the teleport marker of the linked door, where one stands to use it (0x568FA0, 0x6C9CF0)
         bool mMinimalUse = false;
         bool mPasses = false; // as Door::mPasses
     };

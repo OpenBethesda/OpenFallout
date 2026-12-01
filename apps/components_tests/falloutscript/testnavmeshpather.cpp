@@ -54,6 +54,7 @@ namespace
         Spot spot;
         spot.mPoint = point;
         spot.mCell = 1;
+        spot.mInterior = 1;
         return spot;
     }
 
@@ -83,10 +84,96 @@ namespace
             mWorld.mDown = [](const Point& from, float) { return Point{ from[0], from[1], 0.f }; };
             mWorld.mDoors = [](std::uint32_t) { return NavMeshSearch::Door::Open; };
             mWorld.mRouteDoors = [](std::uint32_t) { return std::optional<NavMeshRoute::Door>{}; };
+            mWorld.mSpaceDoors = [](const NavMeshRoute::Space&) { return std::vector<NavMeshRoute::SpaceDoor>{}; };
         }
 
         Spot at(float x, float y) const { return spotAt({ x, y, 0.f }); }
     };
+
+    // Two interior cells, 1 and 2, each with its mesh of the same number, both loaded; the door 77 in cell 1 leads to
+    // cell 2 when `door` is set
+    struct TwoCells
+    {
+        Mesh mMeshes[2] = { grid(1, 3, 1), grid(2, 3, 1) };
+        NavMeshRoute::Info mInfos[2];
+        NavMeshPather::World mWorld;
+
+        explicit TwoCells(bool door)
+        {
+            for (std::uint32_t i = 0; i < 2; ++i)
+                mInfos[i].mId = i + 1;
+            const auto inCell = [](const Point& point, std::uint32_t cell) {
+                Spot spot;
+                spot.mPoint = point;
+                spot.mCell = cell;
+                spot.mInterior = cell;
+                return spot;
+            };
+            const auto mesh
+                = [this](std::uint32_t id) -> const Mesh* { return id == 1 || id == 2 ? &mMeshes[id - 1] : nullptr; };
+            mWorld.mMeshes = mesh;
+            mWorld.mInfos = [this](std::uint32_t id) -> const NavMeshRoute::Info* {
+                return id == 1 || id == 2 ? &mInfos[id - 1] : nullptr;
+            };
+            mWorld.mCandidates = [mesh](std::uint32_t cell) {
+                return mesh(cell) != nullptr ? std::vector<NavMeshSearch::Candidate>{ { mesh(cell), false } }
+                                             : std::vector<NavMeshSearch::Candidate>{};
+            };
+            mWorld.mSpotAt = [inCell](const Point& point, const Spot& near) { return inCell(point, near.mInterior); };
+            mWorld.mSpotOfMesh = [inCell](std::uint32_t id) { return inCell({}, id); };
+            mWorld.mNear = [mesh](const Spot& spot, float) { return std::vector<const Mesh*>{ mesh(spot.mCell) }; };
+            mWorld.mLoaded = [] { return std::vector<std::uint32_t>{ 1, 2 }; };
+            mWorld.mWater = [](std::uint32_t, const Point&) { return std::numeric_limits<float>::lowest(); };
+            mWorld.mClear = [](const Point&, const Point&) { return true; };
+            mWorld.mDown = [](const Point& from, float) { return Point{ from[0], from[1], 0.f }; };
+            mWorld.mDoors = [](std::uint32_t) { return NavMeshSearch::Door::Open; };
+            mWorld.mRouteDoors = [](std::uint32_t) { return std::optional<NavMeshRoute::Door>{}; };
+            mWorld.mSpaceDoors = [door](const NavMeshRoute::Space& space) {
+                std::vector<NavMeshRoute::SpaceDoor> doors;
+                if (door && space == NavMeshRoute::Space{ true, 1, 0 })
+                {
+                    NavMeshRoute::SpaceDoor d;
+                    d.mDoor = 77;
+                    d.mPosition = { 290.f, 50.f, 0.f };
+                    d.mTarget = { true, 2, 0 };
+                    d.mLanding = { 50.f, 50.f, 0.f };
+                    d.mNear = { 250.f, 50.f, 0.f };
+                    d.mPasses = true;
+                    doors.push_back(d);
+                }
+                return doors;
+            };
+        }
+
+        Spot at(float x, float y, std::uint32_t cell) const
+        {
+            Spot spot;
+            spot.mPoint = { x, y, 0.f };
+            spot.mCell = cell;
+            spot.mInterior = cell;
+            return spot;
+        }
+    };
+
+    TEST(FalloutScriptNavMeshPatherTest, a_goal_in_another_cell_is_gone_to_through_its_teleport_door)
+    {
+        TwoCells cells(true);
+        const auto path = NavMeshPather::findPath(cells.mWorld, {}, cells.at(20.f, 50.f, 1), cells.at(250.f, 50.f, 2));
+        ASSERT_TRUE(path);
+        // 0x6C9FC0: the first piece ends at the door, where one stands to use it, and its last point has the door
+        ASSERT_GE(path->mPoints.size(), 2u);
+        EXPECT_NEAR(path->mPoints.back().mLocation.mPoint[0], 250.f, 1.f);
+        EXPECT_EQ(path->mPoints.back().mLocation.mPlace.mMesh, 1u);
+        ASSERT_EQ(path->mDoors.size(), path->mPoints.size());
+        EXPECT_EQ(path->mDoors.back(), 77u);
+        EXPECT_FALSE(path->mPartial);
+    }
+
+    TEST(FalloutScriptNavMeshPatherTest, a_goal_in_another_cell_with_no_door_there_has_no_path)
+    {
+        TwoCells cells(false);
+        EXPECT_FALSE(NavMeshPather::findPath(cells.mWorld, {}, cells.at(20.f, 50.f, 1), cells.at(250.f, 50.f, 2)));
+    }
 
     TEST(FalloutScriptNavMeshPatherTest, a_place_off_the_one_mesh_of_its_cell_keeps_the_mesh_with_no_triangle)
     {

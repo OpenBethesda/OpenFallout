@@ -30,6 +30,8 @@ namespace FalloutScript::NavMeshPather
         std::uint32_t mCell = 0;
         /// The world space of a place outside, 0 inside (0x6DD4F0)
         std::uint32_t mWorld = 0;
+        /// The interior cell of a place inside, loaded or not (0x441110); 0 outside
+        std::uint32_t mInterior = 0;
         /// +0x10: the mesh it is on (its NavMeshInfo); 0 while not known
         std::uint32_t mMesh = 0;
         /// +0x24, none for 0xFFFF
@@ -60,6 +62,8 @@ namespace FalloutScript::NavMeshPather
         std::function<std::optional<Point>(const Point& from, float length)> mDown;
         NavMeshSearch::DoorRule mDoors;
         NavMeshRoute::Doors mRouteDoors;
+        /// The teleport doors of a space for TeleportDoorSearch (0x6F36D0)
+        NavMeshRoute::SpaceDoors mSpaceDoors;
     };
 
     /// The points of a path (NV path object +0x20, 0x3C bytes each), with the door each one is tagged with (+0x38,
