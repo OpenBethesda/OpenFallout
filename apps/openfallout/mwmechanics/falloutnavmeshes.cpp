@@ -227,8 +227,9 @@ namespace OFMechanics
         if (found == mCells.end() || found->second.empty())
             return std::numeric_limits<float>::lowest();
         // NV 0x5471E0 gives an interior no water: it has only placed water (0x547250)
-        // shortcut: placed water (0x547250's water objects, here and in the cells around, 0x45CC8E) is not read;
-        // read it with the placed water objects
+        // shortcut: placed water is not read. 0x547250 takes the highest of the cell's water and the height of each
+        // placed water object whose test (its vfunc 0x108) passes; 0x45CBC0 then tries the 8 cells around for an
+        // exterior (R42 Q5); the class of those objects was not read
         return mLoaded.at(found->second.front()).mWater;
     }
 

@@ -948,11 +948,15 @@ namespace OFMechanics
             // restrained (0x437BF0, life state 5), and its current package is of the type 1 or 7 at the player
             // (0x881510, [process+0x128]); or it is a teammate of the player ([actor+0x18D], SetPlayerTeammate
             // 0x8BCAF4)
-            // shortcut: the last test of 0x9549A0 (0x8A6210: the running package's flag 0x10000 or its step 0xD) is
-            // not made
+            // The last test, 0x8A6210: not when the package's row of steps ([TESPackage+0x18], 0x6777B0) is set and
+            // its PKDT flag 0x10000 is (0x8A6290, PKDT at +0x1C: 0x6738DB) or its current step is 0xD. Accompany has
+            // the row 0x1B, [14, 27], with no 0xD.
+            // shortcut: Follow's row (-1, 0x2D or 7 = [0, 13, 6] by its data, 0x677B30 to 0x677B61) is not worked out
+            // and the engine keeps no step, so a Follow package passes this test
             const ESM4::AIPackage* package = mind->mPackage;
             const bool follows = package != nullptr
-                && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
+                && (package->mData.type == ESM4::Package_Follow
+                    || (package->mData.type == ESM4::Package_Accompany && (package->mData.flags & 0x10000) == 0))
                 && mind->mFollowing.mPlayer && scripts != nullptr && !scripts->isParalyzed(ptr)
                 && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
@@ -1813,8 +1817,9 @@ namespace OFMechanics
                 actor.mPlayer = stillOther(frame, player);
             actor.mHalfLength = frame.mWorld.getHalfExtents(mind.mPtr).y(); // 0x8852E0
             // 0x9E5B3D: no 3D, no avoidance
-            // shortcut: the culled flag 0x100000 (HighActorCuller 0x8D6D40) is not kept, so an actor culled and more
-            // than fLODActorAvoidanceDistance from the player still avoids; read 0x8D6D90 to 0x8D6EEB to keep it
+            // shortcut: the culled flag 0x100000 of the 3D root is not kept. HighActorCuller (0x8D6D40) sets it from
+            // its occluder test (0xC47150, 0x8D6EF7); a culled actor further than fLODActorAvoidanceDistance from the
+            // eye, less its radius ([controller+0x5FC], 0xC6D741), neither avoids nor is avoided (0x9E54A0, 0x9E5AE0)
             actor.mNoAvoidance = mind.mPtr.getRefData().getBaseNode() == nullptr;
             // 0x9E6A05: its package's target, avoided only on a package of the type 1 (Follow)
             if (mind.mFollowing.mRef.isSet() && !mind.mFollowing.mPlayer)
@@ -1834,11 +1839,10 @@ namespace OFMechanics
             {
                 actor.mPackageTarget = mind.mPackage->mTarget.target;
                 actor.mPackageFollows = mind.mPackage->mData.type == 1;
-                // 0x9E55E0: the partner is that target while a Travel (6) or Accompany (7) package goes to it
-                // shortcut: the step rows 6 and 7 of the table 0x11A3FF0 are taken for those types ([pkg+0x18] is
-                // not read); read the writer of [pkg+0x18] to confirm
-                if ((mind.mPackage->mData.type == 6 || mind.mPackage->mData.type == 7) && !mind.mAtGoal)
-                    actor.mPartner = actor.mPackageTarget;
+                // 0x9E55E0 to 0x9E563F: the partner is that target while the package's current step is 6 (the
+                // table 0x11A3FF0 by the row [TESPackage+0x18] that 0x6777B0 gives its type). Travel's row 0 [0] and
+                // Accompany's row 0x1B [14, 27] have no 6; only a Follow (type 1) may get row 7 [0, 13, 6] (0x677B61).
+                // shortcut: the engine keeps no step, so a Follow package never has its target as the partner
             }
         }
 
@@ -2077,8 +2081,10 @@ namespace OFMechanics
                 request.mHasStartHeading = false; // 0x9E11F9 (0x9E16C0 clears +0xA0)
                 request.mAvoidObjects = std::move(out.mAvoid);
                 // 0x9E112F: the end of the path; on one that stops short, the old request's goal
-                // shortcut: a goal with the location flag 2 (0x8DF000, from 0x8DE56D, 0x8DE9BF, 0x9046F9, 0x918D2C and
-                // 0x9D5D52) takes the end of the path there too; no request here has it, read those callers to confirm
+                // 0x9E1190: a goal with the location flag 2 ([goal+0x26], set by 0x8DF000) takes the end of the old
+                // path instead. The process slot 0x2A0 sets it when the goal reference's [+0xA4] is null, and the
+                // combat's Evade and Search set it (R42 Q3). shortcut: no request here sets it; what [+0xA4] (0x5E3FC0)
+                // is was not read
                 const osg::Vec3f end
                     = mind.mPartial ? destination : toVec(mind.mFollower.path().back().mLocation.mPoint);
                 std::optional<PathFollower::Path> path = findPath(frame, mind, request, end, space);
