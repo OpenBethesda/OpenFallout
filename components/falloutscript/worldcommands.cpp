@@ -643,9 +643,10 @@ namespace FalloutScript
         interpreter.setHandler("IsCodeRedeemed", [&state](CallContext& call) {
             return state.codeRedeemed(textOf(call, 0)) ? 1.0 : 0.0;
         });
+        // Writes no result (0x5DDA00)
         interpreter.setHandler("RevokeCode", [&state](CallContext& call) {
             state.revokeCode(textOf(call, 0));
-            return 1.0;
+            return 0.0;
         });
 
         // ---- The commands that are a dummy in the executables ---------------------------------------------------------

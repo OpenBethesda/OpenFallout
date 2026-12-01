@@ -797,13 +797,15 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_code_is_redeemed_checked_and_revoked_without_regard_to_case)
     {
         Runner runner;
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("ABC-1") }), 0.0);
-        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("other") }), 0.0);
-        EXPECT_EQ(runner.call("RevokeCode", { text("Abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 0.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("CLASSIC") }), 0.0);
+        EXPECT_EQ(runner.call("RedeemCode", { text("CLASSIC") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("tribal") }), 0.0);
+        EXPECT_EQ(runner.call("RevokeCode", { text("Classic") }), 0.0); // no result (0x5DDA00)
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 0.0);
         EXPECT_EQ(runner.call("RedeemCode", { text("") }), 0.0);
+        // Only the four codes of the game (0xA261A0)
+        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_dummy_commands_do_nothing_and_give_zero)
