@@ -228,8 +228,9 @@ namespace OFMechanics
             return std::numeric_limits<float>::lowest();
         // NV 0x5471E0 gives an interior no water: it has only placed water (0x547250)
         // shortcut: placed water is not read. 0x547250 takes the highest of the cell's water and the height of each
-        // placed water object whose test (its vfunc 0x108) passes; 0x45CBC0 then tries the 8 cells around for an
-        // exterior (R42 Q5); the class of those objects was not read
+        // placed water reference (a BGSPlaceableWater base, the cell's list at [+0xC4]+0x5C) whose BSMultiBoundNode box
+        // holds the point on the map (0xC47530, 0.01 of slack); 0x45CBC0 then tries the 8 cells around for an exterior
+        // (R42 Q5, R46 Q1)
         return mLoaded.at(found->second.front()).mWater;
     }
 

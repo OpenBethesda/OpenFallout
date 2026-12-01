@@ -401,9 +401,9 @@ namespace FalloutScript::PathFollower
         // NV 0x9E4450: its own heading on a short way; the goal point's way (0x9E4584 to 0x9E46B4), or its own heading
         // within half its radius of it across the map; else toward the path a tenth of a segment on.
         // shortcut: the point it looks from (0x9A8050) is taken as where it stands, which only matters for actors with
-        // a goal point. The exe takes a node of the body with no weapon or a weapon of the types 10 to 13, else the
-        // ProjectileNode (a weapon with the flag 0x20 of [W+0x100] tries its own node first), else 0.75 of its
-        // height over its feet (R42 Q4)
+        // a goal point. The exe takes the node "Weapon" with no weapon or a thrown one (types 10 to 13, OneHandGrenade
+        // to OneHandThrown), else the ProjectileNode (a weapon with the flag 0x20 of [W+0x100] tries its own node
+        // first), else 0.75 of its height over its feet (R42 Q4, R46 Q2)
         float want = 0.f;
         if (mKeepHeading)
             want = actor.mHeading;

@@ -1407,9 +1407,10 @@ namespace OFMechanics
                     if (!reference.isEmpty() && !reference.getRefData().isEnabled())
                         return false;
                     // A place in another space (a building and the world outside it, the place may be in a cell that
-                    // is not loaded) is gone to on a path through the doors that lead there (NV 0x6C9B20). Only a
-                    // package that goes to the place and stays there does so: the others (going about the place, using
-                    // furniture there) go on as they did, which is to be left out.
+                    // is not loaded) is gone to on a path through the doors that lead there (NV 0x6C9B20).
+                    // shortcut: only a package that goes to the place and stays there does so; the others (going about
+                    // the place, using furniture there) are left out as before, as their procedures in another space
+                    // are not built
                     if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
                     {
                         if (goal.mBehaviour != ESM4::PackageBehaviour::Stay || frame.mScripts == nullptr
@@ -2115,9 +2116,10 @@ namespace OFMechanics
                 request.mAvoidObjects = std::move(out.mAvoid);
                 // 0x9E112F: the end of the path; on one that stops short, the old request's goal
                 // 0x9E1190: a goal with the location flag 2 ([goal+0x26], set by 0x8DF000) takes the end of the old
-                // path instead. The process slot 0x2A0 sets it when the goal reference's [+0xA4] is null, and the
-                // combat's Evade and Search set it (R42 Q3). shortcut: no request here sets it; what [+0xA4] (0x5E3FC0)
-                // is was not read
+                // path instead. It is set for a Flee package (type 0x16, 0x10931E4) whose actor [+0xA4] is null, which
+                // nothing writes in play, and by the combat's Evade and Search (R42 Q3, R46 Q3).
+                // shortcut: the fight here flees without a Flee package and has no Evade or Search (#293), so no
+                // request sets it
                 const osg::Vec3f end
                     = mind.mPartial ? destination : toVec(mind.mFollower.path().back().mLocation.mPoint);
                 std::optional<PathFollower::Path> path = findPath(frame, mind, request, end, space);
@@ -2544,6 +2546,10 @@ namespace OFMechanics
         /// A character that has a package that tells scripts what happens to it cannot get to its place: that is
         /// logged, and a Travel package that it has failed twice is done by putting the character at the place, since a
         /// quest waits for it (the way may be one that the navigator does not know, or the character cannot walk)
+        // shortcut: the exe puts no one at its place. A package whose mover failed ([mover+0x70]) and that has neither
+        // PKDT bit 2 nor 4 goes to the last step of its row (0x8E7769 to 0x8E77BC); the mover, after 3 failures within
+        // 3 s (1.5 s or 1 s in cases), moves a far follower of the player, an actor across water from its goal or one
+        // off the navmesh 128 (256 large) units along a path from its goal (0x9DE490, 0x9DE8B0; R46 Q4)
         void failToGetThere(const Frame& frame, FalloutActors::Mind& mind)
         {
             const ESM4::AIPackage& package = *mind.mPackage;
