@@ -489,6 +489,8 @@ namespace OFRender
         virtual void setWeaponGroup(const std::string& group, bool relativeDuration) {}
         virtual void setVampire(bool vampire) {}
         void setAlpha(float actorFade, float alpha);
+        /// The renderer culled its skeleton in the last frame (false without one)
+        bool wasCulled() const;
         virtual void setPitchFactor(float factor) {}
         virtual void attachArrow() {}
         virtual void detachArrow() {}

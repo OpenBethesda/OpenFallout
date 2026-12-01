@@ -822,6 +822,11 @@ namespace OFRender
         mAnimVelocities.clear();
     }
 
+    bool Animation::wasCulled() const
+    {
+        return mSkeleton != nullptr && mSkeleton->wasCulled();
+    }
+
     bool Animation::hasAnimation(std::string_view anim) const
     {
         return mSupportedAnimations.find(anim) != mSupportedAnimations.end();

@@ -58,6 +58,7 @@
 #include "../mwclass/esm4npc.hpp"
 #include "../mwphysics/collisiontype.hpp"
 #include "../mwphysics/raycasting.hpp"
+#include "../mwrender/camera.hpp"
 #include "../mwrender/falloutactoranimation.hpp"
 #include "../mwscript/falloutscripts.hpp"
 #include "../mwworld/cellstore.hpp"
@@ -1807,6 +1808,21 @@ namespace OFMechanics
         }
 
         /// The actors near enough to matter to one that walks: the others of its space, and the player (0x9E5A4E)
+        /// NV 0x9E5570 to 0x9E55A2 and 0x9E5B55 to 0x9E5B8A: its 3D has the culled flag 0x100000 and it is more than
+        /// fLODActorAvoidanceDistance (INI, 500) from the eye, measured from the edge of its 3D's bound
+        /// ([controller+0x5FC], 0xC6D6B0). The flag is HighActorCuller's (0x8D6D40, from its occluder test 0xC47150);
+        /// here it is the renderer's own cull of the actor's skeleton in the last frame
+        bool culledFar(const Frame& frame, const OFWorld::Ptr& ptr)
+        {
+            const OFRender::Animation* animation = frame.mWorld.getAnimation(ptr);
+            const osg::Node* node = ptr.getRefData().getBaseNode();
+            if (animation == nullptr || node == nullptr || !animation->wasCulled())
+                return false;
+            const osg::BoundingSphere& bound = node->getBound();
+            const osg::Vec3f eye = frame.mWorld.getCamera()->getPosition();
+            return std::max(0.f, (eye - bound.center()).length() - bound.radius()) > 500.f;
+        }
+
         void othersOf(const Frame& frame, const FalloutActors::Mind& mind, PathFollower::Actor& actor)
         {
             if (frame.mScripts == nullptr || frame.mMinds == nullptr)
@@ -1822,22 +1838,19 @@ namespace OFMechanics
             };
             for (const auto& [key, other] : *frame.mMinds)
                 if (other->mPtr != mind.mPtr && other->mPtr.isInCell() && other->mPtr.getRefData().isEnabled()
-                    && !frame.mScripts->isDead(other->mPtr) && sameSpace(other->mPtr))
+                    && !frame.mScripts->isDead(other->mPtr) && sameSpace(other->mPtr) && !culledFar(frame, other->mPtr))
                     actor.mOthers.push_back(otherOf(frame, *other, mind.mPtr));
             if (frame.mUnminded != nullptr)
                 for (const auto& [key, other] : *frame.mUnminded)
                     if (!other.isEmpty() && other != mind.mPtr && other.isInCell() && other.getRefData().isEnabled()
-                        && !frame.mScripts->isDead(other) && sameSpace(other))
+                        && !frame.mScripts->isDead(other) && sameSpace(other) && !culledFar(frame, other))
                         actor.mOthers.push_back(stillOther(frame, other));
             const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
             if (!player.isEmpty() && sameSpace(player))
                 actor.mPlayer = stillOther(frame, player);
             actor.mHalfLength = frame.mWorld.getHalfExtents(mind.mPtr).y(); // 0x8852E0
-            // 0x9E5B3D: no 3D, no avoidance
-            // shortcut: the culled flag 0x100000 of the 3D root is not kept. HighActorCuller (0x8D6D40) sets it from
-            // its occluder test (0xC47150, 0x8D6EF7); a culled actor further than fLODActorAvoidanceDistance from the
-            // eye, less its radius ([controller+0x5FC], 0xC6D741), neither avoids nor is avoided (0x9E54A0, 0x9E5AE0)
-            actor.mNoAvoidance = mind.mPtr.getRefData().getBaseNode() == nullptr;
+            // 0x9E5B3D: no 3D, or culled far away, no avoidance
+            actor.mNoAvoidance = mind.mPtr.getRefData().getBaseNode() == nullptr || culledFar(frame, mind.mPtr);
             // 0x9E6A05: its package's target, avoided only on a package of the type 1 (Follow)
             if (mind.mFollowing.mRef.isSet() && !mind.mFollowing.mPlayer)
             {
