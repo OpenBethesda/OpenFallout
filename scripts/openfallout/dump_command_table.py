@@ -17,10 +17,11 @@ Windows executable (a structure is taken to be one when its name pointers lead t
 pointer leads into the image, and its parameter table is well formed). The executable is only read. It prints how many
 tables and entries it found, and writes one CSV line per entry:
 
-    table,opcode,name,short name,needs parent,parameters,flags,parse
+    table,opcode,name,short name,needs parent,parameters,flags,parse,eval
 
 where the parameters are `typeID` or `typeID?` for an optional one, separated by spaces, and parse is the address of the
-function that reads the arguments (most commands share one; the few that do not, read their arguments in another way).
+function that reads the arguments (most commands share one; the few that do not, read their arguments in another way)
+and eval is the address of the function a condition (CTDA) runs, 0 for a command that can not be a condition.
 The summary lists how many commands use each parse function and names the commands of the rare ones. The help text is
 left out on purpose: it is text of the game, and nothing here needs it.
 
@@ -101,7 +102,7 @@ class PE:
 
 
 class Entry:
-    def __init__(self, offset, name, short_name, opcode, needs_parent, params, flags, parse):
+    def __init__(self, offset, name, short_name, opcode, needs_parent, params, flags, parse, evaluate=0):
         self.offset = offset
         self.name = name
         self.short_name = short_name
@@ -110,6 +111,7 @@ class Entry:
         self.params = params  # list of (type id, optional)
         self.flags = flags
         self.parse = parse
+        self.evaluate = evaluate  # the condition function, 0 when the command can not be a condition
 
 
 def check_entry(pe, offset, stride):
@@ -139,6 +141,9 @@ def check_entry(pe, offset, stride):
     if parse and not pe.in_image(parse):
         return None, "the parse function pointer 0x%X is outside the image" % parse
     flags = struct.unpack_from("<I", data, offset + 0x24)[0] if stride >= 0x28 else 0
+    evaluate = struct.unpack_from("<I", data, offset + 0x20)[0] if stride >= 0x24 else 0
+    if evaluate and not pe.in_image(evaluate):
+        return None, "the eval function pointer 0x%X is outside the image" % evaluate
     params = []
     if num_params:
         table = pe.to_offset(params_ptr)
@@ -149,7 +154,7 @@ def check_entry(pe, offset, stride):
             if (type_ptr and pe.string(type_ptr) is None) or type_id > 0x100 or optional > 1:
                 return None, "parameter %d is malformed (type %d, optional %d)" % (i, type_id, optional)
             params.append((type_id, optional))
-    return Entry(offset, name, short_name, opcode, needs_parent, params, flags, parse), None
+    return Entry(offset, name, short_name, opcode, needs_parent, params, flags, parse, evaluate), None
 
 
 def read_entry(pe, offset, stride):
@@ -321,7 +326,7 @@ def main(argv):
             for number, e in rows:
                 params = " ".join(("%d?" if optional else "%d") % type_id for type_id, optional in e.params)
                 writer.writerow([number, "0x%04X" % e.opcode, e.name, e.short_name, e.needs_parent, params,
-                                 "0x%X" % e.flags, "0x%X" % e.parse])
+                                 "0x%X" % e.flags, "0x%X" % e.parse, "0x%X" % e.evaluate])
         print("wrote %d entries to %s" % (len(rows), args.csv))
     return 0
 

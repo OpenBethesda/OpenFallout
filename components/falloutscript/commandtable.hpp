@@ -29,6 +29,9 @@ namespace FalloutScript
         /// way are told apart by it.
         std::uint32_t mFlags = 0;
         std::uint32_t mParse = 0;
+        /// A condition (CTDA) can name the command: the executable's table gives it a condition function (entry +0x20).
+        /// A command of a table that does not say (the script extenders') is taken to have one.
+        bool mCondition = true;
     };
 
     /// The commands a script can call, by code and by name (any case, long or short name).
