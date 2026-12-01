@@ -87,12 +87,6 @@ namespace OFMechanics
         constexpr float reviewInterval = 1.f;
         // A frame that took longer than this is a pause of the game or a load, not time in which people walk
         constexpr float longestStep = 0.25f;
-        // A character that the walking animation does not give a speed for walks at this speed, units a second
-        constexpr float defaultWalkSpeed = 120.f;
-        constexpr float slowestWalkSpeed = 40.f;
-        constexpr float fastestWalkSpeed = 400.f;
-        // How fast a character turns toward where it walks, radians a second
-        constexpr float turnSpeed = 6.f;
         // Within this distance (across the ground) of a point of its path an actor goes on to the next
         constexpr float waypointDistance = 20.f;
         // Two places that are further apart in height than this are not on the same floor, however near they are on the
@@ -119,9 +113,6 @@ namespace OFMechanics
         constexpr float straightKneeHeight = 35.f;
         // A follower asks for a new path when the one it follows has gone this far from where its path ends
         constexpr float repathDistance = 150.f;
-        // A follower that runs does so at this speed when its animation does not say, units a second
-        constexpr float defaultRunSpeed = 300.f;
-        constexpr float fastestRunSpeed = 800.f;
         // How often a character at peace looks for the player to go for, in seconds
         constexpr float sightInterval = 0.5f;
         // Characters see each other from this far above their feet
@@ -523,16 +514,16 @@ namespace OFMechanics
             return animation != nullptr && animation->canWalk() ? animation : nullptr;
         }
 
+        // NV 0x8D4EB0 and 0x8D4F10 with 0x8D4F70: the whole units of the length of the movement of its walk (group 3)
+        // or run (group 7) animation, 0 with none; no limit (the share of SpeedMult is the caller's)
         float walkSpeed(const OFRender::FalloutActorAnimation& animation)
         {
-            const float velocity = animation.getWalkVelocity();
-            return velocity > 0.f ? std::clamp(velocity, slowestWalkSpeed, fastestWalkSpeed) : defaultWalkSpeed;
+            return std::trunc(std::max(animation.getWalkVelocity(), 0.f));
         }
 
         float runSpeed(const OFRender::FalloutActorAnimation& animation)
         {
-            const float velocity = animation.getRunVelocity();
-            return velocity > 0.f ? std::clamp(velocity, slowestWalkSpeed, fastestRunSpeed) : defaultRunSpeed;
+            return std::trunc(std::max(animation.getRunVelocity(), 0.f));
         }
 
         /// Whether the other reference is somewhere the actor can walk to from where it is: in the same cell, or in an
@@ -950,16 +941,16 @@ namespace OFMechanics
             // (0x881510, [process+0x128]); or it is a teammate of the player ([actor+0x18D], SetPlayerTeammate
             // 0x8BCAF4)
             // The last test, 0x8A6210: not when the package's row of steps ([TESPackage+0x18], 0x6777B0) is set and
-            // its PKDT flag 0x10000 is (0x8A6290, PKDT at +0x1C: 0x6738DB) or its current step is 0xD. Accompany has
-            // the row 0x1B, [14, 27], with no 0xD.
-            // shortcut: Follow's row (-1, 0x2D or 7 = [0, 13, 6] by its data, 0x677B30 to 0x677B61) is not worked out
-            // and the engine keeps no step, so a Follow package passes this test
+            // its PKDT flag 0x10000 is (0x8A6290, PKDT at +0x1C: 0x6738DB) or its current step is 13 (WAIT).
+            // Accompany has the row 0x1B, [14, 27]; Follow has none (-1) without a location, else row 0x2D [6] or 7
+            // [0, 13, 6] (0x677B30 to 0x677B61), and a Follow here is at its step 6 (FOLLOW, see `followerActor`)
             const ESM4::AIPackage* package = mind->mPackage;
+            const bool rowed = package != nullptr
+                && (package->mData.type == ESM4::Package_Accompany || package->mLocation.type != 0xff);
             const bool follows = package != nullptr
-                && (package->mData.type == ESM4::Package_Follow
-                    || (package->mData.type == ESM4::Package_Accompany && (package->mData.flags & 0x10000) == 0))
-                && mind->mFollowing.mPlayer && scripts != nullptr && !scripts->isParalyzed(ptr)
-                && !scripts->isRestrained(ptr);
+                && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
+                && !(rowed && (package->mData.flags & 0x10000) != 0) && mind->mFollowing.mPlayer && scripts != nullptr
+                && !scripts->isParalyzed(ptr) && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
             if (follows || teammate)
                 mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), teammate, {} });
@@ -1859,11 +1850,15 @@ namespace OFMechanics
             {
                 actor.mPackageTarget = mind.mPackage->mTarget.target;
                 actor.mPackageFollows = mind.mPackage->mData.type == 1;
-                // 0x9E55E0 to 0x9E563F: the partner is that target while the package's current step is 6 (the
-                // table 0x11A3FF0 by the row [TESPackage+0x18] that 0x6777B0 gives its type). Travel's row 0 [0] and
-                // Accompany's row 0x1B [14, 27] have no 6; only a Follow (type 1) may get row 7 [0, 13, 6] (0x677B61).
-                // shortcut: the engine keeps no step, so a Follow package never has its target as the partner
             }
+            // 0x9E55E0 to 0x9E563F: the partner is the target while the package's current step is 6 (FOLLOW; the table
+            // 0x11A3FF0 by the row [TESPackage+0x18] that 0x6777B0 gives its type). Travel's row 0 [0] and Accompany's
+            // row 0x1B [14, 27] have no 6; Follow's rows end in it (0x2D [6], 7 [0, 13, 6]).
+            // shortcut: a Follow package runs only its FOLLOW step here; the TRAVEL to its location and the WAIT while
+            // the player has iNumberActorsAllowedToFollowPlayer followers before it (row 7, 0x8F4020) are not built
+            if (mind.mPackage != nullptr && mind.mPackage->mData.type == ESM4::Package_Follow
+                && mind.mFollowing.mRef.isSet())
+                actor.mPartner = actor.mPackageTarget;
         }
 
         /// What the path follower reads of the actor (NV DetailedActorPathHandler, 0x9E0A00)
@@ -1933,10 +1928,23 @@ namespace OFMechanics
             return actor;
         }
 
+        /// NV 0x9E7D70: the turn of the path handler, its vfunc 0x354 in degrees a second
+        /// (fCharacterDefaultTurningSpeed 90 for a character, 0x8D3290; for a creature its TNAM, else
+        /// fCreatureDefaultTurningSpeed 45, 0x8D47F0) by fAITurnSpeedScale 1.5, or fCreatureTurnSpeedScale 1.25
+        /// (0x9E7E8D to 0x9E7F0C; no one rides here); within a degree it is there (R44 Q2)
         void faceToward(const Frame& frame, FalloutActors::Mind& mind, float target, float duration)
         {
             const ESM::Position& position = mind.mPtr.getRefData().getPosition();
-            const float turned = falloutTurnToward(position.rot[2], target, turnSpeed * duration);
+            const bool creature = mind.mPtr.getType() == ESM4::Creature::sRecordId;
+            float degrees = 90.f;
+            if (creature)
+            {
+                const float own = mind.mPtr.get<ESM4::Creature>()->mBase->mTurningSpeed;
+                degrees = own != 0.f ? own : 45.f;
+            }
+            constexpr float degree = 0.0174533f;
+            const float change = std::max(degrees * degree * duration * (creature ? 1.25f : 1.5f), degree);
+            const float turned = falloutTurnToward(position.rot[2], target, change);
             if (std::abs(turned - position.rot[2]) > 1e-4f)
                 frame.mWorld.rotateObject(
                     mind.mPtr, osg::Vec3f(position.rot[0], position.rot[1], turned), OFBase::RotationFlag_none);
