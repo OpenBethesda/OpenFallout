@@ -16,20 +16,20 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1001 | GetDistance | `objectcommands.cpp:64` | `0x5B4B20` | `0x59BFA0` | `0x51E2F0` | `0x50EB80` | 1486 | differs (fixed in a572ae4dbb) | 0 when either reference is missing |
 | 0x1002 | AddItem | `actors.cpp:608` | `0x5B4BE0` |  | `0x530C50` |  | 2951 | differs (open) | G2: exe: count is a 16-bit word, leveled-list and form-list items expand, new weapons (type<10) get a 0.999 float on the new entry, non-player NPCs auto-equip after; engine adds `int` count only |
 | 0x1003 | SetEssential | `combatcommands.cpp:227` | `0x5CD870` |  | `0x528EA0` |  | 133 | differs (fixed in 44f4059049) | flag 0 when left out and set when above 0 (0x5cd884; 0x5cd8cc) |
-| 0x1004 | Rotate | `worldcommands.cpp:384` | `0x5C03D0` |  | `0x522720` |  | 5 | unread |  |
+| 0x1004 | Rotate | `worldcommands.cpp:384` | `0x5C03D0` |  | `0x522720` |  | 5 | confirmed | G8: needs loaded 3D in exe; uppercase axis only |
 | 0x1005 | GetLocked | `referencestate.cpp:118` | `0x5C48E0` | `0x59D010` | `0x523ED0` | `0x50F380` | 207 | differs (open) | G6: exe returns 2.0 as well as 1.0/0.0; terminal answer depends on hack/lockout state |
 | 0x1006 | GetPos | `placementcommands.cpp:101` | `0x5C0590` | `0x59C0C0` | `0x5228B0` | `0x50EC60` | 135 | confirmed | G5: exec is a thin wrapper of eval; result untouched on bad axis |
 | 0x1007 | SetPos | `placementcommands.cpp:137` | `0x5C05F0` |  | `0x532410` |  | 194 | differs (open) | G5: uppercase X/Y/Z only, refusal rule, out-of-range handling at +-4096000 in 0x575830 |
 | 0x1008 | GetAngle | `placementcommands.cpp:108` | `0x5C0900` | `0x59C170` | `0x522A90` | `0x50ECF0` | 17 | differs (fixed in 46e28a50d7) | no wrap; float constant (0x59c1b9) |
 | 0x1009 | SetAngle | `placementcommands.cpp:143` | `0x5C09C0` |  | `0x532550` |  | 88 | open (partly fixed in 46e28a50d7) | actor heading wrapped (0x4b1480) fixed; refusal rule 0x572c80 is falloutscripts.cpp (reported) |
-| 0x100A | GetStartingPos | `worldcommands.cpp:327` | `0x5C08A0` | `0x59C230` | `0x522A30` | `0x50ED80` | 0 | unread |  |
-| 0x100B | GetStartingAngle | `worldcommands.cpp:336` | `0x5C0960` | `0x59C2D0` | `0x522AF0` | `0x50EE00` | 0 | unread |  |
+| 0x100A | GetStartingPos | `worldcommands.cpp:327` | `0x5C08A0` | `0x59C230` | `0x522A30` | `0x50ED80` | 0 | confirmed | G8: non-actors: extra data 0xF (lazy); actors: Actor+0x160 UNREAD source |
+| 0x100B | GetStartingAngle | `worldcommands.cpp:336` | `0x5C0960` | `0x59C2D0` | `0x522AF0` | `0x50EE00` | 0 | confirmed | G8: as GetStartingPos; degrees = radians * 57.2957763671875 |
 | 0x100C | GetSecondsPassed | `objectcommands.cpp` | `0x5C0DD0` | `0x59C430` | `0x522EB0` | `0x50EF00` | 1929 | confirmed | G1: frame seconds (0x84D030); script-effect branch OPEN |
 | 0x100D | Activate | `objectcommands.cpp:37` | `0x5B59F0` |  | `0x51E840` |  | 2190 | differs (fixed in a572ae4dbb) | a nested Activate deeper than 5 and a disabled activator do nothing (0x5B5A75; 0x5B5AD0) |
 | 0x100E | GetActorValue | `actorvalues.cpp:296` | `0x5BD8A0` | `0x59C4F0` | `0x521760` | `0x50EF90` | 4204 | differs (open) | G3: no process => floor(base) int; disabled actor reads base record; core sum not proven equal |
 | 0x100F | SetActorValue | `actorvalues.cpp:315` | `0x5BDCD0` |  | `0x521AB0` |  | 1801 | differs (fixed in ba454b84ea) | whole number (0x5bdcd0); Karma/XP refused (0x5bdd41); AI values clamped to their choices (0x880750) |
 | 0x1010 | ModActorValue | `actorvalues.cpp:328` | `0x5BDE40` |  | `0x521C00` |  | 126 | open (partly fixed in ba454b84ea) | whole number; Karma/XP refused; AI values left (0x880ca1) fixed; Fatigue below fMinFatigue (0x881139) not modelled |
-| 0x1011 | SetAtStart | `worldcommands.cpp:346` | `0x5C0BF0` |  | `0x522C30` |  | 0 | unread |  |
+| 0x1011 | SetAtStart | `worldcommands.cpp:346` | `0x5C0BF0` |  | `0x522C30` |  | 0 | confirmed | G8: non-actors: start := current pose; actors UNREAD |
 | 0x1012 | GetCurrentTime | `objectcommands.cpp:152` | `0x5C0DB0` | `0x59C8E0` | `0x522E90` | `0x50F250` | 431 | confirmed | G1: GameHour global value, 12.0 if the global is missing |
 | 0x1013 | PlayGroup | `animationcommands.cpp:83` | `0x5C0DF0` |  | `0x532690` |  | 1951 | unread | G3: big function (0x5c0df0), table 0x11977d8 stride 0x24 |
 | 0x1014 | LoopGroup | `switches.cpp:33` | `0x5C11F0` |  | `0x522ED0` |  | 0 | missing feature | G7: exe sets an animation loop count; engine ignores |
@@ -39,7 +39,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1018 | GetScale | `placementcommands.cpp:125` | `0x5C1B60` | `0x59C930` | `0x523270` | `0x50F2A0` | 7 | confirmed | G5: raw `[ref+0x3C]` |
 | 0x1019 | IsMoving | `actorstatus.cpp:388` | `0x5D7940` | `0x5A40D0` | `0x52D860` | `0x513100` | 1 | confirmed | G9: flags&0xF -> 1,2,3,4 |
 | 0x101A | IsTurning | `actorstatus.cpp:392` | `0x5D7990` | `0x5A4160` | `0x52D8B0` | `0x513170` | 0 | confirmed | G9: flags&0x30 -> 1,2 |
-| 0x101B | GetLineOfSight | `worldcommands.cpp:265` | `0x5C1CE0` | `0x59C990` | `0x523370` | `0x515850` | 72 | unread |  |
+| 0x101B | GetLineOfSight | `worldcommands.cpp:265` | `0x5C1CE0` | `0x59C990` | `0x523370` | `0x515850` | 72 | open | NPC viewers: the exe answers the last detection pass (record byte +0x1E via 0x8F6930) and the engine live geometry; G8 says that pass skips the cone but 0x8A0D10 ANDs the cone (0x8A1053) into one of its outputs and 0x8E40D0 calls 0x88C570 too: unsettled |
 | 0x101C | AddSpell | `magic.cpp:740` | `0x5C1D40` |  | `0x53BCB0` |  | 71 | open (partly fixed in 64b4eb80b5) | answers 1 when added (0x5C1DF5) fixed; the HUD line for the player (sAddItemtoSpellList) is host side |
 | 0x101D | RemoveSpell | `magic.cpp:745` | `0x5C1F00` |  | `0x532E20` |  | 197 | differs (fixed in 64b4eb80b5) | answers 1 when removed (0x5C1F8E) |
 | 0x101E | Cast | `magic.cpp:756` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G7: does nothing, returns true |
@@ -53,14 +53,14 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1026 | PlaySound | `presentation.cpp:71` | `0x5C21E0` |  | `0x523590` |  | 689 | confirmed | G6: non-positional play, reference ignored; second optional int changes the flag word (0x5C2257-0x5C2273), meaning UNREAD |
 | 0x1027 | GetDisease | `actorstatus.cpp:622` | `0x5C67E0` | `0x59D250` | `0x5246F0` | `0x50F530` | 0 | confirmed | G9: eval only clears result (0) |
 | 0x1028 | GetVampire | `switches.cpp:141` | `0x5C6800` | `0x59D2A0` | `0x524710` | `0x50F570` | 0 | confirmed | G7: always 0 (0x47C850 returns 0) |
-| 0x1029 | GetClothingValue | none | `0x5C6820` | `0x59D320` | `0x524730` | `0x50F5E0` | 0 | unread |  |
+| 0x1029 | GetClothingValue | none | `0x5C6820` | `0x59D320` | `0x524730` | `0x50F5E0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x102A | SameFaction | `standing.cpp:384` | `0x5C6840` | `0x59D400` | `0x524750` | `0x514490` | 0 | unread |  |
 | 0x102B | SameRace | `standing.cpp:406` | `0x5C68A0` | `0x59D540` | `0x5247B0` | `0x50F630` | 0 | unread |  |
 | 0x102C | SameSex | `standing.cpp:409` | `0x5C6900` | `0x59D610` | `0x524810` | `0x50F6B0` | 0 | unread |  |
 | 0x102D | GetDetected | `combatcommands.cpp:177` | `0x5C69F0` | `0x59D6E0` | `0x5248D0` | `0x50F740` | 171 | unread | G4: exe result = (0x8A0D10 detection value > 0); 670-line function not read; engine rule lives in falloutscripts.cpp (H) |
 | 0x102E | GetDead | `actors.cpp:654` | `0x5C6A50` | `0x59D840` | `0x524930` | `0x50F840` | 3438 | confirmed | G2: life state 1 (dying) or 2 (dead) via 0x8844F0(true); only for actors |
 | 0x102F | GetItemCount | `actors.cpp:620` | `0x5C6A70` | `0x59D8E0` | `0x524950` | `0x514560` | 3534 | differs (open) | G2: exe: form-list argument sums members, result is abs(), negative base counts count as positive, works on CONT refs too; engine has no form-list sum |
-| 0x1030 | GetGold | none | `0x5C6DF0` | `0x59DBE0` | `0x524C30` | `0x50F8B0` | 0 | unread |  |
+| 0x1030 | GetGold | none | `0x5C6DF0` | `0x59DBE0` | `0x524C30` | `0x50F8B0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x1031 | GetSleeping | `objectcommands.cpp:143` | `0x5C6E10` | `0x59DC90` | `0x524C50` | `0x50F930` | 12 | confirmed | G1: states 6..10 map to 1,2,2,3,4; settled sleep (9) = 3 |
 | 0x1032 | GetTalkedToPC | `dialogue.cpp:652` | `0x5C6F30` | `0x59E0F0` | `0x524D70` | `0x50FB60` | 533 | unread | G9: read side = form flag 0x40 (0x549580); engine uses its own set, setter vfunc 0xD0 (0x4848B0) caller not found |
 | 0x1033 | Say | `mwscript/falloutscripts.cpp:417` | `0x5C8A50` |  | `0x534210` |  | 1045 | unread | G5: big function 0x5c8a50; outline only |
@@ -86,7 +86,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1048 | GetIsID | `objectcommands.cpp:119` | `0x5C7BB0` | `0x59F7B0` | `0x525920` | `0x510610` | 51900 | confirmed | G1: resolved base form == param |
 | 0x1049 | GetFactionRank | `actors.cpp:687` | `0x5C7E00` | `0x59FC50` | `0x525B60` | `0x510880` | 133 | differs (fixed in a572ae4dbb) | 1 in the faction and -1 out of it (0x8B8290; 0x8B8CA0) |
 | 0x104A | GetGlobalValue | `objectcommands.cpp:147` | `0x5C83F0` | `0x59FD30` | `0x526020` | `0x510910` | 3277 | differs (fixed in a572ae4dbb) | -1 for a missing global (0x101A6B0) |
-| 0x104B | IsSnowing | `worldcommands.cpp:430` | `0x5C73D0` | `0x59EA10` | `0x5251E0` | `0x5149E0` | 0 | unread |  |
+| 0x104B | IsSnowing | `worldcommands.cpp:430` | `0x5C73D0` | `0x59EA10` | `0x5251E0` | `0x5149E0` | 0 | confirmed | G8: snow with fade-in/out thresholds |
 | 0x104C | GetDisposition | `standing.cpp:281` | `0x5C8450` | `0x59FDB0` | `0x526080` | `0x510960` | 36 | stand-in |  |
 | 0x104D | GetRandomPercent | `objectcommands.cpp:162` | `0x5C84B0` | `0x5A0040` | `0x5260E0` | `0x510A50` | 1143 | confirmed | G1: Mersenne twister value mod 100, 0..99 |
 | 0x104E | StreamMusic | `mwscript/falloutscripts.cpp:436` | `0x5C2460` |  | `0x523760` |  | 0 | confirmed | G5: parses the string, does nothing |
@@ -108,13 +108,13 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x105F | SendAssaultAlarm | `crime.cpp:1018` | `0x5DA2A0` |  | `0x52F120` |  | 106 | unread |  |
 | 0x1060 | EnablePlayerControls | `playercontrols.cpp:26` | `0x5CAD20` |  | `0x527870` |  | 283 | confirmed | G9: all seven default 1, mask cleared |
 | 0x1061 | DisablePlayerControls | `playercontrols.cpp:30` | `0x5CAE30` |  | `0x527950` |  | 321 | confirmed | G9: flags/defaults/mask ops match |
-| 0x1062 | GetPlayerControlsDisabled | `worldcommands.cpp:468` | `0x5CAF40` | `0x5A02F0` | `0x527A30` | `0x510C60` | 5 | unread |  |
+| 0x1062 | GetPlayerControlsDisabled | `worldcommands.cpp:468` | `0x5CAF40` | `0x5A02F0` | `0x527A30` | `0x510C60` | 5 | confirmed | G8: mask bits and test match; eval takes a raw mask |
 | 0x1063 | GetHeadingAngle | `placementcommands.cpp:116` | `0x5CB050` | `0x5A0410` | `0x527B10` | `0x510D00` | 13 | confirmed | G5: bearing minus heading, wrapped to [-pi, pi], times 57.29578 |
 | 0x1064 | PickIdle | `switches.cpp:32` | `0x5CB0C0` |  | `0x534B20` |  | 2 | missing feature | G7: exe runs the idle-tree pick and plays the idle; engine ignores |
 | 0x1065 | IsWeaponOut | `equipment.cpp:609` | `0x5CB660` | `0x5A0550` | `0x527C80` | `0x510E50` | 28 | confirmed | G6: process byte +0x135 (0x915D40); no process -> 0 |
 | 0x1066 | IsTorchOut | `actorstatus.cpp:620` | `0x5CB6F0` | `0x5A2A50` | `0x527D00` | `0x512350` | 0 | confirmed | G9: 0 |
 | 0x1067 | IsShieldOut | `actorstatus.cpp:621` | `0x5CB6F0` | `0x5A2A50` | `0x527D00` | `0x512350` | 0 | confirmed | G9: 0 |
-| 0x1068 | CreateDetectionEvent | none | `0x5DAC80` |  | `0x52F850` |  | 4 | unread |  |
+| 0x1068 | CreateDetectionEvent | none | `0x5DAC80` |  | `0x52F850` |  | 4 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x1069 | IsActionRef | `objectcommands.cpp:111` | `0x5B5950` |  | `0x51E7A0` |  | 1183 | differs (open) | G1: exe reads the action ref stored on thisObj, engine uses a global |
 | 0x106A | IsFacingUp | `actorstatus.cpp:415` | `0x5CB720` | `0x5A0710` | `0x527D20` | `0x514DD0` | 0 | differs (open) | G9: exe gives 1 when the spine node is not found; engine 0 |
 | 0x106B | GetKnockedState | `mwscript/falloutdamage.cpp:220` | `0x5CB780` | `0x5A08C0` | `0x527D60` | `0x510EC0` | 5 | unread |  |
@@ -133,7 +133,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1078 | SetEnemy | `combatcommands.cpp:247` | `0x5C81F0` |  | `0x525E50` |  | 687 | confirmed | G4: per-faction relation 1 (enemy) or 0 (neutral if flag nonzero), both directions (0x5C8264..0x5C829E) |
 | 0x1079 | SetAlly | `combatcommands.cpp:256` | `0x5C8120` |  | `0x525D90` |  | 191 | confirmed | G4: relation 2 (ally) or 3 (friend if flag nonzero), both directions |
 | 0x107A | GetCrime | `crime.cpp:968` | `0x5CC2F0` | `0x5A0F90` | `0x528140` | `0x511370` | 0 | unread |  |
-| 0x107B | IsGreetingPlayer | none | `0x5DB3B0` | `0x5A5330` | `0x52FA40` | `0x513DF0` | 0 | unread |  |
+| 0x107B | IsGreetingPlayer | none | `0x5DB3B0` | `0x5A5330` | `0x52FA40` | `0x513DF0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x107C | StartMisterSandMan | `actorstatus.cpp:577` | `0x5CFDF0` |  | `0x52A4B0` |  | 2 | differs (open) | G9: exe runs a package start on the feeder (vfunc 0x374) with the target's furniture; engine only sets a flag |
 | 0x107D | IsGuard | `crime.cpp:981` | `0x5CC370` | `0x5A10B0` | `0x5281C0` | `0x511420` | 0 | unread |  |
 | 0x107E | StartCannibal | `actorstatus.cpp:576` | `0x5CFEF0` |  | `0x52A560` |  | 5 | differs (open) | G9: exe runs a package start on the feeder (vfunc 0x378); engine only sets a flag |
@@ -157,16 +157,16 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1090 | GetTrespassWarningLevel | `crime.cpp:1054` | `0x5CC430` | `0x5A1770` | `0x528240` | `0x5118F0` | 73 | unread |  |
 | 0x1091 | IsTrespassing | `crime.cpp:1057` | `0x5CC460` | `0x5A1900` | `0x528260` | `0x5119F0` | 0 | unread |  |
 | 0x1092 | IsInMyOwnedCell | `crime.cpp:1062` | `0x5CC490` | `0x5A19A0` | `0x528280` | `0x511A60` | 0 | unread |  |
-| 0x1093 | GetWindSpeed | `worldcommands.cpp:426` | `0x5C73F0` | `0x5A1880` | `0x525200` | `0x511990` | 0 | unread |  |
-| 0x1094 | GetCurrentWeatherPercent | `worldcommands.cpp:424` | `0x5C7410` | `0x59EB60` | `0x525220` | `0x514A40` | 0 | unread |  |
-| 0x1095 | GetIsCurrentWeather | `worldcommands.cpp:421` | `0x5C7430` | `0x59EBB0` | `0x525240` | `0x514A90` | 2 | unread |  |
+| 0x1093 | GetWindSpeed | `worldcommands.cpp:426` | `0x5C73F0` | `0x5A1880` | `0x525200` | `0x511990` | 0 | confirmed | G8: sky wind field (sky+0xCC) |
+| 0x1094 | GetCurrentWeatherPercent | `worldcommands.cpp:424` | `0x5C7410` | `0x59EB60` | `0x525220` | `0x514A40` | 0 | differs (open) | G8: exe returns sky+0xF4 even with no weather; engine 0 |
+| 0x1095 | GetIsCurrentWeather | `worldcommands.cpp:421` | `0x5C7430` | `0x59EBB0` | `0x525240` | `0x514A90` | 2 | confirmed | G8: edge: a non-weather argument equals 'no weather' |
 | 0x1096 | IsContinuingPackagePCNear | `switches.cpp:37` | `0x5CC4C0` | `0x5A1A40` | `0x5282A0` | `0x511AD0` | 0 | missing feature | G7: exe returns process vfunc 0x4E0 result; engine always 0 |
 | 0x1097 | AddScriptPackage | `packagecommands.cpp:17` | `0x5CC4F0` |  | `0x5282C0` |  | 1483 | unread | G3: needs process; list order/priority rules not decoded |
 | 0x1098 | RemoveScriptPackage | `packagecommands.cpp:23` | `0x5CC7C0` |  | `0x528490` |  | 310 | unread | G3: exe works on the CURRENT package, not a "last added" stack (partly read) |
-| 0x1099 | CanHaveFlames | none | `0x5CC910` | `0x5A1AD0` | `0x528570` | `0x514F30` | 0 | unread |  |
-| 0x109A | HasFlames | none | `0x5CC940` | `0x5A1B80` | `0x528590` | `0x511B40` | 0 | unread |  |
-| 0x109B | AddFlames | none | `0x5CC970` |  | `0x5285B0` |  | 0 | unread |  |
-| 0x109C | RemoveFlames | none | `0x5CCA50` |  | `0x528690` |  | 0 | unread |  |
+| 0x1099 | CanHaveFlames | none | `0x5CC910` | `0x5A1AD0` | `0x528570` | `0x514F30` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x109A | HasFlames | none | `0x5CC940` | `0x5A1B80` | `0x528590` | `0x511B40` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x109B | AddFlames | none | `0x5CC970` |  | `0x5285B0` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x109C | RemoveFlames | none | `0x5CCA50` |  | `0x528690` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x109D | GetOpenState | `animationcommands.cpp:126` | `0x5CCAF0` | `0x5A1C30` | `0x528710` | `0x511BD0` | 287 | confirmed | G3: 1 open / 3 closed, 2 opening / 4 closing from anim state (0x47b250) |
 | 0x109E | MoveToMarker | `placementcommands.cpp:92` | `0x5CCF50` |  | `0x528A60` |  | 2662 | differs (open) | G5: exe sets X angle 0 and Z angle only when destination cell is loaded; refusal rule; player skip; engine always sets Z (falloutscripts.cpp only) |
 | 0x109F | GetSitting | `objectcommands.cpp:139` | `0x5C6E30` | `0x59DD90` | `0x524C70` | `0x50F9D0` | 167 | confirmed | G1: states 1..5 map to 1,2,2,3,4; settled sit (4) = 3 |
@@ -174,7 +174,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x10A1 | GetIsCurrentPackage | `packagecommands.cpp:34` | `0x5CD440` | `0x5A1C90` | `0x528BE0` | `0x511C30` | 1482 | confirmed | G3: extra-package substitution for types 18..36 not in engine (OPEN) |
 | 0x10A2 | IsCurrentFurnitureRef | `objectcommands.cpp:126` | `0x5C6E70` | `0x59DF40` | `0x524CB0` | `0x50FAF0` | 9 | confirmed | G1: current furniture ref == param |
 | 0x10A3 | IsCurrentFurnitureObj | `objectcommands.cpp:130` | `0x5C6ED0` | `0x59DFE0` | `0x524D10` | `0x514740` | 1 | differs (fixed in a572ae4dbb) | a form list argument is searched (IsInList 0x1174) |
-| 0x10A4 | SetSize | `worldcommands.cpp:367` | `0x5BDDB0` |  | `0x521B80` |  | 0 | stand-in |  |
+| 0x10A4 | SetSize | `worldcommands.cpp:367` | `0x5BDDB0` |  | `0x521B80` |  | 0 | missing feature | G8: engine logs and does nothing |
 | 0x10A5 | RemoveMe | `spawncommands.cpp:208` | `0x5B53D0` |  | `0x51E3B0` |  | 134 | differs (fixed in 64b4eb80b5) | ends the run after the move (returns false 0x5B54EC) |
 | 0x10A6 | DropMe | `spawncommands.cpp:216` | `0x5B5860` |  | `0x51E6C0` |  | 58 | differs (fixed in 64b4eb80b5) | ends the run after the drop (returns false 0x5B58BA) |
 | 0x10A7 | GetFactionReaction | `standing.cpp:324` | `0x5C7FD0` |  | `0x534140` |  | 0 | unread |  |
@@ -193,8 +193,8 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x10B4 | GetDetectionLevel | `crime.cpp:1002` | `0x5CD990` | `0x5A1EE0` | `0x528FA0` | `0x511E00` | 0 | unread |  |
 | 0x10B5 | IsActorDetected | `crime.cpp:1008` | `0x5CDA20` |  | `0x529020` |  | 0 | unread |  |
 | 0x10B6 | GetEquipped | `equipment.cpp:606` | `0x5C6D90` | `0x59DA90` | `0x524BD0` | `0x514680` | 678 | differs (open) | G6: exe accepts a form list (type 0x55) and answers 1 if any member is worn (0x59DAF0-0x59DB93); engine takes a single item |
-| 0x10B7 | Wait | none | `0x5CDAD0` |  | `0x5290C0` |  | 1 | unread |  |
-| 0x10B8 | StopWaiting | none | `0x5CDC10` |  | `0x5291D0` |  | 2 | unread |  |
+| 0x10B7 | Wait | none | `0x5CDAD0` |  | `0x5290C0` |  | 1 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10B8 | StopWaiting | none | `0x5CDC10` |  | `0x5291D0` |  | 2 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x10B9 | IsSwimming | `actorstatus.cpp:401` | `0x5CD9F0` | `0x5A1FA0` | `0x529000` | `0x511E90` | 0 | confirmed | G9: byte +0x14D |
 | 0x10BA | ScriptEffectElapsedSeconds | `objectcommands.cpp` | `0x5C43A0` |  | `0x523BB0` |  | 26 | confirmed | G1: 0 without effect context (engine feed OPEN) |
 | 0x10BB | SetCellPublicFlag | `objectstate.cpp:332` | `0x5C7660` |  | `0x525470` |  | 13 | confirmed | G6: cell byte +0x24 bit 0x20, arg > 0 (0x544340) |
@@ -203,14 +203,14 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x10BE | GetAmountSoldStolen | `crime.cpp:1011` | `0x5CDEA0` | `0x5A2050` | `0x5293E0` | `0x511F00` | 0 | unread |  |
 | 0x10BF | ModAmountSoldStolen | `crime.cpp:1012` | `0x5CDEC0` |  | `0x529400` |  | 0 | unread |  |
 | 0x10C0 | GetIgnoreCrime | `objectstate.cpp:343` | `0x5DB3D0` | `0x5A59A0` | `0x52FA60` | `0x514320` | 5 | confirmed | G6: Character byte +0x144 (0x87D650) |
-| 0x10C1 | GetPCExpelled | none | `0x5CDF50` | `0x5A20D0` | `0x529450` | `0x511F50` | 0 | unread |  |
-| 0x10C2 | SetPCExpelled | none | `0x5CDFB0` |  | `0x5294B0` |  | 0 | unread |  |
-| 0x10C3 | GetPCFactionMurder | none | `0x5CE060` | `0x5A2150` | `0x529540` | `0x511FC0` | 0 | unread |  |
-| 0x10C4 | SetPCFactionMurder | none | `0x5CE0C0` |  | `0x5295A0` |  | 0 | unread |  |
+| 0x10C1 | GetPCExpelled | none | `0x5CDF50` | `0x5A20D0` | `0x529450` | `0x511F50` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10C2 | SetPCExpelled | none | `0x5CDFB0` |  | `0x5294B0` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10C3 | GetPCFactionMurder | none | `0x5CE060` | `0x5A2150` | `0x529540` | `0x511FC0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10C4 | SetPCFactionMurder | none | `0x5CE0C0` |  | `0x5295A0` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x10C5 | GetPCEnemyofFaction | `objectstate.cpp:373` | `0x5CE130` | `0x5A21F0` | `0x529620` | `0x512030` | 7 | confirmed | G6: faction flag +0x34 bit 0x10 (0x5A2270) |
 | 0x10C6 | SetPCEnemyofFaction | `objectstate.cpp:368` | `0x5CE190` |  | `0x529680` |  | 24 | differs (fixed in 4819ddb38d) | flag != 0 (0x5CE1DB) |
-| 0x10C7 | GetPCFactionAttack | none | `0x5CE200` | `0x5A2290` | `0x529700` | `0x5120A0` | 0 | unread |  |
-| 0x10C8 | SetPCFactionAttack | none | `0x5CE260` |  | `0x529760` |  | 0 | unread |  |
+| 0x10C7 | GetPCFactionAttack | none | `0x5CE200` | `0x5A2290` | `0x529700` | `0x5120A0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10C8 | SetPCFactionAttack | none | `0x5CE260` |  | `0x529760` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x10CB | GetDestroyed | `referencestate.cpp:136` | `0x5CE2D0` | `0x5A2330` | `0x5297E0` | `0x512110` | 98 | confirmed | G6: form flag 0x800000 (0x477BA0) |
 | 0x10CC | SetDestroyed | `referencestate.cpp:139` | `0x5CE2F0` |  | `0x529800` |  | 547 | confirmed | G6: form flag 0x800000 set/clear on the reference (0x484650), arg != 0 |
 | 0x10CD | GetActionRef | `objectcommands.cpp` | `0x5CE360` |  | `0x529870` |  | 520 | differs (open) | G1: exe reads action ref stored on thisObj, engine global |
@@ -223,9 +223,9 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x10D4 | AdvancePCSkill | `actorstatus.cpp:625` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G9: exec is `mov al,1; ret` (0x5D4A40) |
 | 0x10D5 | AdvancePCLevel | `actorstatus.cpp:592` | `0x5CE9F0` |  | `0x529E00` |  | 0 | differs (fixed in 44f4059049) | level + 1; experience stays (0x5ce9f0) |
 | 0x10D6 | HasMagicEffect | `magic.cpp:782` | `0x5CEA30` | `0x5A2390` | `0x529E30` | `0x512160` | 74 | unread | G7: same question as IsSpellTarget |
-| 0x10D7 | GetDefaultOpen | `worldcommands.cpp:352` | `0x5CEB90` | `0x5A27E0` | `0x529F90` | `0x512320` | 0 | unread |  |
-| 0x10D8 | SetDefaultOpen | `worldcommands.cpp:359` | `0x5CEBF0` |  | `0x529FE0` |  | 0 | unread |  |
-| 0x10D9 | ShowClassMenu | `worldcommands.cpp:660` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | exact |  |
+| 0x10D7 | GetDefaultOpen | `worldcommands.cpp:352` | `0x5CEB90` | `0x5A27E0` | `0x529F90` | `0x512320` | 0 | confirmed | G8: extra flag 8; false when thisObj is null |
+| 0x10D8 | SetDefaultOpen | `worldcommands.cpp:359` | `0x5CEBF0` |  | `0x529FE0` |  | 0 | confirmed | G8: bit 8 set/cleared, then door opened/closed |
+| 0x10D9 | ShowClassMenu | `worldcommands.cpp:660` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
 | 0x10DA | ShowRaceMenu | `chargen.cpp:697` | `0x5CEDF0` |  | `0x52A1B0` |  | 5 | unread |  |
 | 0x10DB | GetAnimAction | `actorstatus.cpp:429` | `0x5D79E0` | `0x5A41C0` | `0x52D900` | `0x5131C0` | 49 | confirmed | G9: -1 default, process vfunc 0x3E4 |
 | 0x10DC | ShowNameMenu | `chargen.cpp:696` | `0x5CEE70` |  | `0x53E320` |  | 0 | unread |  |
@@ -236,12 +236,12 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x10E2 | GetSandman | `actorstatus.cpp:583` | `0x5CFD90` | `0x5A2810` | `0x52A450` | `0x512360` | 0 | differs (open) | G9: exe: player's current package type == 0x25 now; engine flag never clears |
 | 0x10E3 | GetCannibal | `actorstatus.cpp:578` | `0x5CFDB0` | `0x5A2890` | `0x52A470` | `0x5123C0` | 0 | differs (open) | G9: exe: player's current package type == 0x26 now; engine flag never clears |
 | 0x10E4 | GetIsClassDefault | `actorstatus.cpp:623` | `0x5D4A40` | `0x5A2A50` | `0x52A5E0` | `0x512350` | 0 | confirmed | G9: exec 0x5D4A40, eval clears result (0) |
-| 0x10E5 | GetClassDefaultMatch | none | `0x5D4A40` | `0x5A2A50` | `0x52A5E0` | `0x512350` | 0 | unread |  |
-| 0x10E6 | GetInCellParam | `worldcommands.cpp:280` | `0x5C7590` | `0x59EF60` | `0x5253A0` | `0x5100C0` | 65 | unread |  |
+| 0x10E5 | GetClassDefaultMatch | none | `0x5D4A40` | `0x5A2A50` | `0x52A5E0` | `0x512350` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10E6 | GetInCellParam | `worldcommands.cpp:280` | `0x5C7590` | `0x59EF60` | `0x5253A0` | `0x5100C0` | 65 | differs (open) | G8: engine lacks the exe's one-entry result cache (stale answers) and the ref-type filter |
 | 0x10E7 | SetInChargen | `chargen.cpp:766` | `0x5C7790` |  | `0x5255A0` |  | 22 | unread |  |
 | 0x10E8 | GetCombatTarget | `combatcommands.cpp:169` | `0x5CE480` |  | `0x529960` |  | 99 | confirmed | G4: actor only; target ref or 0; no eval (script-only) |
 | 0x10E9 | GetPackageTarget | `actorstatus.cpp:459` | `0x5CE520` |  | `0x5299F0` |  | 0 | unread | G9: exe: formid of the object at process+0xC; meaning not proven |
-| 0x10EA | ShowSpellMaking | none | `0x5D4A40` |  | `0x52A5E0` |  | 0 | unread |  |
+| 0x10EA | ShowSpellMaking | none | `0x5D4A40` |  | `0x52A5E0` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x10EB | GetVatsTargetHeight | `mwscript/falloutvatscommands.cpp:145` | `0x5CEB70` | `0x5A25F0` | `0x529F70` | `0x514FC0` | 0 | unread |  |
 | 0x10EC | SetGhost | `objectstate.cpp:346` | `0x5CFFB0` |  | `0x52A610` |  | 397 | confirmed | G6: Actor only, flag = arg > 0 (0x5D0013-0x5D0017), stored on the reference extra data and process flag 0x10000000 (0x8ACF10) |
 | 0x10ED | GetIsGhost | `objectstate.cpp:351` | `0x5CFF90` | `0x5A2A60` | `0x52A5F0` | `0x512500` | 4 | confirmed | G6: process flag 0x10000000, else extra data (0x8ACE90) |
@@ -252,24 +252,24 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x10F2 | GetUnconscious | `combatcommands.cpp:214` | `0x5D0900` | `0x59FEE0` | `0x52A760` | `0x514C10` | 207 | confirmed | G4: actor life state == 3; not actor -> 0 |
 | 0x10F3 | SetRestrained | `combatcommands.cpp:217` | `0x5D0920` |  | `0x52A780` |  | 304 | confirmed | G4: nonzero: life state 5; zero: only 5 -> 0; no combat stop |
 | 0x10F4 | GetRestrained | `combatcommands.cpp:222` | `0x5D09C0` | `0x59FF90` | `0x52A810` | `0x514CA0` | 14 | confirmed | G4: life state == 5 |
-| 0x10F5 | ForceFlee | none | `0x5D09E0` |  | `0x52A830` |  | 8 | unread |  |
-| 0x10F6 | GetIsUsedItem | none | `0x5C7CA0` | `0x59F9B0` | `0x525A00` | `0x514B70` | 0 | unread |  |
-| 0x10F7 | GetIsUsedItemType | none | `0x5C7D00` | `0x59FA90` | `0x525A60` | `0x510710` | 0 | unread |  |
+| 0x10F5 | ForceFlee | none | `0x5D09E0` |  | `0x52A830` |  | 8 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10F6 | GetIsUsedItem | none | `0x5C7CA0` | `0x59F9B0` | `0x525A00` | `0x514B70` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x10F7 | GetIsUsedItemType | none | `0x5C7D00` | `0x59FA90` | `0x525A60` | `0x510710` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x10FE | GetIsPlayableRace | `actorstatus.cpp:604` | `0x5C79B0` | `0x59F540` | `0x525720` | `0x510490` | 0 | confirmed | G9: NPC_ base, race flag bit 0 (cache quirk noted) |
 | 0x10FF | GetOffersServicesNow | `packagecommands.cpp:44` | `0x5D0C70` | `0x5A2AF0` | `0x52AA20` | `0x512570` | 162 | confirmed | G3: current package flag bit 0 (0x8840d0) |
 | 0x1100 | GetGameSetting | `queries.cpp:86` | `0x5BE900` |  | `0x53EFA0` |  | 222 | confirmed | G7: int/float return value, string and unknown types give 0; b/u-prefixed numeric names give 0 in exe (OPEN) |
 | 0x1101 | StopCombatAlarmOnActor | `combatcommands.cpp:159` | `0x5C1B00` |  | `0x523220` |  | 128 | confirmed | G4: core: everyone with the actor in their target list stops, and the actor stops; extra player-only branch OPEN |
-| 0x1102 | GetUsedItemLevel | none | `0x5C7D60` | `0x59FB00` | `0x525AC0` | `0x510770` | 0 | unread |  |
-| 0x1103 | GetUsedItemActivate | none | `0x5C7D80` | `0x59FB50` | `0x525AE0` | `0x5107C0` | 0 | unread |  |
-| 0x1104 | SetWeather | `worldcommands.cpp:433` | `0x5B7590` |  | `0x531040` |  | 14 | unread |  |
+| 0x1102 | GetUsedItemLevel | none | `0x5C7D60` | `0x59FB00` | `0x525AC0` | `0x510770` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1103 | GetUsedItemActivate | none | `0x5C7D80` | `0x59FB50` | `0x525AE0` | `0x5107C0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1104 | SetWeather | `worldcommands.cpp:433` | `0x5B7590` |  | `0x531040` |  | 14 | confirmed | G8: sky+0x18 (climate weather) or sky+0x1c (override) then force change |
 | 0x1105 | ForceTakeCover | `mwscript/falloutvatscommands.cpp:283` | `0x5D0BA0` |  | `0x52A970` |  | 0 | stand-in |  |
-| 0x1106 | ModBarterGold | none | `0x5D0C90` |  | `0x52AA40` |  | 0 | unread |  |
-| 0x1107 | SetBarterGold | none | `0x5D0D30` |  | `0x52AAE0` |  | 0 | unread |  |
-| 0x1108 | GetBarterGold | none | `0x5D0E10` | `0x5A2BA0` | `0x52ABA0` | `0x512600` | 0 | unread |  |
-| 0x1109 | IsTimePassing | `worldcommands.cpp:438` | `0x5D1190` | `0x5A2C70` | `0x52AE70` | `0x512690` | 5 | unread |  |
-| 0x110A | IsPleasant | `worldcommands.cpp` | `0x5C7370` | `0x59E700` | `0x525180` | `0x514880` | 0 | unread |  |
-| 0x110B | IsCloudy | `worldcommands.cpp:427` | `0x5C7390` | `0x59E7F0` | `0x5251A0` | `0x514900` | 0 | unread |  |
-| 0x110C | TrapUpdate | `worldcommands.cpp:662` | `0x5D4A40` |  | `0x52A5E0` |  | 2 | exact |  |
+| 0x1106 | ModBarterGold | none | `0x5D0C90` |  | `0x52AA40` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1107 | SetBarterGold | none | `0x5D0D30` |  | `0x52AAE0` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1108 | GetBarterGold | none | `0x5D0E10` | `0x5A2BA0` | `0x52ABA0` | `0x512600` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1109 | IsTimePassing | `worldcommands.cpp:438` | `0x5D1190` | `0x5A2C70` | `0x52AE70` | `0x512690` | 5 | confirmed | G8: player+0x654 > 0 (hours left in a Wait/Sleep) |
+| 0x110A | IsPleasant | `worldcommands.cpp` | `0x5C7370` | `0x59E700` | `0x525180` | `0x514880` | 0 | confirmed | G8: pleasant share (class bit 0x01) |
+| 0x110B | IsCloudy | `worldcommands.cpp:427` | `0x5C7390` | `0x59E7F0` | `0x5251A0` | `0x514900` | 0 | confirmed | G8: cloudy share (class bit 0x02) |
+| 0x110C | TrapUpdate | `worldcommands.cpp:662` | `0x5D4A40` |  | `0x52A5E0` |  | 2 | confirmed | G8: stub |
 | 0x110D | SetQuestObject | `objectstate.cpp:354` | `0x5CD910` |  | `0x528F20` |  | 57 | confirmed | G6: base form flag 0x400 via form vfunc 0xCC (0x484860), arg > 0 |
 | 0x110E | ForceActorValue | `actorvalues.cpp:341` | `0x5BE190` |  | `0x521F20` |  | 31 | differs (fixed in ba454b84ea) | whole number; Karma/XP refused; AI values left (0x880e51) |
 | 0x110F | ModPCSkill | `actorstatus.cpp:624` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G9: exec 0x5D4A40 (empty) |
@@ -277,7 +277,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1111 | EnableFastTravel | `mapmarkers.cpp:178` | `0x5D13E0` |  | `0x52B030` |  | 94 | confirmed | G9: three args and defaults match exactly |
 | 0x1112 | GetArmorRatingUpperBody | `equipment.cpp:618` | `0x5D15B0` | `0x5A2CE0` | `0x52B090` | `0x5126F0` | 0 | differs (open) | G6: exe returns 0 / 1 / 2 (no upper-body armor / armor class flags), not a rating |
 | 0x1113 | GetParentRef | `spawncommands.cpp:303` | `0x5CE630` |  | `0x529AE0` |  | 4 | confirmed | G7: enable-parent extra (0x37) of the ref |
-| 0x1114 | PlayBink | `worldcommands.cpp:482` | `0x5D15D0` |  | `0x52B0B0` |  | 64 | unread |  |
+| 0x1114 | PlayBink | `worldcommands.cpp:482` | `0x5D15D0` |  | `0x52B0B0` |  | 64 | confirmed | G8: file + skip flag match; extra flags ignored by engine |
 | 0x1115 | GetBaseActorValue | `actorvalues.cpp:300` | `0x5BE6E0` | `0x59C5D0` | `0x5221C0` | `0x50F020` | 24 | differs (fixed in ba454b84ea) | floor of the base (0x59c619) |
 | 0x1116 | IsOwner | `objectstate.cpp:324` | `0x5B5760` | `0x5A2E20` | `0x51E5D0` | `0x515110` | 58 | confirmed | G6: pointer equality of the extra-data owner and the argument (0x5A2E54-0x5A2E5C), default player base |
 | 0x1117 | SetOwnership | `objectstate.cpp:318` | `0x5B57E0` |  | `0x51E640` |  | 187 | confirmed | G6: owner extra data; player base form when no argument (0x5B5824-0x5B582F) |
@@ -291,7 +291,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x111F | IsRunning | `actorstatus.cpp:396` | `0x5D1A50` | `0x5A3010` | `0x52B3A0` | `0x515350` | 0 | confirmed | G9: movement flags & 0x200 |
 | 0x1120 | GetFriendHit | `combatcommands.cpp:293` | `0x5D1A70` | `0x5A30C0` | `0x52B3C0` | `0x515410` | 46 | confirmed | G4: count of live entries in the ExtraFriendHits list (life fFriendHitTimer 10); adder rules OPEN |
 | 0x1121 | IsInCombat | `combatcommands.cpp:166` | `0x5D1A90` | `0x5A3180` | `0x52B3E0` | `0x5154E0` | 644 | confirmed | G4: actor flag +0x104 (has a combat target); player uses own byte +0xDF0 |
-| 0x1122 | SetPackDuration | `worldcommands.cpp:606` | `0x5D1AB0` |  | `0x52B400` |  | 12 | unread |  |
+| 0x1122 | SetPackDuration | `worldcommands.cpp:606` | `0x5D1AB0` |  | `0x52B400` |  | 12 | confirmed | G8: process+0x378 = hundredths; time-up rule matches |
 | 0x1123 | PlayMagicShaderVisuals | `switches.cpp:24` | `0x5D1B80` |  | `0x535100` |  | 447 | missing feature | G7: exe builds a shader effect on the ref (default player, duration default -1.0); engine ignores |
 | 0x1124 | PlayMagicEffectVisuals | `switches.cpp:26` | `0x5D1DC0` |  | `0x5352D0` |  | 0 | missing feature | G7: exe applies a visual effect to the ref; engine ignores |
 | 0x1125 | StopMagicShaderVisuals | `switches.cpp:25` | `0x5D2130` |  | `0x52B4B0` |  | 257 | missing feature | G7: exe removes shader effect (0x974A50); engine ignores |
@@ -299,13 +299,13 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1127 | ResetInterior | `spawncommands.cpp:288` | `0x5D24A0` |  | `0x52B620` |  | 4 | confirmed | G7: cell time-of-leaving set to -1 |
 | 0x1128 | IsAnimPlaying | `animationcommands.cpp:92` | `0x5C14A0` |  | `0x532B80` |  | 539 | confirmed | G3: 8-slot / table lookup, result 0/1; semantics of "playing" = anim state word != 0 |
 | 0x1129 | SetActorAlpha | `switches.cpp:23` | `0x5D23D0` |  | `0x52B560` |  | 186 | missing feature | G7: exe clamps alpha to 0..1 and sets it on the actor's process; engine ignores |
-| 0x112A | EnableLinkedPathPoints | `worldcommands.cpp:653` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | exact |  |
-| 0x112B | DisableLinkedPathPoints | `worldcommands.cpp:654` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | exact |  |
+| 0x112A | EnableLinkedPathPoints | `worldcommands.cpp:653` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
+| 0x112B | DisableLinkedPathPoints | `worldcommands.cpp:654` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
 | 0x112C | IsInInterior | `queries.cpp:32` | `0x5D2500` | `0x5A3270` | `0x52B680` | `0x5155D0` | 99 | confirmed | G7: cell flag bit 0 of the ref's cell |
 | 0x112D | ForceWeather | `presentation.cpp:99` | `0x5B7660` |  | `0x531100` |  | 13 | confirmed | G6: hold flag != 0 -> sky +0x1C override, else sky +0x18 (0x63D0E0) |
 | 0x112E | ToggleActorsAI | `actorstatus.cpp:471` | `0x5BBE10` |  | `0x520B70` |  | 0 | confirmed | G9: +0xBC flipped |
 | 0x112F | IsActorsAIOff | `actorstatus.cpp:476` | `0x5BBEC0` |  | `0x520BF0` |  | 0 | confirmed | G9: +0xBC == 0 |
-| 0x1130 | IsWaterObject | `worldcommands.cpp:320` | `0x5D8640` | `0x5A45C0` | `0x52E460` | `0x5133F0` | 0 | unread |  |
+| 0x1130 | IsWaterObject | `worldcommands.cpp:320` | `0x5D8640` | `0x5A45C0` | `0x52E460` | `0x5133F0` | 0 | differs (open) | G8: exe ignores the called-on reference and reads a global 'current object' |
 | 0x1132 | IsActorUsingATorch | `actorstatus.cpp:619` | `0x5D1170` | `0x5A2C30` | `0x52AE50` | `0x512670` | 0 | confirmed | G9: 0 |
 | 0x1133 | SetLevel | `playerprogress.cpp:393` | `0x5D0E30` |  | `0x52ABC0` |  | 6 | open (partly fixed in 44f4059049) | player: XP of the level below and nothing at the current level (0x8d5300) fixed; on anyone else the base form's level changes: missing feature |
 | 0x1134 | ResetFallDamageTimer | `mwscript/falloutdamage.cpp:225` | `0x5D10A0` |  | `0x52ADB0` |  | 0 | exact |  |
@@ -317,60 +317,60 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x113A | IsActorAVictim | `crime.cpp:1081` | `0x5D2610` | `0x5A3460` | `0x52B780` | `0x512890` | 0 | unread |  |
 | 0x113B | GetTotalPersuasionNumber | `standing.cpp:318` | `0x5CFD70` | `0x5A2A50` | `0x52A430` | `0x512350` | 0 | unread |  |
 | 0x113C | SetScale | `placementcommands.cpp:132` | `0x5C1B80` |  | `0x532D80` |  | 26 | differs (fixed in 46e28a50d7) | two decimals then 0.01..10 (0x5674f4) |
-| 0x113D | ModScale | `worldcommands.cpp:372` | `0x5C1C40` |  | `0x5232C0` |  | 0 | unread |  |
+| 0x113D | ModScale | `worldcommands.cpp:372` | `0x5C1C40` |  | `0x5232C0` |  | 0 | differs (open) | G8: exe adds to the effective scale (base height included) for NPCs/creatures |
 | 0x113E | GetIdleDoneOnce | `actorstatus.cpp:440` | `0x5D2630` | `0x5A3570` | `0x52B7A0` | `0x512950` | 0 | confirmed | G9: process vfunc 0x60 = byte [process+0xE0] (High) |
 | 0x113F | KillAllActors | `mwscript/falloutdamage.cpp:244` | `0x5BE4F0` |  | `0x531A10` |  | 0 | unread |  |
-| 0x1140 | GetNoRumors | none | `0x5D2650` | `0x5A35F0` | `0x52B7C0` | `0x5129A0` | 0 | unread |  |
-| 0x1141 | SetNoRumors | none | `0x5D26B0` |  | `0x52B810` |  | 0 | unread |  |
+| 0x1140 | GetNoRumors | none | `0x5D2650` | `0x5A35F0` | `0x52B7C0` | `0x5129A0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1141 | SetNoRumors | none | `0x5D26B0` |  | `0x52B810` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x1142 | Dispel | `magic.cpp:758` | `0x5C20E0` |  | `0x5234A0` |  | 99 | differs (open) | G7: exe aborts the script when the dispelled item has a script effect running this script; engine never aborts; exe leaves result untouched |
-| 0x1143 | WhichServiceMenu | `worldcommands.cpp:508` | `0x5D27A0` | `0x5A3650` | `0x52B8C0` | `0x5129E0` | 1 | exact |  |
-| 0x1144 | TriggerHitShader | none | `0x5D2800` |  | `0x52B910` |  | 7 | unread |  |
-| 0x1146 | Reset3DState | `worldcommands.cpp:393` | `0x5D3AE0` |  | `0x52BB00` |  | 12 | stand-in |  |
+| 0x1143 | WhichServiceMenu | `worldcommands.cpp:508` | `0x5D27A0` | `0x5A3650` | `0x52B8C0` | `0x5129E0` | 1 | confirmed | G8: always -1 |
+| 0x1144 | TriggerHitShader | none | `0x5D2800` |  | `0x52B910` |  | 7 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1146 | Reset3DState | `worldcommands.cpp:393` | `0x5D3AE0` |  | `0x52BB00` |  | 12 | missing feature | G8: engine has no implementation (no-op default) |
 | 0x1147 | IsRidingHorse | `actorstatus.cpp:615` | `0x5D28B0` | `0x5A3670` | `0x52B9A0` | `0x512A00` | 0 | confirmed | G9: 0 |
 | 0x1148 | DispelAllSpells | `magic.cpp:763` | `0x5C2190` |  | `0x523550` |  | 11 | confirmed | G7: types 0,2,3,7,8 ended; enchantment branch OPEN |
 | 0x114A | AddAchievement | `presentation.cpp:135` | `0x5D3B20` |  | `0x52BB30` |  | 319 | missing feature | G6: engine only logs; exe calls 0xAF22D0/0xAF2420 unless byte 0x11D8CE4 is set |
 | 0x114B | DuplicateAllItems | `actors.cpp:644` | `0x5B5500` |  | `0x51E4A0` |  | 0 | unread | G2: exe: same gate, then 0x4CD9C0(changes, dest, flag) copies; inner rules not read |
-| 0x114C | IsInDangerousWater | `worldcommands.cpp:291` | `0x5D2970` | `0x5A36B0` | `0x52BA40` | `0x512A20` | 0 | unread |  |
+| 0x114C | IsInDangerousWater | `worldcommands.cpp:291` | `0x5D2970` | `0x5A36B0` | `0x52BA40` | `0x512A20` | 0 | differs (open) | G8: engine tests depth under water; exe tests actor+0x14C and a water lookup with remap/default |
 | 0x114D | EssentialDeathReload | `mwscript/falloutvatscommands.cpp:292` | `0x5B4550` |  | `0x51E190` |  | 0 | unread |  |
 | 0x114E | SetShowQuestItems | `quests.cpp:481` | `0x5C6AD0` |  | `0x5249B0` |  | 0 | confirmed | G1: player byte +0x240 = (int arg > 0) |
-| 0x114F | DuplicateNPCStats | none | `0x5C6C80` |  | `0x524B00` |  | 0 | unread |  |
+| 0x114F | DuplicateNPCStats | none | `0x5C6C80` |  | `0x524B00` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x1150 | ResetHealth | `actorvalues.cpp:399` | `0x5C6B60` |  | `0x524A10` |  | 94 | differs (fixed in ba454b84ea) | also restores 0x19-0x1F by 999 (0x5c6b60) |
 | 0x1151 | SetIgnoreFriendlyHits | `combatcommands.cpp:301` | `0x5D3D50` |  | `0x52BB90` |  | 132 | differs (fixed in 44f4059049) | -1 when left out changes nothing (0x5d3d8e) |
 | 0x1152 | GetIgnoreFriendlyHits | `combatcommands.cpp:305` | `0x5D3DC0` | `0x5A3760` | `0x52BC00` | `0x512A80` | 1 | confirmed | G4: form flag 0x100000 |
 | 0x1153 | IsPlayersLastRiddenHorse | `actorstatus.cpp:617` | `0x5D2910` | `0x5A2A50` | `0x52B9F0` | `0x512350` | 0 | confirmed | G9: 0 |
 | 0x1154 | SetActorRefraction | `switches.cpp:28` | `0x5D3F10` |  | `0x52BD20` |  | 0 | missing feature | G7: exe sets refraction on the actor's process; engine ignores |
 | 0x1155 | SetItemValue | `spawncommands.cpp:319` | `0x5D3E30` |  | `0x52BC60` |  | 8 | confirmed | G7: sets the value on the base form |
-| 0x1156 | SetRigidBodyMass | `worldcommands.cpp:378` | `0x5D3B90` |  | `0x539DF0` |  | 0 | stand-in |  |
-| 0x1157 | ShowViewerStrings | `worldcommands.cpp:546` | `0x5BADE0` |  | `0x53B5E0` |  | 0 | stand-in |  |
+| 0x1156 | SetRigidBodyMass | `worldcommands.cpp:378` | `0x5D3B90` |  | `0x539DF0` |  | 0 | missing feature | G8: engine has no implementation (no-op default) |
+| 0x1157 | ShowViewerStrings | `worldcommands.cpp:546` | `0x5BADE0` |  | `0x53B5E0` |  | 0 | missing feature | G8: debug command; engine logs once and does nothing |
 | 0x1158 | ReleaseWeatherOverride | `presentation.cpp:104` | `0x5B76D0` |  | `0x531170` |  | 11 | confirmed | G6: clears sky +0x1C only (0x81BC50) |
 | 0x1159 | SetAllReachable | `actorstatus.cpp:514` | `0x5BC150` |  | `0x51F410` |  | 2 | confirmed | G9: parses its arg, does nothing |
-| 0x115A | SetAllVisible | `worldcommands.cpp:398` | `0x5BC1A0` |  | `0x520DF0` |  | 5 | unread |  |
+| 0x115A | SetAllVisible | `worldcommands.cpp:398` | `0x5BC1A0` |  | `0x520DF0` |  | 5 | confirmed | G8: global byte 0x11DF678 = arg != 0 |
 | 0x115B | SetNoAvoidance | `actorstatus.cpp:509` | `0x5BC200` |  | `0x520E40` |  | 3 | confirmed | G9: global byte 0x12682F8 |
 | 0x115C | SendTrespassAlarm | `crime.cpp:1027` | `0x5D47E0` |  | `0x52C2D0` |  | 6 | unread |  |
-| 0x115D | SetSceneIsComplex | none | `0x5D49C0` |  | `0x52C470` |  | 2 | unread |  |
+| 0x115D | SetSceneIsComplex | none | `0x5D49C0` |  | `0x52C470` |  | 2 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x115E | Autosave | `mwscript/falloutscripts.cpp:405` | `0x5C5560` |  | `0x524230` |  | 82 | differs (open) | G5: gated by bAllowScriptedAutosave; only sets a request flag |
-| 0x115F | StartMasterFileSeekData | `worldcommands.cpp:656` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | exact |  |
-| 0x1160 | DumpMasterFileSeekData | `worldcommands.cpp:655` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | exact |  |
+| 0x115F | StartMasterFileSeekData | `worldcommands.cpp:656` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
+| 0x1160 | DumpMasterFileSeekData | `worldcommands.cpp:655` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
 | 0x1161 | IsActor | `actorstatus.cpp:546` | `0x5D4AA0` | `0x5A39D0` | `0x52C520` | `0x512C40` | 8 | confirmed | G9: vfunc 0x100 |
 | 0x1162 | IsEssential | `combatcommands.cpp:241` | `0x5D4A50` | `0x5A3980` | `0x52C4D0` | `0x512C00` | 8 | differs (fixed in 44f4059049) | companion rule or base flag or reference bit |
 | 0x1163 | PreloadMagicEffect | `switches.cpp:29` | `0x5D22D0` |  | `0x5356C0` |  | 1 | missing feature | G7: exe preloads effect art; no game-state effect |
-| 0x1164 | ShowDialogSubtitles | `worldcommands.cpp:503` | `0x5B5D40` |  | `0x51E9D0` |  | 0 | stand-in |  |
+| 0x1164 | ShowDialogSubtitles | `worldcommands.cpp:503` | `0x5B5D40` |  | `0x51E9D0` |  | 0 | missing feature | G8: state kept, never read by the engine |
 | 0x1166 | IsPlayerMovingIntoNewSpace | `queries.cpp:83` | `0x5D4AF0` | `0x5A3A00` | `0x52C570` | `0x512C70` | 31 | confirmed | G7: result = byte player+0x20C; writers not re-read |
 | 0x1169 | GetTimeDead | `mwscript/falloutdamage.cpp:192` | `0x5D4B40` | `0x5A3A30` | `0x52C5C0` | `0x512C90` | 0 | unread |  |
 | 0x116A | GetPlayerHasLastRiddenHorse | `actorstatus.cpp:616` | `0x5D1870` | `0x5A2A50` | `0x52B360` | `0x512350` | 0 | confirmed | G9: 0 |
 | 0x116B | GetLinkedRef | `objectcommands.cpp:89` | `0x5CE6B0` |  | `0x529B50` |  | 893 | confirmed | G1: ExtraLinkedRef id, no keyword in NV |
 | 0x116C | DamageObject | `destruction.cpp:392` | `0x5D4B90` |  | `0x536AA0` |  | 201 | unread |  |
 | 0x116D | IsChild | `actortraits.cpp:53` | `0x5C7C70` | `0x59F940` | `0x5259E0` | `0x5106B0` | 249 | differs (open) | G2: exe: race child flag OR a part-loop test OR a height/scale ratio < 110.0; engine only the race flag |
-| 0x116F | GetLastPlayerAction | `worldcommands.cpp` | `0x5D4C40` | `0x5A3AF0` | `0x52C630` | `0x512D10` | 1 | unread |  |
-| 0x1170 | IsPlayerActionActive | `worldcommands.cpp:476` | `0x5D4C60` | `0x5A3B20` | `0x52C650` | `0x512D40` | 3 | unread |  |
+| 0x116F | GetLastPlayerAction | `worldcommands.cpp` | `0x5D4C40` | `0x5A3AF0` | `0x52C630` | `0x512D10` | 1 | missing feature | G8: no producer of player actions (see IsPlayerActionActive) |
+| 0x1170 | IsPlayerActionActive | `worldcommands.cpp:476` | `0x5D4C60` | `0x5A3B20` | `0x52C650` | `0x512D40` | 3 | missing feature | G8: list exists but the game never raises actions |
 | 0x1171 | SetTalkingActivatorActor | `mwscript/falloutscripts.cpp:487` | `0x5D4CC0` |  | `0x52C6B0` |  | 42 | differs (open) | G5: stored on the base form (type 0x16 only); engine per reference, no type check |
 | 0x1172 | IsTalkingActivatorActor | `mwscript/falloutscripts.cpp:502` | `0x5D4D30` | `0x5A3B90` | `0x52C710` | `0x512DA0` | 0 | differs (open) | G5: compares the base form's speaker (+0x90), type 0x16 only |
 | 0x1173 | ShowBarterMenu | `mwscript/falloutscripts.cpp:327` | `0x5CEEB0` |  | `0x52A230` |  | 358 | differs (open) | G5: exe resolves talking-activator thisObj to its speaker; engine does not (falloutscripts.cpp only) |
 | 0x1174 | IsInList | `formlists.cpp:61` | `0x5C7C10` | `0x59F890` | `0x525980` | `0x514AF0` | 183 | confirmed | G7: same function for exec and eval; exe prefers extra 0x2E over base form (OPEN) |
 | 0x1176 | AddPerk | `playerprogress.cpp:366` | `0x5D4D90` |  | `0x536B30` |  | 248 | open (partly fixed in 496d0a527d) | player only (0x8D05E0 stub) and capped at the ranks (0x5D4E3E) fixed; the companion list (flag) is a missing feature |
 | 0x1177 | RewardXP | `playerprogress.cpp:356` | `0x5D5140` |  | `0x52C940` |  | 1469 | confirmed | G4: XP actor value 0x18 += amount, capped at XP of iMaxCharacterLevel; no-op at max level (0x8D5100). Negative XP floor OPEN |
-| 0x1178 | ShowHackingMiniGame | `worldcommands.cpp:533` | `0x5CFCD0` |  | `0x52A3B0` |  | 0 | unread |  |
-| 0x1179 | ShowSurgeryMenu | `worldcommands.cpp:661` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | exact |  |
+| 0x1178 | ShowHackingMiniGame | `worldcommands.cpp:533` | `0x5CFCD0` |  | `0x52A3B0` |  | 0 | differs (open) | G8: exe opens the Hacking menu (mode 2); engine opens the terminal screen |
+| 0x1179 | ShowSurgeryMenu | `worldcommands.cpp:661` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
 | 0x117A | ShowRepairMenu | `mwscript/falloutscripts.cpp:324` | `0x5D5200` |  | `0x52CA00` |  | 77 | confirmed | G5: actor only, 0x704690(thisObj); engine also refuses the player (OPEN) |
 | 0x117C | AddNote | `playerprogress.cpp:380` | `0x5D5230` |  | `0x52CA30` |  | 581 | differs (open) | G4: exe also shows HUD text sComputersAddedNote + sound UIItemGenericUp, even on a note already held; engine only inserts (C notice + H) |
 | 0x117D | RemoveNote | `playerprogress.cpp:384` | `0x5D52A0` |  | `0x536C10` |  | 172 | confirmed | G4: removes note from player list, no message |
@@ -379,12 +379,12 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1180 | RemoveFromFaction | `actors.cpp:671` | `0x5D5420` |  | `0x52CB90` |  | 970 | confirmed | G2: writes a rank -1 marker in the extra data (0x436E10) |
 | 0x1181 | DamageActorValue | `actorvalues.cpp` | `0x5BDF20` |  | `0x521CE0` |  | 250 | open (partly fixed in ba454b84ea) | size of the amount (0x5be015) and Karma/XP/AI values fixed; flag-0x200 values (rads; needs) keep the amount: their damage list (process vfunc 0x3a8) is not read; health path vfunc 0x1a0/0x4b8 not read |
 | 0x1182 | RestoreActorValue | `actorvalues.cpp:377` | `0x5BE080` |  | `0x521E30` |  | 524 | open (partly fixed in ba454b84ea) | size of the amount (0x5be121) and Karma/XP fixed; flag-0x200 values not read (as DamageActorValue) |
-| 0x1183 | TriggerHUDShudder | `worldcommands.cpp:587` | `0x5BB770` |  | `0x5207E0` |  | 0 | stand-in |  |
+| 0x1183 | TriggerHUDShudder | `worldcommands.cpp:587` | `0x5BB770` |  | `0x5207E0` |  | 0 | missing feature | G8: state kept, not drawn |
 | 0x1184 | SetDisposition | `standing.cpp:291` | `0x5D54A0` |  | `0x52CC00` |  | 2 | unread |  |
-| 0x1185 | ShowComputersInterface | `worldcommands.cpp:528` | `0x5CFD20` |  | `0x52A3F0` |  | 0 | unread |  |
-| 0x1186 | SetGlobalTimeMultiplier | `worldcommands.cpp:440` | `0x5D5560` |  | `0x52CCB0` |  | 7 | unread |  |
+| 0x1185 | ShowComputersInterface | `worldcommands.cpp:528` | `0x5CFD20` |  | `0x52A3F0` |  | 0 | differs (open) | G8: null/non-terminal ref still opens the computer menu in the exe |
+| 0x1186 | SetGlobalTimeMultiplier | `worldcommands.cpp:440` | `0x5D5560` |  | `0x52CCB0` |  | 7 | differs (open) | G8: second argument and no-clamp ignored by engine |
 | 0x1187 | GetHitLocation | `combatcommands.cpp:274` | `0x5D5630` | `0x5A3C30` | `0x52CD30` | `0x512E10` | 96 | confirmed | G4: -1 default; limb = hit data +0x10 from process vfunc 0x770 |
-| 0x1188 | IsPC1stPerson | `worldcommands.cpp:475` | `0x5D56D0` | `0x5A3D00` | `0x52CDD0` | `0x512EC0` | 5 | unread |  |
+| 0x1188 | IsPC1stPerson | `worldcommands.cpp:475` | `0x5D56D0` | `0x5A3D00` | `0x52CDD0` | `0x512EC0` | 5 | confirmed | G8: 1 when player byte +0x64A is 0 |
 | 0x1189 | PurgeCellBuffers | `spawncommands.cpp:295` | `0x5B6CD0` |  | `0x51ED30` |  | 32 | confirmed | G7: exe frees cell buffers (no game rule); engine no-op is equivalent |
 | 0x118A | PushActorAway | `mwscript/falloutdamage.cpp:228` | `0x5D6B60` |  | `0x52D040` |  | 73 | unread |  |
 | 0x118B | SetActorsAI | `actorstatus.cpp:466` | `0x5D6A60` |  | `0x52CF70` |  | 33 | confirmed | G9: byte +0xBC = (arg != 0) |
@@ -405,7 +405,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x119B | GetFactionCombatReaction | `combatcommands.cpp:265` | `0x5D75A0` | `0x5A4090` | `0x52D5A0` | `0x5130D0` | 2 | confirmed | G4: first faction's relation entry for the second, 0 if none; values 0-3 |
 | 0x119C | UseWeapon | `packagecommands.cpp:51` | `0x5D7A30` |  | `0x52D950` |  | 62 | unread | G3: arg layout/defaults confirmed; behaviour (0x8bbf40) not read |
 | 0x119D | EvaluateSpellConditions | `magic.cpp:768` | `0x5D7B50` |  | `0x52DA50` |  | 0 | unread | G7: exe re-evaluates conditions of flagged effects (0x8255A0); selection test not identified |
-| 0x119E | ToggleMotionBlur | none | `0x5B9FA0` |  | `0x51FF10` |  | 0 | unread |  |
+| 0x119E | ToggleMotionBlur | none | `0x5B9FA0` |  | `0x51FF10` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x119F | Exists | `spawncommands.cpp:201` | `0x5D7B80` | `0x5A4210` | `0x52DA70` | `0x513200` | 143 | confirmed | G7: 1 when thisObj non-null and not equal to the argument |
 | 0x11A0 | GetGroupMemberCount | `actorstatus.cpp:528` | `0x5D7BE0` | `0x5A4240` | `0x52DAD0` | `0x515720` | 146 | unread | G9: exe reads stored count [group+0x10]; engine recomputes the group |
 | 0x11A1 | GetGroupTargetCount | `actorstatus.cpp:531` | `0x5D7C00` | `0x5A42B0` | `0x52DAF0` | `0x515770` | 6 | unread | G9: exe reads [group+0x20]; engine recomputes |
@@ -413,22 +413,22 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11A3 | SetObjectiveDisplayed | `quests.cpp:454` | `0x5D7D30` |  | `0x52DC00` |  | 4303 | differs (fixed in a572ae4dbb) | ignores an objective the quest lacks and a quest that is over |
 | 0x11A4 | GetObjectiveCompleted | `quests.cpp:469` | `0x5D7E30` | `0x5A5D30` | `0x52DCE0` |  | 2580 | differs (open) | G1: completed = state > 1 (consequence of the state model) |
 | 0x11A5 | GetObjectiveDisplayed | `quests.cpp:466` | `0x5D7EF0` | `0x5A5DE0` | `0x52DD90` |  | 2136 | differs (open) | G1: displayed = state & 1 (same cause) |
-| 0x11A6 | SetImageSpace | `worldcommands.cpp:454` | `0x5B7820` |  | `0x51F0C0` |  | 0 | stand-in |  |
+| 0x11A6 | SetImageSpace | `worldcommands.cpp:454` | `0x5B7820` |  | `0x51F0C0` |  | 0 | missing feature | G8: only a form id stored |
 | 0x11A7 | PipboyRadio | `mwscript/falloutscripts.cpp:438` | `0x5D7FB0` |  | `0x52DE40` |  | 7 | confirmed | G5: "1"/enable/on, "0"/disable/off, tune; strings read |
 | 0x11A8 | RemovePerk | `playerprogress.cpp:371` | `0x5D4F00` |  | `0x52C770` |  | 378 | open (partly fixed in 496d0a527d) | player only fixed; the companion list is a missing feature |
 | 0x11A9 | DisableAllActors | `actorstatus.cpp:481` | `0x5C47E0` |  | `0x533840` |  | 0 | unread | G9: exe loops process list 3; whether the player is in it not read |
-| 0x11AA | GetIsFormType | `worldcommands.cpp:306` | `0x5C4940` |  | `0x523F30` |  | 0 | unread |  |
+| 0x11AA | GetIsFormType | `worldcommands.cpp:306` | `0x5C4940` |  | `0x523F30` |  | 0 | differs (open) | G8: exe compares the signature case-sensitively |
 | 0x11AB | GetIsVoiceType | `actortraits.cpp:38` | `0x5C4A10` | `0x59F450` | `0x524040` | `0x5103F0` | 18664 | open (partly fixed in 92a89051c1) | no guard for a 0 argument fixed; the exe's one-entry voice cache (0x11CAB18) is not copied |
 | 0x11AC | GetPlantedExplosive | `mwscript/falloutmines.cpp:400` | `0x5C9720` | `0x5A4340` | `0x526740` | `0x513230` | 0 | stand-in |  |
 | 0x11AD | CompleteAllObjectives | `quests.cpp:462` | `0x5C9740` |  | `0x526760` |  | 170 | differs (fixed in a572ae4dbb) | the record's objectives only |
 | 0x11AE | IsActorTalkingThroughActivator | `queries.cpp:64` | `0x5D8300` | `0x5A43B0` | `0x52E150` | `0x513280` | 136 | unread | G7: exe walks a global activator list; the field compared (base+0x90) not identified |
 | 0x11AF | GetHealthPercentage | `actorvalues.cpp:390` | `0x5BE6C0` | `0x59C7E0` | `0x5221A0` | `0x50F190` | 333 | differs (fixed in ba454b84ea) | current health over floor(base); 1 when that is 0 (0x893590) |
-| 0x11B0 | SetAudioMultithreading | `worldcommands.cpp:667` | `0x5D8320` |  | `0x52E170` |  | 0 | exact |  |
-| 0x11B1 | GetIsObjectType | `worldcommands.cpp:297` | `0x5D85A0` | `0x5A4410` | `0x52E3C0` | `0x5132C0` | 1 | unread |  |
+| 0x11B0 | SetAudioMultithreading | `worldcommands.cpp:667` | `0x5D8320` |  | `0x52E170` |  | 0 | confirmed | G8: platform plumbing (audio threading) |
+| 0x11B1 | GetIsObjectType | `worldcommands.cpp:297` | `0x5D85A0` | `0x5A4410` | `0x52E3C0` | `0x5132C0` | 1 | confirmed | G8: base form type == param |
 | 0x11B2 | ShowChargenMenuParams | `chargen.cpp:746` | `0x5D7150` |  | `0x52D160` |  | 0 | unread |  |
 | 0x11B3 | GetDialogueEmotion | `dialogue.cpp:659` | `0x5D8600` | `0x5A4480` | `0x52E420` | `0x513310` | 0 | differs (open) | G9: exe reads actor field +0x1A4 (and -1 branch); engine reads last dialogue line |
 | 0x11B4 | GetDialogueEmotionValue | `dialogue.cpp:663` | `0x5D8620` | `0x5A4540` | `0x52E440` | `0x513390` | 0 | differs (open) | G9: exe reads actor field +0x1A8; engine reads last dialogue line |
-| 0x11B5 | ExitGame | `worldcommands.cpp:462` | `0x5D8B60` |  | `0x52E540` |  | 17 | unread |  |
+| 0x11B5 | ExitGame | `worldcommands.cpp:462` | `0x5D8B60` |  | `0x52E540` |  | 17 | confirmed | G8: PlayCredits global 1 or 2, then main menu |
 | 0x11B6 | GetIsCreatureType | `actortraits.cpp:61` | `0x5C78F0` | `0x59F300` | `0x525660` | `0x510330` | 73 | confirmed | G2: base type 0x2B, `movsx byte [base+0x12C]` compared with the integer argument |
 | 0x11B7 | SetMerchantContainer | `mwscript/falloutscripts.cpp:367` | `0x5D83D0` |  | `0x52E1F0` |  | 15 | confirmed | G5: 0x56a9b0(thisObj, container) with no checks in the exec; body not read |
 | 0x11B8 | RemoveMerchantContainer | `mwscript/falloutscripts.cpp:371` | `0x5D83B0` |  | `0x52E1E0` |  | 0 | confirmed | G5: 0x56a9b0(thisObj, 0) |
@@ -438,8 +438,8 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11BC | AddItemHealthPercent | `equipment.cpp:585` | `0x5D8E80` |  | `0x537EF0` |  | 286 | differs (open) | G6: exe expands leveled items (type 0x34) and form lists (0x55); shows a HUD line for the player unless 4th arg == 1; engine does neither |
 | 0x11BD | PlaceAtMeHealthPercent | `spawncommands.cpp:188` | `0x5D90A0` |  | `0x539ED0` |  | 0 | missing feature | G7: exe passes the health fraction (default 1.0) to the placer; engine drops it |
 | 0x11BE | GetInZone | `queries.cpp:60` | `0x5B4B80` | `0x59C010` | `0x51E350` | `0x50EBE0` | 54 | confirmed | G7: cell zone, else the cell's worldspace zone |
-| 0x11BF | DisableNavMesh | `worldcommands.cpp:412` | `0x5BD240` |  | `0x521370` |  | 16 | stand-in |  |
-| 0x11C0 | EnableNavMesh | `worldcommands.cpp:407` | `0x5BD300` |  | `0x521460` |  | 16 | stand-in |  |
+| 0x11BF | DisableNavMesh | `worldcommands.cpp:412` | `0x5BD240` |  | `0x521370` |  | 16 | missing feature | G8: hex id state recorded, nothing reads it |
+| 0x11C0 | EnableNavMesh | `worldcommands.cpp:407` | `0x5BD300` |  | `0x521460` |  | 16 | missing feature | G8: same as DisableNavMesh (ENABLE list 0x6C1130) |
 | 0x11C1 | HasPerk | `playerprogress.cpp:377` | `0x5D4FA0` | `0x5A4630` | `0x52C7E0` | `0x513450` | 479 | open (partly fixed in 496d0a527d) | player only and rank != 0 (0x5A4630) fixed; the companion list is a missing feature |
 | 0x11C2 | GetFactionRelation | `standing.cpp:320` | `0x5D9270` | `0x5A46D0` | `0x52E770` | `0x5134C0` | 25 | unread |  |
 | 0x11C3 | IsLastIdlePlayed | `actorstatus.cpp:445` | `0x5D92E0` | `0x5A4780` | `0x52E7E0` | `0x513570` | 0 | confirmed | G9: process+0x10C == arg form |
@@ -456,8 +456,8 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11CE | IsPlayerTagSkill | `chargen.cpp:763` | `0x5D9670` | `0x5A5E90` | `0x52EB10` |  | 23 | unread |  |
 | 0x11CF | GetPlayerGrabbedRef | `mwscript/falloutvatscommands.cpp:279` | `0x5D9730` |  | `0x52EBC0` |  | 0 | stand-in |  |
 | 0x11D0 | IsPlayerGrabbedRef | `mwscript/falloutvatscommands.cpp:278` | `0x5D97B0` | `0x5A4C20` | `0x52EC30` | `0x513840` | 4 | stand-in |  |
-| 0x11D1 | PlaceLeveledActorAtMe | `spawncommands.cpp:176` | `0x5D9810` |  | `0x52EC90` |  | 354 | differs (open) | G7: exe creates only for NPC_/CREA bases (list bases place nothing); engine rolls LVLN/LVLC lists |
-| 0x11D3 | ShowLockpickMenu | `worldcommands.cpp:538` | `0x5D7430` |  | `0x52D440` |  | 0 | stand-in |  |
+| 0x11D1 | PlaceLeveledActorAtMe | `spawncommands.cpp:176` | `0x5D9810` |  | `0x52EC90` |  | 354 | open | G7 says a leveled-list base places nothing (vfunc 0xF8 at 0x5D98A7); that does not fit the vanilla uses: needs a re-read |
+| 0x11D3 | ShowLockpickMenu | `worldcommands.cpp:538` | `0x5D7430` |  | `0x52D440` |  | 0 | missing feature | G8: exe opens the lock-pick menu on lock level (arg-1) with no reference; engine does nothing |
 | 0x11D4 | GetBroadcastState | `mwscript/falloutscripts.cpp:428` | `0x5D81B0` |  | `0x52E030` |  | 6 | confirmed | G5: by base form; 0 when radio is disabled (0x11dd436) |
 | 0x11D5 | SetBroadcastState | `mwscript/falloutscripts.cpp:424` | `0x5D8220` |  | `0x52E080` |  | 72 | unread | G5: station found by BASE form of thisObj; engine keys by reference |
 | 0x11D6 | StartRadioConversation | `mwscript/falloutscripts.cpp:460` | `0x5D82A0` |  | `0x52E0F0` |  | 26 | unread | G5: calls 0x835be0(station, topic); body not read |
@@ -470,10 +470,10 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11DD | ForceActiveQuest | `quests.cpp:472` | `0x5D9AC0` |  | `0x52EEB0` |  | 82 | confirmed | G1: player+0x6B8 = quest |
 | 0x11DE | GetThreatRatio | `mwscript/falloutvatscommands.cpp:219` | `0x5DA0C0` | `0x5A4CD0` | `0x52EF70` | `0x5138D0` | 0 | unread |  |
 | 0x11DF | MatchFaceGeometry | `switches.cpp:19` | `0x5D9B20` |  | `0x53FF90` |  | 5 | missing feature | G7: exe copies face geometry; engine ignores |
-| 0x11E0 | GetIsUsedItemEquipType | none | `0x5DA060` | `0x5A4EA0` | `0x52EF10` | `0x513A60` | 1 | unread |  |
+| 0x11E0 | GetIsUsedItemEquipType | none | `0x5DA060` | `0x5A4EA0` | `0x52EF10` | `0x513A60` | 1 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x11E1 | GetPlayerName | `chargen.cpp:695` | `0x5DA540` |  | `0x53E240` |  | 5 | unread |  |
 | 0x11E2 | FireWeapon | `mwscript/falloutdamage.cpp:237` | `0x5DA570` |  | `0x52F2B0` |  | 175 | unread |  |
-| 0x11E3 | ShowTutorialMenu | `worldcommands.cpp:509` | `0x5DA630` |  | `0x52F360` |  | 4 | unread |  |
+| 0x11E3 | ShowTutorialMenu | `worldcommands.cpp:509` | `0x5DA630` |  | `0x52F360` |  | 4 | differs (open) | G8: exe opens the TutorialMenu (tutorial_menu.xml); engine shows a plain message |
 | 0x11E4 | AgeRace | `switches.cpp:20` | `0x5DA690` |  | `0x52F3B0` |  | 6 | missing feature | G7: exe steps the actor's race along its age chain; engine ignores |
 | 0x11E5 | MatchRace | `switches.cpp:18` | `0x5DA810` |  | `0x52F490` |  | 7 | missing feature | G7: exe changes the actor's race to the other actor's; engine ignores |
 | 0x11E6 | SetPCYoung | `switches.cpp:57` | `0x5DA980` |  | `0x52F5A0` |  | 7 | missing feature | G7: exe sets a player-body flag (0x969820); engine stores a switch |
@@ -489,12 +489,12 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11F0 | GetKillingBlowLimb | `combatcommands.cpp:279` | `0x5BE830` | `0x5A3E10` | `0x5222A0` | `0x512F90` | 4 | confirmed | G4: -1 default; actor only |
 | 0x11F1 | ShowBarberMenu | `chargen.cpp:709` | `0x5CEE30` |  | `0x52A1F0` |  | 16 | unread |  |
 | 0x11F2 | ShowPlasticSurgeonMenu | `chargen.cpp:710` | `0x5CEE50` |  | `0x52A210` |  | 4 | unread |  |
-| 0x11F3 | TriggerLODApocalypse | `worldcommands.cpp:450` | `0x5DAD70` |  | `0x52F920` |  | 2 | stand-in |  |
+| 0x11F3 | TriggerLODApocalypse | `worldcommands.cpp:450` | `0x5DAD70` |  | `0x52F920` |  | 2 | missing feature | G8: only a flag is stored; exe sets player+0xDF2 and reloads LOD |
 | 0x11F4 | GetWeaponHealthPerc | `equipment.cpp:591` | `0x5DADF0` | `0x5A5270` | `0x52F970` | `0x513D60` | 6 | confirmed | G6: 100 for fists/no weapon; no process -> 0, engine 100 |
 | 0x11F5 | SetWeaponHealthPerc | `equipment.cpp:594` | `0x5DAE10` |  | `0x5380A0` |  | 2 | confirmed | G6: target = max * pct/100, raise capped one point short of max (0x5DAF3B-0x5DAF55) |
 | 0x11F6 | ModWeaponHealthPerc | `equipment.cpp:600` | `0x5DAF90` |  | `0x5381D0` |  | 8 | confirmed | G6: percent added to current percent, floor 0 (0x5DB03E-0x5DB062) |
-| 0x11F7 | GetRadiationLevel | none | `0x5DAAA0` | `0x5A50F0` | `0x52F6C0` | `0x513C30` | 3 | unread |  |
-| 0x11F8 | ShowAllMapMarkers | `worldcommands.cpp:520` | `0x5B6D40` |  | `0x538EB0` |  | 3 | unread |  |
+| 0x11F7 | GetRadiationLevel | none | `0x5DAAA0` | `0x5A50F0` | `0x52F6C0` | `0x513C30` | 3 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x11F8 | ShowAllMapMarkers | `worldcommands.cpp:520` | `0x5B6D40` |  | `0x538EB0` |  | 3 | confirmed | G8: show/hide + travel flag + keep-hidden flag; per-flag meaning partly UNREAD |
 | 0x11F9 | ShowChargenMenuModValues | `chargen.cpp:747` | `0x5D71F0` |  | `0x52D200` |  | 0 | unread |  |
 | 0x11FA | ResetAI | `packagecommands.cpp:71` | `0x5C9530` |  | `0x5265A0` |  | 760 | unread | G3: flag path read (+0x146=1); reset branch 0x8a6d88..0x8a72e4 not decoded |
 | 0x11FB | SetRumble | `presentation.cpp:131` | `0x5DB110` |  | `0x52F990` |  | 34 | confirmed | G6: motors 0xFFFF when int(s) > 1 else s * 65535, ms = ftol(seconds * 1000) |
@@ -507,24 +507,24 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1202 | SetPCToddler | `switches.cpp:58` | `0x5DA9E0` |  | `0x52F600` |  | 2 | missing feature | G7: same family as SetPCYoung (0x9697C0) |
 | 0x1203 | IsCombatTarget | `combatcommands.cpp:172` | `0x5DB4E0` | `0x5A53E0` | `0x52FB20` | `0x513E70` | 32 | differs (open) | G4: exe: param is in the actor's remembered target list (+0x12C), gated by combat flag; engine: equals the single current target (C) |
 | 0x1204 | RewardKarma | `playerprogress.cpp:360` | `0x5D51A0` |  | `0x52C9A0` |  | 371 | confirmed | G4: AV 0x17 clamped to iKarmaMin -1000 / iKarmaMax 1000; message shown even for 0 (minor) |
-| 0x1205 | TriggerScreenBlood | `worldcommands.cpp:571` | `0x5D8730` |  | `0x52E480` |  | 1 | stand-in |  |
+| 0x1205 | TriggerScreenBlood | `worldcommands.cpp:571` | `0x5D8730` |  | `0x52E480` |  | 1 | missing feature | G8: state kept, not drawn |
 | 0x1206 | GetVATSRightAreaFree | `mwscript/falloutvatscommands.cpp:177` | `0x5DB540` | `0x5A5460` | `0x52FB80` | `0x513EE0` | 0 | unread |  |
 | 0x1207 | GetVATSLeftAreaFree | `mwscript/falloutvatscommands.cpp:176` | `0x5DB5A0` | `0x5A54F0` | `0x52FBE0` | `0x513F50` | 0 | unread |  |
 | 0x1208 | GetVATSBackAreaFree | `mwscript/falloutvatscommands.cpp:175` | `0x5DB600` | `0x5A5580` | `0x52FC40` | `0x513FC0` | 0 | unread |  |
 | 0x1209 | GetVATSFrontAreaFree | `mwscript/falloutvatscommands.cpp:174` | `0x5DB660` | `0x5A5610` | `0x52FCA0` | `0x514030` | 0 | unread |  |
-| 0x120A | GetIsLockBroken | none | `0x5C4920` | `0x59D1D0` | `0x523F10` | `0x50F4D0` | 5 | unread |  |
+| 0x120A | GetIsLockBroken | none | `0x5C4920` | `0x59D1D0` | `0x523F10` | `0x50F4D0` | 5 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x120B | IsPS3 | `switches.cpp:140` | `0x5D1130` | `0x5A3820` | `0x52AE10` | `0x512B00` | 21 | confirmed | G7: constant 0 |
-| 0x120C | IsWin32 | `worldcommands.cpp:460` | `0x5D1150` | `0x5A3870` | `0x52AE30` | `0x512B40` | 6 | unread |  |
-| 0x120D | GetVATSRightTargetVisible | none | `0x5DB6F0` | `0x5A5690` | `0x52FD10` | `0x5140A0` | 0 | unread |  |
-| 0x120E | GetVATSLeftTargetVisible | none | `0x5DB750` | `0x5A5720` | `0x52FD70` | `0x514110` | 0 | unread |  |
-| 0x120F | GetVATSBackTargetVisible | none | `0x5DB7B0` | `0x5A57B0` | `0x52FDD0` | `0x514180` | 0 | unread |  |
-| 0x1210 | GetVATSFrontTargetVisible | none | `0x5DB810` | `0x5A5840` | `0x52FE30` | `0x5141F0` | 0 | unread |  |
+| 0x120C | IsWin32 | `worldcommands.cpp:460` | `0x5D1150` | `0x5A3870` | `0x52AE30` | `0x512B40` | 6 | confirmed | G8: 1 unless the pad is active |
+| 0x120D | GetVATSRightTargetVisible | none | `0x5DB6F0` | `0x5A5690` | `0x52FD10` | `0x5140A0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x120E | GetVATSLeftTargetVisible | none | `0x5DB750` | `0x5A5720` | `0x52FD70` | `0x514110` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x120F | GetVATSBackTargetVisible | none | `0x5DB7B0` | `0x5A57B0` | `0x52FDD0` | `0x514180` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1210 | GetVATSFrontTargetVisible | none | `0x5DB810` | `0x5A5840` | `0x52FE30` | `0x5141F0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x1211 | AttachAshPile | `mwscript/falloutdamage.cpp:253` | `0x5DB870` |  | `0x53D570` |  | 9 | unread |  |
 | 0x1212 | SetCriticalStage | `dismember.cpp:474` | `0x5DC010` |  | `0x52FE90` |  | 18 | unread |  |
 | 0x1213 | IsInCriticalStage | `dismember.cpp:484` | `0x5DC090` | `0x5A2910` | `0x52FF00` | `0x512420` | 24 | unread |  |
 | 0x1214 | RemoveFromAllFactions | `standing.cpp:368` | `0x5C8340` |  | `0x525FA0` |  | 19 | unread |  |
 | 0x1215 | GetXPForNextLevel | `playerprogress.cpp:388` | `0x5C83D0` | `0x5A58C0` | `0x526000` | `0x514260` | 4 | differs (fixed in 44f4059049) | xp(level+1) - XP; 0 at iMaxCharacterLevel (0x5a58c0) |
-| 0x1216 | ShowLockpickMenuDebug | `worldcommands.cpp:542` | `0x5D7480` |  | `0x52D490` |  | 0 | stand-in |  |
+| 0x1216 | ShowLockpickMenuDebug | `worldcommands.cpp:542` | `0x5D7480` |  | `0x52D490` |  | 0 | missing feature | G8: as ShowLockpickMenu with the debug flag |
 | 0x1217 | ForceSave | `mwscript/falloutscripts.cpp:409` | `0x5C5590` |  | `0x524250` |  | 7 | differs (open) | G5: gated by bAllowScriptedForceSave; request flag +0x10 |
 | 0x1218 | SetSPECIALPoints | `chargen.cpp:724` | `0x5D7290` |  | `0x52D2A0` |  | 3 | unread |  |
 | 0x1219 | AddSPECIALPoints | `chargen.cpp:725` | `0x5D72F0` |  | `0x52D300` |  | 31 | unread |  |
@@ -537,96 +537,96 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1220 | Log | `worldmath.cpp:88` | `0x5DC3B0` |  | `0x530200` |  | 0 | unread |  |
 | 0x1221 | Abs | `presentation.cpp:139` | `0x5DC480` |  | `0x5302A0` |  | 73 | confirmed | G6: fabs of the float argument (0x5DC4C3) |
 | 0x1222 | GetQuestCompleted | `quests.cpp:443` | `0x5C7010` | `0x59E390` | `0x524E50` | `0x50FC30` | 972 | confirmed | G1: completed bit |
-| 0x1223 | ForceTerminalBack | `worldcommands.cpp:489` | `0x5DC4E0` |  | `0x5302F0` |  | 169 | unread |  |
+| 0x1223 | ForceTerminalBack | `worldcommands.cpp:489` | `0x5DC4E0` |  | `0x5302F0` |  | 169 | confirmed | G8: menu 0x421 child 0x389 -> back one screen (core path) |
 | 0x1224 | PipBoyRadioOff | `mwscript/falloutscripts.cpp:430` | `0x5DC580` |  | `0x530350` |  | 29 | confirmed | G5: 0x8324e0(0) |
 | 0x1225 | AutoDisplayObjectives | `switches.cpp:60` | `0x5CFC50` |  | `0x52A350` |  | 7 | missing feature | G7: exe sets a flag (0 < value) when the player exists; engine stores a switch nothing reads |
-| 0x1226 | IsGoreDisabled | `worldcommands.cpp:467` | `0x5DC5A0` | `0x5A5A50` | `0x530360` | `0x5143B0` | 14 | unread |  |
-| 0x1227 | FadeSFX | none | `0x5C2500` |  | `0x523830` |  | 4 | unread |  |
-| 0x1228 | SetMinimalUse | `worldcommands.cpp:618` | `0x5DC5E0` |  | `0x5303A0` |  | 3 | unread |  |
-| 0x1229 | SetPCCanUsePowerArmor | none | `0x5DC6A0` |  | `0x530440` |  | 4 | unread |  |
+| 0x1226 | IsGoreDisabled | `worldcommands.cpp:467` | `0x5DC5A0` | `0x5A5A50` | `0x530360` | `0x5143B0` | 14 | confirmed | G8: bool setting bDisableAllGore == 1 |
+| 0x1227 | FadeSFX | none | `0x5C2500` |  | `0x523830` |  | 4 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1228 | SetMinimalUse | `worldcommands.cpp:618` | `0x5DC5E0` |  | `0x5303A0` |  | 3 | missing feature | G8: door check right, effect (pathing x100) not read by engine |
+| 0x1229 | SetPCCanUsePowerArmor | none | `0x5DC6A0` |  | `0x530440` |  | 4 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x122A | ShowQuestStages | `switches.cpp:30` | `0x5DC730` |  | `0x53D9C0` |  | 0 | missing feature | G7: console dump only |
 | 0x122B | GetSpellUsageNum | `magic.cpp:773` | `0x5CEAF0` | `0x5A24F0` | `0x529EF0` | `0x512260` | 0 | unread | G7: exe sums a float at +0x1C over matching active effects; meaning of that float not identified |
 | 0x122C | ForceRadioStationUpdate | `mwscript/falloutscripts.cpp:475` | `0x5D8280` |  | `0x52E0E0` |  | 6 | unread | G5: 0x832ad0(1) timer/update; engine zeroes a timer |
 | 0x122D | GetActorsInHigh | `actorstatus.cpp:485` | `0x5DC5C0` | `0x5A5AB0` | `0x530380` | `0x514400` | 0 | unread | G9: exe reads [0x11E0E80+0x103B0]; what writes it not read |
 | 0x122E | HasLoaded3D | `queries.cpp:35` | `0x5BD880` | `0x59C4C0` | `0x521740` | `0x50EF60` | 52 | confirmed | G7: 3D root pointer non-null |
 | 0x122F | DisableAllMines | `mwscript/falloutmines.cpp:387` | `0x5DE110` |  | `0x5384D0` |  | 3 | unread |  |
-| 0x1230 | SetLastExtDoorActivated | `worldcommands.cpp:402` | `0x5DE2D0` |  | `0x530560` |  | 5 | unread |  |
+| 0x1230 | SetLastExtDoorActivated | `worldcommands.cpp:402` | `0x5DE2D0` |  | `0x530560` |  | 5 | missing feature | G8: stored but the player's field and world-map call are not modelled |
 | 0x1231 | KillQuestUpdates | `quests.cpp:485` | `0x5DE350` |  | `0x5305E0` |  | 1 | confirmed | G1: clears the HUD quest update queue |
 | 0x1232 | IsImageSpaceActive | `presentation.cpp:117` | `0x5DE4A0` |  | `0x538530` |  | 54 | confirmed | G6: 1 if an active instance has that modifier (0x5DE57A-0x5DE584) |
 | 0x1233 | AddFormToFormList | `formlists.cpp:57` | `0x5DE600` |  | `0x5306C0` |  | 682 | differs (fixed in 64b4eb80b5) | no duplicates; a new form goes first (0x590035; 0x5AE46A) |
 | 0x1234 | AddNPCToLeveledList | `levelledlists.cpp:146` | `0x5DE670` |  | `0x530740` |  | 0 | unread |  |
 | 0x1235 | AddCreatureToLeveledList | `levelledlists.cpp:148` | `0x5DE670` |  | `0x530740` |  | 0 | unread |  |
 | 0x1236 | AddItemToLeveledList | `levelledlists.cpp:119` | `0x5DE700` |  | `0x5307D0` |  | 22 | unread |  |
-| 0x1237 | RemapWaterType | `worldcommands.cpp:444` | `0x5DE840` |  | `0x530900` |  | 1 | stand-in |  |
+| 0x1237 | RemapWaterType | `worldcommands.cpp:444` | `0x5DE840` |  | `0x530900` |  | 1 | missing feature | G8: remap recorded, exe applies it in 0x547770 (water lookups); engine never reads it |
 | 0x1238 | SetReputation | `reputation.cpp:301` | `0x5DDF10` |  | not in FO3 |  | 255 | confirmed | G6: writes the float, no clamp (0x615580), side must be 0 or 1 (0x5DDF64-0x5DDF6E) |
 | 0x1239 | AddReputation | `reputation.cpp:275` | `0x5DDD10` |  | not in FO3 |  | 504 | confirmed | G6: step 1-5 settings, clamp at cap (0x615D52-0x615D87); with cap 0 the exe clamps to 0, engine does not |
-| 0x123A | RemoveReputation | none | `0x5DDE10` |  | not in FO3 |  | 11 | unread |  |
-| 0x123B | AddReputationExact | none | `0x5DDD90` |  | not in FO3 |  | 10 | unread |  |
-| 0x123C | RemoveReputationExact | none | `0x5DDE90` |  | not in FO3 |  | 0 | unread |  |
+| 0x123A | RemoveReputation | none | `0x5DDE10` |  | not in FO3 |  | 11 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x123B | AddReputationExact | none | `0x5DDD90` |  | not in FO3 |  | 10 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x123C | RemoveReputationExact | none | `0x5DDE90` |  | not in FO3 |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x123D | GetReputation | `reputation.cpp:305` | `0x5DDBB0` | `0x5A5BD0` | not in FO3 |  | 234 | confirmed | G6: float at +0x44 (side 1) / +0x48 (other); exec rejects side outside 0..1, eval does not |
 | 0x123E | GetReputationPct | `reputation.cpp:298` | `0x5DDC20` | `0x5A5C40` | not in FO3 |  | 2 | confirmed | G6: value / cap as float (0x616A20); eval has no side range check |
 | 0x123F | GetReputationThreshold | `reputation.cpp:307` | `0x5DDC90` | `0x5A5CB0` | not in FO3 |  | 1775 | confirmed | G6: class table 0x616A90 matches engine classOf; levels from 0x616950 match levelOf |
-| 0x1240 | TriggerScreenSplatter | `worldcommands.cpp:566` | `0x5D87A0` |  | not in FO3 |  | 8 | stand-in |  |
-| 0x1241 | ClearScreenSplatter | `worldcommands.cpp:583` | `0x5D8920` |  | not in FO3 |  | 1 | stand-in |  |
-| 0x1242 | SetScreenSplatterTexture | `worldcommands.cpp:579` | `0x5D88A0` |  | not in FO3 |  | 0 | stand-in |  |
-| 0x1243 | SetScreenSplatterFade | `worldcommands.cpp:575` | `0x5D8830` |  | not in FO3 |  | 2 | stand-in |  |
+| 0x1240 | TriggerScreenSplatter | `worldcommands.cpp:566` | `0x5D87A0` |  | not in FO3 |  | 8 | missing feature | G8: state kept, nothing draws it |
+| 0x1241 | ClearScreenSplatter | `worldcommands.cpp:583` | `0x5D8920` |  | not in FO3 |  | 1 | missing feature | G8: state kept, not drawn |
+| 0x1242 | SetScreenSplatterTexture | `worldcommands.cpp:579` | `0x5D88A0` |  | not in FO3 |  | 0 | missing feature | G8: state kept, not drawn |
+| 0x1243 | SetScreenSplatterFade | `worldcommands.cpp:575` | `0x5D8830` |  | not in FO3 |  | 2 | missing feature | G8: state kept, not drawn |
 | 0x1244 | ShowLoveTesterMenu | `chargen.cpp:720` | `0x5CF5E0` |  | not in FO3 |  | 0 | unread |  |
 | 0x1245 | ShowLoveTesterMenuParams | `chargen.cpp:721` | `0x5CF5E0` |  | not in FO3 |  | 1 | unread |  |
-| 0x1246 | SetCameraFOV | none | `0x5C5840` |  | not in FO3 |  | 0 | unread |  |
+| 0x1246 | SetCameraFOV | none | `0x5C5840` |  | not in FO3 |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x1247 | ShowTraitSelectMenu | `chargen.cpp:749` | `0x5CF640` |  | not in FO3 |  | 0 | unread |  |
-| 0x1248 | SetSecuritronExpression | `worldcommands.cpp:596` | `0x5CF680` |  | not in FO3 |  | 36 | unread |  |
+| 0x1248 | SetSecuritronExpression | `worldcommands.cpp:596` | `0x5CF680` |  | not in FO3 |  | 36 | differs (open) | G8: engine falls back to thisObj and applies empty strings; exe needs arg ref with 3D and both strings non-empty |
 | 0x1249 | RemoveAllTypedItems | `spawncommands.cpp:243` | `0x5B55A0` |  | not in FO3 |  | 295 | unread | G7: type filter and exception list confirmed; player-destination special branch and equipped/extra-data rules not read |
 | 0x124A | IsHardcore | `hardcore.cpp:250` | `0x5DE900` | `0x5A5F90` | not in FO3 |  | 13 | unread |  |
 | 0x124B | SetHardcore | `hardcore.cpp:237` | `0x5DE920` |  | not in FO3 |  | 2 | unread |  |
-| 0x124C | ToggleDemigodMode | `worldcommands.cpp:628` | `0x5B7000` |  | not in FO3 |  | 0 | unread |  |
+| 0x124C | ToggleDemigodMode | `worldcommands.cpp:628` | `0x5B7000` |  | not in FO3 |  | 0 | confirmed | G8: toggle of two flags; effect equivalence UNREAD |
 | 0x124D | DetonatePlacedExplosives | `mwscript/falloutmines.cpp:393` | `0x5DDF90` |  | not in FO3 |  | 1 | unread |  |
 | 0x124E | GetOwnerLastTarget | `actorstatus.cpp:538` | `0x5DEAA0` |  | not in FO3 |  | 5 | unread | G9: exe uses containingObj, not thisObj; process+0x254 object meaning unread |
 | 0x124F | MoveToMarkerWithFade | `placementcommands.cpp:97` | `0x5CD0E0` |  | not in FO3 |  | 262 | differs (open) | G5: same as MoveToMarker plus low-process actor route 0x8fe9e0 |
 | 0x1250 | ShowRecipeMenu | `mwscript/falloutscripts.cpp:317` | `0x5DEB10` |  | not in FO3 |  | 15 | differs (open) | G5: needs thisObj, and a resolved actor or talking-activator speaker; engine ignores thisObj |
-| 0x1251 | ShowSlotMachineMenu | `worldcommands.cpp:552` | `0x5CF040` |  | not in FO3 |  | 0 | stand-in |  |
+| 0x1251 | ShowSlotMachineMenu | `worldcommands.cpp:552` | `0x5CF040` |  | not in FO3 |  | 0 | missing feature | G8: exe reads 4 args the table does not declare; engine does nothing |
 | 0x1252 | ShowSlotMachineMenuParams | `mwscript/falloutscripts.cpp:346` | `0x5CF040` |  | not in FO3 |  | 5 | confirmed | G5: 0x7c0a40, always true |
-| 0x1253 | ShowBlackJackMenu | `worldcommands.cpp:556` | `0x5CF0F0` |  | not in FO3 |  | 0 | stand-in |  |
+| 0x1253 | ShowBlackJackMenu | `worldcommands.cpp:556` | `0x5CF0F0` |  | not in FO3 |  | 0 | missing feature | G8: as ShowSlotMachineMenu |
 | 0x1254 | ShowBlackJackMenuParams | `mwscript/falloutscripts.cpp:352` | `0x5CF0F0` |  | not in FO3 |  | 6 | confirmed | G5: 0x733630, 4th argument unused, always true |
-| 0x1255 | ShowRouletteMenu | `worldcommands.cpp:560` | `0x5CF1A0` |  | not in FO3 |  | 0 | stand-in |  |
+| 0x1255 | ShowRouletteMenu | `worldcommands.cpp:560` | `0x5CF1A0` |  | not in FO3 |  | 0 | missing feature | G8: as ShowSlotMachineMenu |
 | 0x1256 | ShowRouletteMenuParams | `mwscript/falloutscripts.cpp:340` | `0x5CF1A0` |  | not in FO3 |  | 6 | confirmed | G5: 0x7bbe20, always true |
-| 0x1257 | IsCodeRedeemed | `worldcommands.cpp:643` | `0x5DD870` |  | not in FO3 |  | 0 | unread |  |
-| 0x1258 | RedeemCode | `worldcommands.cpp:640` | `0x5DD960` |  | not in FO3 |  | 0 | unread |  |
+| 0x1257 | IsCodeRedeemed | `worldcommands.cpp:643` | `0x5DD870` |  | not in FO3 |  | 0 | differs (fixed in 17547fe885) | only the four codes (0xA261A0) |
+| 0x1258 | RedeemCode | `worldcommands.cpp:640` | `0x5DD960` |  | not in FO3 |  | 0 | open (partly fixed in 17547fe885) | only the four codes (0xA261A0) fixed; the exe keeps them in the INI setting uiRedeemedContent and the engine in the save |
 | 0x1259 | GetForceHitReaction | `mwscript/falloutdamage.cpp:218` | `0x5DDA70` | `0x5A5B30` | not in FO3 |  | 0 | exact |  |
 | 0x125A | ShowCaravanMenu | `mwscript/falloutscripts.cpp:360` | `0x5CF250` |  | not in FO3 |  | 29 | differs (open) | G5: talking-activator resolution missing; always returns true |
-| 0x125B | AddCardToPlayer | `worldcommands.cpp:634` | `0x5CF3D0` |  | not in FO3 |  | 4 | unread |  |
+| 0x125B | AddCardToPlayer | `worldcommands.cpp:634` | `0x5CF3D0` |  | not in FO3 |  | 4 | differs (open) | G8: exe adds the card to the player's caravan collection list once (idempotent); engine adds an inventory item every call |
 | 0x125C | GetCasinoWinningsLevel | `mwscript/falloutscripts.cpp:532` | `0x5DEC30` |  | not in FO3 |  | 24 | confirmed | G5: 0.25 steps of max winnings; false when casino argument is null |
 | 0x125D | SetCasinoWinningsLevel | `mwscript/falloutscripts.cpp:535` | `0x5DED40` |  | not in FO3 |  | 0 | confirmed | G5: levels 0..4 only; false when casino argument is null |
 | 0x125E | UnlockChallenge | `challenges.cpp:440` | `0x5DEE30` |  | not in FO3 |  | 44 | unread |  |
 | 0x125F | ChallengeLocked | `challenges.cpp:448` | `0x5DEE90` | `0x5A6070` | not in FO3 |  | 0 | unread |  |
 | 0x1260 | IsPlayerInRegion | `mwscript/falloutscripts.cpp:522` | `0x5CF490` |  | not in FO3 |  | 75 | confirmed | G5: scans the player's region list for the form id |
-| 0x1261 | SetCasinoCheatLevel | `worldcommands.cpp:663` | `0x5D4A40` |  | not in FO3 |  | 0 | exact |  |
+| 0x1261 | SetCasinoCheatLevel | `worldcommands.cpp:663` | `0x5D4A40` |  | not in FO3 |  | 0 | confirmed | G8: stub |
 | 0x1263 | PlaceAtReticle | `mwscript/falloutvatscommands.cpp:255` | `0x5DF040` |  | not in FO3 |  | 3 | unread |  |
 | 0x1265 | ObjectUnderReticle | `mwscript/falloutvatscommands.cpp:233` | `0x5DF5D0` |  | not in FO3 |  | 0 | unread |  |
 | 0x1266 | GetChallengeCompleted | `challenges.cpp:452` | `0x5DEEF0` | `0x5A60F0` | not in FO3 |  | 23 | unread |  |
-| 0x1267 | RevokeCode | `worldcommands.cpp:646` | `0x5DDA00` |  | not in FO3 |  | 0 | unread |  |
+| 0x1267 | RevokeCode | `worldcommands.cpp:646` | `0x5DDA00` |  | not in FO3 |  | 0 | differs (fixed in 17547fe885) | only the four codes; no result (0x5DDA00) |
 | 0x1268 | ShowTraitMenu | `chargen.cpp:748` | `0x5CF660` |  | not in FO3 |  | 5 | unread |  |
 | 0x1269 | SwapTextureOnRef | `animationcommands.cpp:119` | `0x5CF860` |  | not in FO3 |  | 383 | unread | G3: 0x5cf860 not read |
 | 0x126A | DisableHardcoreTracking | `hardcore.cpp:252` | `0x5DE9D0` |  | not in FO3 |  | 0 | unread |  |
 | 0x126B | IsAlwaysHardcore | `hardcore.cpp:251` | `0x5DEA80` | `0x5A5FF0` | not in FO3 |  | 4 | unread |  |
 | 0x126C | RemoveRecurringFromChallenge | `challenges.cpp:444` | `0x5DEF90` |  | not in FO3 |  | 5 | unread |  |
 | 0x126D | ResetXP | `playerprogress.cpp:398` | `0x5DE9F0` |  | not in FO3 |  | 2 | differs (fixed in 44f4059049) | only the experience; any object (0x5de9f0) |
-| 0x126E | GetDLCCount | `worldcommands.cpp:466` | `0x5DF930` |  | not in FO3 |  | 0 | stand-in |  |
+| 0x126E | GetDLCCount | `worldcommands.cpp:466` | `0x5DF930` |  | not in FO3 |  | 0 | unread | G8: engine counts add-on ESMs by name; exe counts a list's entries (filler UNREAD) |
 | 0x126F | IsDLCInstalled | `mwscript/falloutscripts.cpp:507` | `0x5DFA20` |  | not in FO3 |  | 8 | unread | G5: plugin list compare 0x404dc0; the compared string not decoded |
-| 0x1270 | EnableLoadingMenu | `worldcommands.cpp:498` | `0x5DFBA0` |  | not in FO3 |  | 2 | stand-in |  |
-| 0x1271 | IsLoadingMenuEnabled | `worldcommands.cpp:502` | `0x5DFC10` |  | not in FO3 |  | 0 | unread |  |
+| 0x1270 | EnableLoadingMenu | `worldcommands.cpp:498` | `0x5DFBA0` |  | not in FO3 |  | 2 | missing feature | G8: exe opens/closes the real loading menu; engine stores a flag |
+| 0x1271 | IsLoadingMenuEnabled | `worldcommands.cpp:502` | `0x5DFC10` |  | not in FO3 |  | 0 | differs (open) | G8: exe answers 'the LoadingMenu instance exists'; engine answers its own script flag |
 | 0x1272 | IsActorRefEssential | `combatcommands.cpp:242` | `0x5DFC70` |  | not in FO3 |  | 2 | differs (fixed in 44f4059049) | the reference bit alone (0x8c1b30) |
 | 0x1273 | SetActorRefEssential | `combatcommands.cpp:233` | `0x5DFD30` |  | not in FO3 |  | 22 | differs (fixed in 44f4059049) | flag above 0 (0x5dfda1) on the reference bit (0x8c1ac0) |
-| 0x1274 | IsNoHumanGoreExe | `worldcommands.cpp:669` | `0x5DFDE0` |  | not in FO3 |  | 0 | exact |  |
+| 0x1274 | IsNoHumanGoreExe | `worldcommands.cpp:669` | `0x5DFDE0` |  | not in FO3 |  | 0 | confirmed | G8: always 0 |
 | 0x1275 | IncrementScriptedChallenge | `challenges.cpp:436` | `0x5DFE30` |  | not in FO3 |  | 134 | unread |  |
-| 0x1276 | PersistentRefCount | `worldcommands.cpp:417` | `0x5DFE90` |  | not in FO3 |  | 0 | unread |  |
-| 0x1277 | AlwaysShowActorSubtitles | `worldcommands.cpp:493` | `0x5DFF70` |  | not in FO3 |  | 16 | unread |  |
+| 0x1276 | PersistentRefCount | `worldcommands.cpp:417` | `0x5DFE90` |  | not in FO3 |  | 0 | confirmed | G8: count of persistent references; scope of the walk UNREAD |
+| 0x1277 | AlwaysShowActorSubtitles | `worldcommands.cpp:493` | `0x5DFF70` |  | not in FO3 |  | 16 | confirmed | G8: flag 0x40000000 at actor+0x140 = (arg > 0) |
 | 0x1278 | SetRadioToDialogueOnlyMode | `mwscript/falloutscripts.cpp:449` | `0x5E0020` |  | not in FO3 |  | 0 | differs (open) | G5: only the value 1 turns it on; engine treats every non-zero as on |
 | 0x1279 | ShowSleepWaitMenu | `queries.cpp:55` | `0x5E0090` |  | not in FO3 |  | 2 | confirmed | G7: second arg 1 takes the wait-key path |
 | 0x127A | GetContainerInventoryCount | `spawncommands.cpp:308` | `0x5E0100` |  | not in FO3 |  | 3 | differs (open) | G7: exe counts inventory rows (stacks), engine sums item quantities |
 | 0x127B | SystemSave | `mwscript/falloutscripts.cpp:413` | `0x5E0160` |  | not in FO3 |  | 5 | differs (open) | G5: gated by bAllowScriptedAutosave (not a separate setting); flag +0x11 |
-| 0x127C | PrintTrackedCells | `worldcommands.cpp:657` | `0x5D4A40` |  | not in FO3 |  | 1 | exact |  |
-| 0x127D | ClearTrackedCells | `worldcommands.cpp:659` | `0x5D4A40` |  | not in FO3 |  | 0 | exact |  |
-| 0x127E | EnableCellTracking | `worldcommands.cpp:658` | `0x5D4A40` |  | not in FO3 |  | 0 | exact |  |
+| 0x127C | PrintTrackedCells | `worldcommands.cpp:657` | `0x5D4A40` |  | not in FO3 |  | 1 | confirmed | G8: stub |
+| 0x127D | ClearTrackedCells | `worldcommands.cpp:659` | `0x5D4A40` |  | not in FO3 |  | 0 | confirmed | G8: stub |
+| 0x127E | EnableCellTracking | `worldcommands.cpp:658` | `0x5D4A40` |  | not in FO3 |  | 0 | confirmed | G8: stub |
 | 0x127F | GetInCharGen | `chargen.cpp:770` | `0x5C7800` |  | not in FO3 |  | 3 | unread |  |
 
-Totals: confirmed 174, differs 106, exact 16, missing feature 29, open 13, stand-in 28, unread 249.
+Totals: confirmed 215, differs 120, exact 2, missing feature 100, open 16, stand-in 5, unread 157.
