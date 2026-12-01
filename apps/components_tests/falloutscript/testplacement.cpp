@@ -193,8 +193,8 @@ namespace
         EXPECT_FLOAT_EQ(setup.variable(2), -200.f);
         EXPECT_FLOAT_EQ(setup.variable(3), 300.f);
         EXPECT_NEAR(setup.variable(4), 90.0, 1e-4);
-        // The heading is told from 0 to 360
-        EXPECT_NEAR(setup.variable(5), 270.0, 1e-4);
+        // The angle as it is stored, with no wrap (0x59c1d9)
+        EXPECT_NEAR(setup.variable(5), -90.0, 1e-4);
     }
 
     double headingAngle(
@@ -280,11 +280,14 @@ namespace
         setup.mInterpreter.call(OpSetScale, guard, true, { { 50.0, {}, false } });
         setup.mInterpreter.call(OpSetScale, guard, true, { { -3.0, {}, false } });
         setup.mInterpreter.call(OpSetScale, 0, false, { { 2.0, {}, false } });
-        ASSERT_EQ(setup.mWorld.mScales.size(), 4u);
+        // Two decimals ("%.2f", 0x5674fd)
+        setup.mInterpreter.call(OpSetScale, guard, true, { { 1.456, {}, false } });
+        ASSERT_EQ(setup.mWorld.mScales.size(), 5u);
         EXPECT_EQ(setup.mWorld.mScales[0].second, 2.5);
-        EXPECT_EQ(setup.mWorld.mScales[1].second, 0.01);
+        EXPECT_EQ(setup.mWorld.mScales[1].second, 0.01f);
         EXPECT_EQ(setup.mWorld.mScales[2].second, 10.0);
-        EXPECT_EQ(setup.mWorld.mScales[3].second, 0.01);
+        EXPECT_EQ(setup.mWorld.mScales[3].second, 0.01f);
+        EXPECT_EQ(setup.mWorld.mScales[4].second, 1.46f);
         EXPECT_EQ(setup.mWorld.mScales[0].first, guard);
     }
 
@@ -326,7 +329,20 @@ namespace
         const auto& second = setup.mWorld.mSets[1];
         EXPECT_TRUE(second.mAngle);
         EXPECT_EQ(second.mAxis, 2);
-        EXPECT_NEAR(second.mValue, pi, 1e-9);
+        EXPECT_NEAR(second.mValue, pi, 1e-6); // stored as a float
+    }
+
+    TEST(FalloutScriptPlacementTest, only_the_heading_of_a_character_is_wrapped)
+    {
+        // 0x5757e8: the heading of an actor goes through 0x4b1480; anything else keeps the angle
+        Runner setup;
+        setup.mWorld.mPlaces[guard] = Placement();
+        setup.mWorld.mPlaces[marker] = Placement();
+        setup.mInterpreter.call(OpSetAngle, guard, true, { { 'Z', {}, false }, { -90.0, {}, false } });
+        setup.mInterpreter.call(OpSetAngle, marker, true, { { 'Z', {}, false }, { -90.0, {}, false } });
+        ASSERT_EQ(setup.mWorld.mSets.size(), 2u);
+        EXPECT_NEAR(setup.mWorld.mSets[0].mValue, 1.5 * pi, 1e-6);
+        EXPECT_NEAR(setup.mWorld.mSets[1].mValue, -0.5 * pi, 1e-6);
     }
 
     TEST(FalloutScriptPlacementTest, an_axis_that_is_none_changes_nothing)
@@ -371,6 +387,8 @@ namespace
         ASSERT_EQ(setup.mWorld.mSets.size(), 3u);
         EXPECT_EQ(setup.mWorld.mSets[0].mValue, 1e9);
         EXPECT_EQ(setup.mWorld.mSets[1].mValue, -1e9);
-        EXPECT_NEAR(setup.mWorld.mSets[2].mValue, 1e9 * pi / 180.0, 1.0);
+        // A character's heading is wrapped into [0, 2 pi) (0x4b1480)
+        EXPECT_GE(setup.mWorld.mSets[2].mValue, 0.0);
+        EXPECT_LT(setup.mWorld.mSets[2].mValue, 2 * pi);
     }
 }
