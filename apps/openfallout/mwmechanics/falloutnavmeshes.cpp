@@ -1,6 +1,7 @@
 #include "falloutnavmeshes.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 
@@ -99,6 +100,29 @@ namespace OFMechanics
                     info.mNeighboursToo.push_back(id.toUint32());
                 for (const ESM::FormId& id : data->mDoors)
                     info.mDoors.push_back(id.toUint32());
+                if (data->mIsland)
+                {
+                    const ESM4::Navigation::FalloutInfo::Island& from = *data->mIsland;
+                    FalloutScript::NavMeshRoute::Info::Island& island = info.mIsland.emplace();
+                    island.mMin = { from.mMin[0], from.mMin[1], from.mMin[2] };
+                    island.mMax = { from.mMax[0], from.mMax[1], from.mMax[2] };
+                    island.mVertices.assign(from.mVertices.begin(), from.mVertices.end());
+                    // a triangle with a corner past the vertices would read past them in the game too; it is left out
+                    for (const auto& t : from.mTriangles)
+                        if (t[0] < from.mVertices.size() && t[1] < from.mVertices.size()
+                            && t[2] < from.mVertices.size())
+                            island.mTriangles.push_back(t);
+                }
+            }
+            // NV 0x6B7980: an exterior mesh under its world space and square, an interior one under its cell (key 0)
+            const OFWorld::Store<ESM4::Navigation>& navigation = store.get<ESM4::Navigation>();
+            for (const ESM::FormId id : navigation.order())
+            {
+                const auto info = mInfos.find(id.toUint32());
+                if (info == mInfos.end())
+                    continue;
+                const std::uint32_t square = info->second.mWorld != 0 ? navigation.search(id)->mGrid : 0;
+                mListed[{ info->second.mSpace, square }].push_back(info->first);
             }
             mIndexed = true;
         }
@@ -163,6 +187,24 @@ namespace OFMechanics
     {
         const auto found = mLoaded.find(id);
         return found != mLoaded.end() ? &found->second.mMesh : nullptr;
+    }
+
+    std::vector<std::uint32_t> FalloutNavMeshes::listed(const FalloutScript::NavMeshPather::Spot& spot) const
+    {
+        std::pair<std::uint32_t, std::uint32_t> key{ spot.mInterior, 0 };
+        if (spot.mInterior == 0)
+        {
+            // NV 0x587440: the square of the point, x << 16 | (y & 0xFFFF), 0x7FFF7FFF when it is not a number
+            const float x = spot.mPoint[0];
+            const float y = spot.mPoint[1];
+            key = { spot.mWorld,
+                std::isfinite(x) && std::isfinite(y)
+                    ? static_cast<std::uint32_t>(static_cast<std::int32_t>(x) >> 12) << 16
+                        | (static_cast<std::uint32_t>(static_cast<std::int32_t>(y) >> 12) & 0xffffu)
+                    : 0x7fff7fffu };
+        }
+        const auto found = mListed.find(key);
+        return found != mListed.end() ? found->second : std::vector<std::uint32_t>{};
     }
 
     std::vector<NavMeshSearch::Candidate> FalloutNavMeshes::candidates(ESM::FormId cell) const

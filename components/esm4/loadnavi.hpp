@@ -27,8 +27,10 @@
 #ifndef ESM4_NAVI_H
 #define ESM4_NAVI_H
 
+#include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include <components/esm/defs.hpp>
@@ -111,8 +113,18 @@ namespace ESM4
             ESM::FormId mNavMesh; // +0
             std::uint32_t mFlags = 0; // +8: 0x10 not to be used (0x68F320), 0x20 an island follows
             ESM::FormId mSpace; // +4: the cell or the world space
-            std::uint32_t mUnknown = 0; // +0xC
+            /// +0xC: an exterior mesh's square of 4096 units, x << 16 | (y & 0xFFFF) (0x587410)
+            std::uint32_t mGrid = 0;
             float mCentre[3] = { 0.f, 0.f, 0.f }; // +0x10
+            /// +0x58: the shape the game tests while the mesh is not loaded (NV 0x69C8F0)
+            struct Island
+            {
+                float mMin[3] = { 0.f, 0.f, 0.f };
+                float mMax[3] = { 0.f, 0.f, 0.f };
+                std::vector<std::array<float, 3>> mVertices; // +0x28
+                std::vector<std::array<std::uint16_t, 3>> mTriangles; // +0x18
+            };
+            std::optional<Island> mIsland;
             float mCost = 0.f; // +0x20, from version 10 (0x6B4DA5)
             std::vector<ESM::FormId> mNeighbours; // +0x24 (a step costs 3 times the distance, 0x6B85EE)
             std::vector<ESM::FormId> mNeighboursToo; // +0x34, from version 11 (0x6B52B1)

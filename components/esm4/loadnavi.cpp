@@ -341,19 +341,43 @@ void ESM4::Navigation::load(ESM4::Reader& reader)
             {
                 if (reader.isFalloutFile())
                 {
-                    // NV 0x6B4B50: the flags, the mesh, its cell or world space, a word, the centre, an island when
-                    // the flags have 0x20 (not kept), and from version 10 the cost
+                    // NV 0x6B4B50: the flags, the mesh, its cell or world space, its square, the centre, an island
+                    // when the flags have 0x20, and from version 10 the cost
                     FalloutInfo info;
                     reader.get(info.mFlags);
                     reader.getFormId(info.mNavMesh);
                     reader.getFormId(info.mSpace);
-                    reader.get(info.mUnknown);
+                    reader.get(info.mGrid);
                     reader.get(info.mCentre);
-                    constexpr std::uint32_t start = 28;
+                    std::uint32_t used = 28;
                     const std::uint32_t cost = mVersion >= 10 ? 4 : 0;
-                    if (subHdr.dataSize < start + cost)
+                    if ((info.mFlags & 0x20) != 0)
+                    {
+                        // NV 0x69C8F0: the box, the counts, the vertices, the triangles; 0x69C460 its size
+                        if (subHdr.dataSize < used + 0x1C + cost)
+                            throw std::runtime_error("ESM4::NAVI::load - NVMI island is too short");
+                        FalloutInfo::Island& island = info.mIsland.emplace();
+                        reader.get(island.mMin);
+                        reader.get(island.mMax);
+                        std::uint16_t vertices = 0;
+                        std::uint16_t triangles = 0;
+                        reader.get(vertices);
+                        reader.get(triangles);
+                        used += 0x1C + 12u * vertices + 6u * triangles;
+                        if (subHdr.dataSize < used + cost)
+                            throw std::runtime_error("ESM4::NAVI::load - NVMI island is too short");
+                        island.mVertices.resize(vertices);
+                        for (std::array<float, 3>& v : island.mVertices)
+                            reader.get(v);
+                        island.mTriangles.resize(triangles);
+                        for (std::array<std::uint16_t, 3>& t : island.mTriangles)
+                            reader.get(t);
+                        if (vertices == 0) // 0x69CA95: no vertices, no triangles read
+                            island.mTriangles.clear();
+                    }
+                    if (subHdr.dataSize < used + cost)
                         throw std::runtime_error("ESM4::NAVI::load - NVMI is too short");
-                    reader.skipSubRecordData(subHdr.dataSize - start - cost);
+                    reader.skipSubRecordData(subHdr.dataSize - used - cost);
                     if (cost != 0)
                         reader.get(info.mCost);
                     falloutIndex[info.mNavMesh] = mFalloutInfo.size();

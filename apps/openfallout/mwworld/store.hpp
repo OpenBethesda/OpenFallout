@@ -324,10 +324,14 @@ namespace OFWorld
     class Store<ESM4::Navigation> : public StoreBase
     {
         std::unordered_map<ESM::FormId, ESM4::Navigation::FalloutInfo> mInfos;
+        std::vector<ESM::FormId> mOrder;
 
     public:
         void insertStatic(const ESM4::Navigation& navigation);
         const ESM4::Navigation::FalloutInfo* search(ESM::FormId navMesh) const;
+        /// The meshes in the order their NVMI first came, the order the game lists them in (0x6B7980 at 0x6B64B8,
+        /// which never lists one twice, 0x6B7B02)
+        const std::vector<ESM::FormId>& order() const { return mOrder; }
     };
 
     template <>

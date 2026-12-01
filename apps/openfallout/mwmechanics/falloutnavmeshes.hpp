@@ -51,6 +51,9 @@ namespace OFMechanics
             const FalloutScript::NavMeshPather::Spot& spot, float distance) const;
         /// Every loaded mesh (NV 0x6D91D0)
         std::vector<std::uint32_t> loadedMeshes() const;
+        /// The meshes the navigation data lists for a place, loaded or not (NV 0x6DD280): outside, those of the
+        /// square of 4096 under the point in its world space (0x6B7850); inside, those of its cell (0x6B78B0)
+        std::vector<std::uint32_t> listed(const FalloutScript::NavMeshPather::Spot& spot) const;
 
         /// An in-cell door over the meshes (NV 0x6C3640): one that is not open marks the triangles under the boxes of
         /// its bodies (0x6C5190, 0x6997E0), an open one takes its marks off (0x6C4FB0, 0x699A30). `worldspace` is that
@@ -76,6 +79,9 @@ namespace OFMechanics
             std::uint32_t mWorld = 0; // the world space's form, 0 in an interior
         };
         std::map<std::uint32_t, FalloutScript::NavMeshRoute::Info> mInfos;
+        /// The meshes of each square of each world space (by world space, then NVMI +0xC) and of each interior cell
+        /// (by its form), in the data's order (0x6B7980)
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::uint32_t>> mListed;
         /// The meshes each closed door marked
         std::map<std::uint32_t, std::vector<std::uint32_t>> mDoorMarks;
         bool mMeshesAdded = false;

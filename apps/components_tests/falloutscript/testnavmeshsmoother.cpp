@@ -180,4 +180,38 @@ namespace
         }
         EXPECT_TRUE(near);
     }
+
+    TEST(FalloutScriptNavMeshSmootherTest, a_large_actor_goes_round_the_corner_of_the_walls)
+    {
+        // the L of the last test ten times larger, the square that is cut off gone
+        World world;
+        Mesh mesh = grid(1, 2, 2);
+        for (Point& v : mesh.mVertices)
+            v = { v[0] * 10.f, v[1] * 10.f, 0.f };
+        mesh.mTriangles.resize(6);
+        mesh.mTriangles[3].mEdges[1] = 0xffff; // the top of square 1
+        mesh.mTriangles[4].mEdges[1] = 0xffff; // the right of square 2
+        world.mMeshes[1] = mesh;
+        const std::vector<Step> corridor{ { { 1, 2 }, 0xffff }, { { 1, 3 }, 2 }, { { 1, 0 }, 2 }, { { 1, 1 }, 2 },
+            { { 1, 4 }, 1 }, { { 1, 5 }, 0 } };
+        Request request;
+        request.mRadius = 200.f;
+        const Smoothed way = smoothLarge(
+            world.meshes(), request, corridor, Location{ { 1, 2 }, -1, { 1700, 300, 0 } }, { 300, 1700, 0 }, lowWater);
+        ASSERT_TRUE(way.mFound);
+        // two legs: to the circle round the corner (1000, 1000), and from it to the end; no tangents, no doors
+        ASSERT_EQ(way.mPoints.size(), 4u);
+        EXPECT_TRUE(way.mDoors.empty());
+        EXPECT_NEAR(way.mPoints[0].mLocation.mPoint[0], 1700.f, 1e-2f);
+        EXPECT_NEAR(way.mPoints[3].mLocation.mPoint[1], 1700.f, 1e-2f);
+        for (std::size_t i : { 1u, 2u })
+        {
+            const Point& p = way.mPoints[i].mLocation.mPoint;
+            EXPECT_NEAR(std::hypot(p[0] - 1000.f, p[1] - 1000.f), 200.f, 0.5f);
+            EXPECT_LT(p[0], 1000.f); // on the side of the walkable squares
+            EXPECT_LT(p[1], 1000.f);
+        }
+        // no triangle under the start: no way (0x69F42E)
+        EXPECT_FALSE(smoothLarge(world.meshes(), request, corridor, std::nullopt, { 300, 1700, 0 }, lowWater).mFound);
+    }
 }

@@ -834,16 +834,24 @@ namespace FalloutScript::NavMeshPather
                             return 2; // 0x6CCC32
                         g = reached;
                     }
-                    // 0x6CCCBE: the smoother (0x6CD8A0 with the default bUseOldPathSmoothing 0)
-                    // shortcut: a request radius over 150 takes NavMeshPOVSearch (0x6CD8D2) in the exe, not built yet;
-                    // it takes the smoother here
+                    // 0x6CCCBE: the smoother (0x6CD8A0 with the default bUseOldPathSmoothing 0); a request radius
+                    // over 150 takes NavMeshPOVSearch (0x6CD8D2, bUseAlternateSmoothingForPrime is on)
                     const std::size_t before = mPath.mPoints.size();
-                    NavMeshSearch::Smoothed way = NavMeshSearch::smooth(mWorld.mMeshes, request, corridor, s.mPoint,
-                        g.mPoint, [this](std::uint32_t mesh, const Point& p) {
-                            Spot at = mWorld.mSpotOfMesh(mesh);
-                            at.mPoint = p;
-                            return at.mCell != 0 ? water(at) : maxFloat; // no cell: as the game (0x6AD7D0)
-                        });
+                    const auto waterAt = [this](std::uint32_t mesh, const Point& p) {
+                        Spot at = mWorld.mSpotOfMesh(mesh);
+                        at.mPoint = p;
+                        return at.mCell != 0 ? water(at) : maxFloat; // no cell: as the game (0x6AD7D0)
+                    };
+                    NavMeshSearch::Smoothed way;
+                    if (request.mRadius > 150.f)
+                    {
+                        std::optional<NavMeshSearch::Location> from;
+                        if (hasTriangle(mWorld, s))
+                            from = NavMeshSearch::Location{ { s.mMesh, *s.mTriangle }, -1, s.mPoint };
+                        way = NavMeshSearch::smoothLarge(mWorld.mMeshes, request, corridor, from, g.mPoint, waterAt);
+                    }
+                    else
+                        way = NavMeshSearch::smooth(mWorld.mMeshes, request, corridor, s.mPoint, g.mPoint, waterAt);
                     for (const WayPoint& point : way.mPoints)
                     {
                         mPath.mPoints.push_back(point);
@@ -1053,6 +1061,64 @@ namespace FalloutScript::NavMeshPather
     bool resolve(const World& world, Spot& spot)
     {
         const float water = world.mWater(spot.mCell, spot.mPoint);
+        if (spot.mMesh == 0 && spot.mCell == 0 && world.mListed)
+        {
+            // NV 0x6DD984 to 0x6DDBC9: the cell is not loaded, so the meshes the data lists there decide by their
+            // islands
+            const std::vector<std::uint32_t> listed = world.mListed(spot);
+            if (listed.empty())
+                return false; // 0x6DD740
+            if (listed.size() == 1)
+            {
+                spot.mMesh = listed.front(); // 0x6DD371: one is taken at once
+                return resolve(world, spot);
+            }
+            const auto usable = [&](std::uint32_t id) {
+                const NavMeshRoute::Info* info = world.mInfos(id);
+                return info != nullptr && (info->mFlags & NavMeshRoute::InfoFlag_Unusable) == 0 ? info : nullptr;
+            };
+            for (const std::uint32_t id : listed) // 0x6DD984 to 0x6DDA8C: the first the place is on
+            {
+                const NavMeshRoute::Info* info = usable(id);
+                if (info != nullptr && info->mIsland && NavMeshRoute::onIsland(*info->mIsland, spot.mPoint))
+                {
+                    spot.mMesh = id;
+                    spot.mTriangle.reset();
+                    if (const Mesh* mesh = world.mMeshes(id)) // 0x69AD00: only a mesh that is loaded
+                        spot.mTriangle = NavMeshSearch::triangleAt(*mesh, spot.mPoint, water);
+                    return true;
+                }
+            }
+            // 0x6DDA91 to 0x6DDB52: the nearest island within 128, the first of equals; else the last with no island
+            float best = std::numeric_limits<float>::max();
+            std::optional<std::uint32_t> nearest;
+            std::optional<std::uint32_t> bare;
+            for (const std::uint32_t id : listed)
+            {
+                const NavMeshRoute::Info* info = usable(id);
+                if (info == nullptr)
+                    continue;
+                if (!info->mIsland)
+                {
+                    bare = id;
+                    continue;
+                }
+                const float d2 = NavMeshRoute::distance2ToIsland(*info->mIsland, spot.mPoint);
+                if (d2 < best)
+                {
+                    best = d2;
+                    nearest = id;
+                }
+            }
+            if (nearest && best < 16384.f) // 0x106CD60
+                spot.mMesh = *nearest;
+            else if (bare)
+                spot.mMesh = *bare;
+            else
+                return false; // 0x6DDB91: the exe reads before its list here, a mesh of no one's
+            spot.mTriangle.reset();
+            return true;
+        }
         if (spot.mMesh != 0)
         {
             // NV 0x6DD74C to 0x6DD7D6: a place that has its mesh keeps it, with or without a triangle under it

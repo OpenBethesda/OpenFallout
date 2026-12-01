@@ -3,6 +3,7 @@
 
 #include "navmeshsearch.hpp"
 
+#include <array>
 #include <compare>
 #include <cstdint>
 #include <functional>
@@ -30,10 +31,26 @@ namespace FalloutScript::NavMeshRoute
         std::vector<std::uint32_t> mNeighbours; // +0x24
         std::vector<std::uint32_t> mNeighboursToo; // +0x34
         std::vector<std::uint32_t> mDoors; // +0x44, teleport doors
+        /// +0x58: the shape the game tests while the mesh is not loaded (NV 0x69C8F0), none without the flag 0x20
+        struct Island
+        {
+            Point mMin{};
+            Point mMax{};
+            std::vector<Point> mVertices; // +0x28
+            std::vector<std::array<std::uint16_t, 3>> mTriangles; // +0x18
+        };
+        std::optional<Island> mIsland;
     };
 
     /// Not to be used (NV 0x68F320)
     constexpr std::uint32_t InfoFlag_Unusable = 0x10;
+
+    /// NV 0x69BEA0: `point` is on the island: in its box (180 of slack in height), and over one of its triangles
+    /// when it has any
+    bool onIsland(const Info::Island& island, const Point& point);
+
+    /// NV 0x69C070, squared (0x4A7290): how far `point` is from the island
+    float distance2ToIsland(const Info::Island& island, const Point& point);
 
     using Infos = std::function<const Info*(std::uint32_t mesh)>;
 

@@ -188,6 +188,53 @@ namespace
         EXPECT_TRUE(on.mTriangle);
     }
 
+    TEST(FalloutScriptNavMeshPatherTest, a_place_in_a_cell_not_loaded_takes_the_mesh_of_its_island)
+    {
+        // three meshes the data lists there and none loaded: 1 and 2 with islands of one triangle, 3 with none
+        NavMeshRoute::Info infos[3];
+        for (std::uint32_t i = 0; i < 3; ++i)
+            infos[i].mId = i + 1;
+        const auto island = [](float x) {
+            NavMeshRoute::Info::Island result;
+            result.mMin = { x, 0, 0 };
+            result.mMax = { x + 100, 100, 10 };
+            result.mVertices = { { x, 0, 0 }, { x + 100, 0, 0 }, { x, 100, 10 } };
+            result.mTriangles = { { 0, 1, 2 } };
+            return result;
+        };
+        infos[0].mIsland = island(0);
+        infos[1].mIsland = island(1000);
+        NavMeshPather::World world;
+        world.mMeshes = [](std::uint32_t) -> const Mesh* { return nullptr; };
+        world.mInfos = [&](std::uint32_t id) -> const NavMeshRoute::Info* {
+            return id >= 1 && id <= 3 ? &infos[id - 1] : nullptr;
+        };
+        world.mListed = [](const Spot&) { return std::vector<std::uint32_t>{ 1, 2, 3 }; };
+        world.mWater = [](std::uint32_t, const Point&) { return std::numeric_limits<float>::lowest(); };
+        const auto resolved = [&](const Point& point) -> std::uint32_t {
+            Spot spot;
+            spot.mPoint = point;
+            spot.mWorld = 7;
+            return NavMeshPather::resolve(world, spot) && !spot.mTriangle ? spot.mMesh : 0u; // no triangle: not loaded
+        };
+        EXPECT_EQ(resolved({ 1010, 10, 0 }), 2u); // over its triangle (0x69BEA0)
+        EXPECT_EQ(resolved({ 1090, 90, 0 }), 2u); // in its box, off its triangle, 57 from its edge (0x69C070)
+        EXPECT_EQ(resolved({ 1050, 300, 0 }), 3u); // 200 from both: the one with no island
+        infos[2].mFlags = NavMeshRoute::InfoFlag_Unusable;
+        Spot none;
+        none.mPoint = { 1050, 300, 0 };
+        EXPECT_FALSE(NavMeshPather::resolve(world, none)); // the exe reads before its list here
+        // the island tests themselves
+        EXPECT_TRUE(NavMeshRoute::onIsland(*infos[0].mIsland, { 50, 0, 5 })); // on an edge, within its height
+        EXPECT_FALSE(NavMeshRoute::onIsland(*infos[0].mIsland, { 50, 0, 50 })); // in the box, too far over the plane
+        EXPECT_FALSE(NavMeshRoute::onIsland(*infos[0].mIsland, { 90, 90, 0 }));
+        EXPECT_NEAR(NavMeshRoute::distance2ToIsland(*infos[0].mIsland, { 10, 10, 3 }), 4.f, 1e-3f); // straight over
+        EXPECT_NEAR(NavMeshRoute::distance2ToIsland(*infos[0].mIsland, { -30, 10, 1 }), 900.f, 1e-2f);
+        NavMeshRoute::Info::Island box = *infos[0].mIsland;
+        box.mVertices.clear();
+        EXPECT_FLOAT_EQ(NavMeshRoute::distance2ToIsland(box, { 130, 50, 5 }), 900.f); // from the box alone
+    }
+
     TEST(FalloutScriptNavMeshPatherTest, a_clear_straight_line_is_the_path)
     {
         Fixture fixture(grid(1, 3, 1));

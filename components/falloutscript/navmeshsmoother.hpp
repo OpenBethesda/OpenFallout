@@ -67,6 +67,12 @@ namespace FalloutScript::NavMeshSearch
     /// lowest() in an interior, max() when the mesh has no cell
     using WaterHeight = std::function<float(std::uint32_t mesh, const Point& point)>;
 
+    /// NavMeshPOVSearch (NV 0x69F010, vtable 0x106B39C), the smoother of an actor whose request radius is over 150
+    /// (0x6CD8D2): around the corners of the corridor's walls, only ever forward. `start` has no value when its place
+    /// has no triangle (0x6DD6A0). The points have no tangents and the way no doors (0x69F709 to 0x69F7FB)
+    Smoothed smoothLarge(const Meshes& meshes, const Request& request, const std::vector<Step>& corridor,
+        const std::optional<Location>& start, const Point& end, const WaterHeight& water);
+
     /// The way along `corridor` (a search's triangles) from `start` to `end`
     Smoothed smooth(const Meshes& meshes, const Request& request, const std::vector<Step>& corridor, Point start,
         Point end, const WaterHeight& water);

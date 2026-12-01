@@ -45,6 +45,10 @@ namespace FalloutScript::NavMeshPather
         NavMeshRoute::Infos mInfos;
         /// The meshes of a loaded cell (NV PathingLocation 0x6DD280)
         std::function<std::vector<Candidate>(std::uint32_t cell)> mCandidates;
+        /// The meshes the navigation data lists for a place whose cell is not loaded (NV 0x6DD280, 0x6B7850,
+        /// 0x6B78B0), in the order it lists them: outside, those of the square of 4096 under the point in its world
+        /// space; inside, those of its cell
+        std::function<std::vector<std::uint32_t>(const Spot& spot)> mListed;
         /// A place at a point, with its cell and world space and no mesh (NV 0x6DD280), `near` a place it is by
         std::function<Spot(const Point& point, const Spot& near)> mSpotAt;
         /// The cell and world space of a mesh, the cell 0 when it is not loaded

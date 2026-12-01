@@ -1515,6 +1515,7 @@ namespace OFMechanics
             world.mInfos = meshes.infos();
             world.mCandidates
                 = [&meshes](std::uint32_t cell) { return meshes.candidates(ESM::FormId::fromUint32(cell)); };
+            world.mListed = [&meshes](const NavMeshPather::Spot& spot) { return meshes.listed(spot); };
             world.mSpotAt = [&frame](const NavMeshSearch::Point& point, const NavMeshPather::Spot& near) {
                 return spotAt(frame, point, near);
             };

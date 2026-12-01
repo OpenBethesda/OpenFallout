@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <list>
 #include <map>
 
@@ -325,5 +326,94 @@ namespace FalloutScript::NavMeshRoute
         std::reverse(found.mSpaces.begin(), found.mSpaces.end());
         std::reverse(found.mDoors.begin(), found.mDoors.end());
         return found;
+    }
+
+    namespace
+    {
+        // NV 0x6B9CF0: over the triangle on the map (its edges inside), and from `h2` below to `h1` above its plane;
+        // `dz` the height of the plane over the point
+        bool overTriangle(const Point& a, const Point& b, const Point& c, const Point& p, float h1, float h2, float& dz)
+        {
+            const float d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+            if (d == 0.f)
+                return false;
+            const float w0 = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / d;
+            const float w1 = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / d;
+            const float w2 = 1.f - w0 - w1;
+            if (w0 < 0.f || w1 < 0.f || w2 < 0.f)
+                return false;
+            const float z = w0 * a[2] + w1 * b[2] + w2 * c[2] - p[2];
+            if (!(-h2 <= z && z <= h1)) // 0x6B9E4C to 0x6B9E70
+                return false;
+            dz = z;
+            return true;
+        }
+
+        // NV 0x6B9C20: the point of the stretch a-b nearest p
+        Point nearestOn(const Point& p, const Point& a, const Point& b)
+        {
+            const Point ab{ b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+            const float t = ab[0] * (p[0] - a[0]) + ab[1] * (p[1] - a[1]) + ab[2] * (p[2] - a[2]);
+            if (t <= 0.f)
+                return a;
+            const float l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+            if (t >= l2)
+                return b;
+            const float f = t / l2;
+            return { a[0] + ab[0] * f, a[1] + ab[1] * f, a[2] + ab[2] * f };
+        }
+    }
+
+    bool onIsland(const Info::Island& island, const Point& point)
+    {
+        for (int k = 0; k < 2; ++k) // 0x69BEAA to 0x69BF04: no slack on the map
+            if (point[k] < island.mMin[k] || point[k] > island.mMax[k])
+                return false;
+        if (point[2] < island.mMin[2] - 180.f || point[2] > island.mMax[2] + 180.f) // 0x104ED58
+            return false;
+        if (island.mVertices.empty()) // 0x69BF4E
+            return true;
+        const float h = island.mMax[2] - island.mMin[2];
+        float dz = 0.f;
+        for (const auto& t : island.mTriangles)
+            if (overTriangle(island.mVertices[t[0]], island.mVertices[t[1]], island.mVertices[t[2]], point, h, h, dz))
+                return true;
+        return false;
+    }
+
+    float distance2ToIsland(const Info::Island& island, const Point& point)
+    {
+        if (island.mVertices.empty()) // 0x69C28A: from the box, 0 inside it
+        {
+            float d2 = 0.f;
+            for (int k = 0; k < 3; ++k)
+            {
+                float d = 0.f;
+                if (point[k] < island.mMin[k])
+                    d = point[k] - island.mMin[k];
+                else if (point[k] > island.mMax[k])
+                    d = point[k] - island.mMax[k];
+                d2 += d * d;
+            }
+            return d2;
+        }
+        const float h = island.mMax[2] - island.mMin[2];
+        float best = std::numeric_limits<float>::max(); // 0x69C08F
+        for (const auto& t : island.mTriangles)
+        {
+            const Point* v[3] = { &island.mVertices[t[0]], &island.mVertices[t[1]], &island.mVertices[t[2]] };
+            float dz = 0.f;
+            if (overTriangle(*v[0], *v[1], *v[2], point, h, h, dz)) // 0x69C198: straight under or over it
+                return dz * dz;
+            for (int e = 0; e < 3; ++e) // 0x69C1CA to 0x69C268
+            {
+                const Point q = nearestOn(point, *v[e], *v[(e + 1) % 3]);
+                const float d2 = (point[0] - q[0]) * (point[0] - q[0]) + (point[1] - q[1]) * (point[1] - q[1])
+                    + (point[2] - q[2]) * (point[2] - q[2]);
+                if (d2 < best)
+                    best = d2;
+            }
+        }
+        return best;
     }
 }

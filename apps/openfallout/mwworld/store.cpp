@@ -1098,7 +1098,8 @@ namespace OFWorld
     void Store<ESM4::Navigation>::insertStatic(const ESM4::Navigation& navigation)
     {
         for (const ESM4::Navigation::FalloutInfo& info : navigation.mFalloutInfo)
-            mInfos[info.mNavMesh] = info;
+            if (mInfos.insert_or_assign(info.mNavMesh, info).second)
+                mOrder.push_back(info.mNavMesh);
     }
 
     const ESM4::Navigation::FalloutInfo* Store<ESM4::Navigation>::search(ESM::FormId navMesh) const
