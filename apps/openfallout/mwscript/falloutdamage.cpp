@@ -162,17 +162,14 @@ namespace OFScript
                 return skill == unarmedSkill ? 1.0 : 0.0;
             return weapon->mHasGameData && static_cast<int>(weapon->mGame.mSkill) == skill ? 1.0 : 0.0;
         });
-        // IsWeaponInList: the weapon that the reference is (the fists when it is none) is in the list. 0x5A05E0.
+        // IsWeaponInList: the weapon the actor holds (the fists when it holds none) is in the list. 0x5A05E0: an actor
+        // only (0x5A0608), its process's weapon (0x5A0654, a WEAP: 0x5A0687), else the fists (0x11CA278)
         mInterpreter.setHandler("IsWeaponInList", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId list = FalloutScript::formArgument(call, 0);
-            if (list == 0)
+            if (list == 0 || call.mReference == 0 || !isActor(call.mReference))
                 return 0.0;
-            FalloutScript::FormId base = 0;
-            FalloutScript::FormId weapon = 0;
-            if (call.mReference != 0 && baseFormOf(call.mReference, base) && base != 0
-                && mStore.get<ESM4::Weapon>().search(refId(base)) != nullptr)
-                weapon = base;
-            else
+            FalloutScript::FormId weapon = mEquipment.weapon(call.mReference);
+            if (weapon == 0 || mStore.get<ESM4::Weapon>().search(refId(weapon)) == nullptr)
                 weapon = masterForm(fistsNumber);
             return mFormLists.contains(list, weapon) ? 1.0 : 0.0;
         });
