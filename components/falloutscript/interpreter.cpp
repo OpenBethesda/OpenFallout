@@ -15,24 +15,31 @@ namespace FalloutScript
 
     namespace
     {
+        // FalloutNV.exe 0x5E1B5E: a short or a long takes the number truncated to 32 bits (_ftol2, cvttsd2si: what
+        // does not fit, and NaN, is -2147483648), with no 16-bit wrap for a short; a float keeps the whole double
+        // (0x5E1BBF -> 0x5A92DC). A reference keeps the form it names.
         double coerce(VariableKind kind, double value)
         {
-            if (std::isnan(value))
-                return 0;
             switch (kind)
             {
                 case VariableKind::Integer:
-                    return std::clamp(std::trunc(value), -2147483648.0, 2147483647.0);
+                    if (!(value > -2147483649.0 && value < 2147483648.0))
+                        return -2147483648.0;
+                    return std::trunc(value);
                 case VariableKind::Reference:
+                    if (std::isnan(value))
+                        return 0;
                     return std::clamp(std::trunc(value), 0.0, 4294967295.0);
                 case VariableKind::Float:
                     break;
             }
-            const double limit = std::numeric_limits<float>::max();
-            return static_cast<double>(static_cast<float>(std::clamp(value, -limit, limit)));
+            return value;
         }
 
-        double apply(Operator op, double left, double right)
+        // FalloutNV.exe 0x593DB0. A division or a modulo by exactly 0 is an expression error (0x594830, code 4,
+        // DIVIDEBYZERO); the modulo tests the divisor before it is truncated, then truncates both to 32 bits and keeps
+        // the remainder, which has the sign of the dividend (0x594875-0x59489A).
+        double apply(Operator op, double left, double right, bool& error)
         {
             switch (op)
             {
@@ -43,11 +50,23 @@ namespace FalloutScript
                 case Operator::Multiply:
                     return left * right;
                 case Operator::Divide:
-                    return right == 0 ? 0 : left / right;
+                    if (right == 0)
+                    {
+                        error = true;
+                        return 0;
+                    }
+                    return left / right;
                 case Operator::Modulo:
                 {
-                    const double divisor = std::trunc(right);
-                    return divisor == 0 ? 0 : std::fmod(std::trunc(left), divisor);
+                    if (right == 0)
+                    {
+                        error = true;
+                        return 0;
+                    }
+                    // shortcut: a divisor between -1 and 1 truncates to 0 and the executable's idiv faults (a crash);
+                    // here it is 0
+                    const double divisor = coerce(VariableKind::Integer, right);
+                    return divisor == 0 ? 0 : std::fmod(coerce(VariableKind::Integer, left), divisor);
                 }
                 case Operator::Equal:
                     return left == right;
@@ -93,6 +112,7 @@ namespace FalloutScript
             Report_TooDeep = 0x70000,
             Report_TooLong = 0x80000,
             Report_Failed = 0x90000,
+            Report_Disabled = 0xA0000,
         };
     }
 
@@ -122,6 +142,13 @@ namespace FalloutScript
         Instance& mInstance;
         const Script& mScript;
         std::vector<double> mStack;
+        /// An expression error (FalloutNV.exe 0x5934D0): the statement that holds it stops the run and the script
+        /// never runs again
+        bool mError = false;
+        /// The last command failed (its execute returned false, or it needs an object and has none)
+        bool mCommandFailed = false;
+        /// A statement stopped the run without an error (a failed command, a variable of a script that is not there)
+        bool mStop = false;
     };
 
     Interpreter::Interpreter(Host& host, const CommandTable& commands)
@@ -186,6 +213,8 @@ namespace FalloutScript
             mBudget = maxStatements;
         Result total;
         const Script& script = instance.script();
+        if (script.disabled())
+            return total;
         if (!script.usable() || script.isResult())
         {
             if (!script.usable())
@@ -219,7 +248,7 @@ namespace FalloutScript
                 "A script that can not be run was given to the interpreter");
             return Result{ Status::Failed, 0 };
         }
-        if (!script.isResult())
+        if (!script.isResult() || script.disabled())
             return Result{ Status::Done, 0 };
         return runBlock(instance, script.blocks().front());
     }
@@ -258,6 +287,25 @@ namespace FalloutScript
         };
 
         Frame frame{ instance, script, {} };
+        // An expression error stops the run and the script never runs again (FalloutNV.exe: the Set 0x5E1A2B and
+        // the If 0x5E1F0E zero the size of the script's data, and 0x5AC1F9 runs no script that has none); a statement
+        // that fails stops the run alone
+        const auto stopped = [&]() {
+            if (frame.mError)
+            {
+                script.disable();
+                reportOnce(Report_Disabled | static_cast<std::uint32_t>(instance.owner() & 0xffff),
+                    "A script of " + hex(instance.owner())
+                        + " had an expression error (a division by 0, a failed command or a variable of a script "
+                          "that is not there) and is stopped for the rest of the game, as the games stop it");
+            }
+            if (frame.mError || frame.mStop)
+            {
+                result.mStatus = Status::Failed;
+                return true;
+            }
+            return false;
+        };
         std::size_t pc = script.isResult() ? block.mBegin : block.mBegin + 1;
         const std::size_t end = block.mEnd;
         while (pc < end)
@@ -270,20 +318,28 @@ namespace FalloutScript
                 case Statement::Kind::SetTo:
                 {
                     const double value = evaluate(frame, statement);
+                    if (stopped())
+                        return result;
                     if (statement.mGlobal != 0)
                     {
+                        // A global keeps a float (0x5E1A86 -> 0x46DCE0)
                         const FormId global = resolveReference(frame, statement.mGlobal);
-                        if (!mHost.setGlobal(global, value))
+                        if (!mHost.setGlobal(global, static_cast<double>(static_cast<float>(value))))
                             reportOnce(Report_NoGlobal | (global & 0xffff),
                                 "A script sets a global variable that does not exist");
                     }
                     else
                         writeVariable(frame, statement.mTarget, value);
+                    if (stopped())
+                        return result;
                     ++pc;
                     break;
                 }
                 case Statement::Kind::Call:
                     callCommand(frame, statement.mCall);
+                    frame.mStop = frame.mCommandFailed;
+                    if (stopped())
+                        return result;
                     ++pc;
                     break;
                 case Statement::Kind::Return:
@@ -291,7 +347,10 @@ namespace FalloutScript
                     return result;
                 case Statement::Kind::If:
                 {
-                    if (evaluate(frame, statement) != 0)
+                    const bool holds = evaluate(frame, statement) != 0;
+                    if (stopped())
+                        return result;
+                    if (holds)
                     {
                         ++pc;
                         break;
@@ -305,7 +364,10 @@ namespace FalloutScript
                         {
                             if (!spend())
                                 return result;
-                            if (evaluate(frame, next) != 0)
+                            const bool elseHolds = evaluate(frame, next) != 0;
+                            if (stopped())
+                                return result;
+                            if (elseHolds)
                                 break;
                             target = branches[target].mNext;
                             continue;
@@ -344,6 +406,8 @@ namespace FalloutScript
                     break;
                 case Token::Kind::Variable:
                     stack.push_back(readVariable(frame, token.mVariable));
+                    if (frame.mError)
+                        return 0;
                     break;
                 case Token::Kind::Global:
                 {
@@ -360,6 +424,12 @@ namespace FalloutScript
                     break;
                 case Token::Kind::Call:
                     stack.push_back(callCommand(frame, token.mCall));
+                    // A command that fails in an expression is an expression error (0x5ACBB5 -> 0x5949E3)
+                    if (frame.mCommandFailed)
+                    {
+                        frame.mError = true;
+                        return 0;
+                    }
                     break;
                 case Token::Kind::String:
                     stack.push_back(0);
@@ -375,13 +445,21 @@ namespace FalloutScript
                     {
                         const double right = stack.back();
                         stack.pop_back();
-                        stack.back() = apply(token.mOperator, stack.back(), right);
+                        stack.back() = apply(token.mOperator, stack.back(), right, frame.mError);
+                        if (frame.mError)
+                            return 0;
                     }
                     break;
                 }
             }
         }
         return stack.empty() ? 0 : stack.back();
+    }
+
+    bool Interpreter::isVariableSlot(Frame& frame, std::uint16_t slot)
+    {
+        const auto& references = frame.mScript.references();
+        return slot >= 1 && slot <= references.size() && references[slot - 1].mIsVariable;
     }
 
     FormId Interpreter::resolveReference(Frame& frame, std::uint16_t slot)
@@ -400,12 +478,17 @@ namespace FalloutScript
         if (ref.mRemote == 0)
             return frame.mInstance.variable(ref.mIndex);
         const FormId owner = resolveReference(frame, ref.mRemote);
+        // A reference variable that holds nothing reads 0 (0x5ACA0C); an object without a script is an expression
+        // error (0x5AC9FD)
+        if (owner == 0 && isVariableSlot(frame, ref.mRemote))
+            return 0;
         Instance* target = mHost.findInstance(owner);
         if (target == nullptr)
         {
             reportOnce(Report_NoInstance | (owner & 0xffff),
                 "A script reads a variable of a script that is not there: " + hex(owner) + ", variable "
                     + std::to_string(ref.mIndex) + ", read by the script of " + hex(frame.mInstance.owner()));
+            frame.mError = true;
             return 0;
         }
         return target->variable(ref.mIndex);
@@ -419,9 +502,11 @@ namespace FalloutScript
         Instance* target = mHost.findInstance(owner);
         if (target == nullptr)
         {
+            // The run stops, and the script is not stopped for good (0x103D7B8, 0x103D7F8)
             reportOnce(Report_NoInstance | (owner & 0xffff),
                 "A script sets a variable of a script that is not there: " + hex(owner) + ", variable "
                     + std::to_string(ref.mIndex) + ", set by the script of " + hex(frame.mInstance.owner()));
+            frame.mStop = true;
             return false;
         }
         return target->setVariable(ref.mIndex, value);
@@ -471,6 +556,7 @@ namespace FalloutScript
         const Script& script = frame.mScript;
         const PreparedCall& prepared = script.calls()[callIndex];
         const ESM4::ScriptCode::Call& call = script.program().mCalls[callIndex];
+        frame.mCommandFailed = false;
 
         if (prepared.mProblem == CallProblem::UnknownCommand)
         {
@@ -500,6 +586,12 @@ namespace FalloutScript
             context.mReference = resolveReference(frame, call.mReference);
         else
             context.mReference = frame.mInstance.forQuest() ? 0 : frame.mInstance.owner();
+        // A command that must run on an object fails without one (0x5ACB6A-0x5ACB84)
+        if (prepared.mCommand->mNeedsReference && context.mReference == 0)
+        {
+            frame.mCommandFailed = true;
+            return 0;
+        }
         const auto evaluate = [&](const ESM4::ScriptCode::Argument& argument) {
             Value value;
             switch (argument.mKind)
@@ -537,6 +629,8 @@ namespace FalloutScript
         context.mValues.reserve(prepared.mValues.mValues.size());
         for (const ESM4::ScriptCode::Argument& argument : prepared.mValues.mValues)
             context.mValues.push_back(evaluate(argument));
-        return invoke(handler->second, context);
+        const double value = invoke(handler->second, context);
+        frame.mCommandFailed = context.mFailed;
+        return value;
     }
 }

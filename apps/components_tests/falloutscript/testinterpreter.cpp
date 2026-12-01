@@ -67,7 +67,8 @@ namespace
 
         EXPECT_EQ(setup.mInterpreter.run(instance, GameMode).mStatus, Interpreter::Status::Done);
         EXPECT_EQ(instance.variable(1), 3);
-        EXPECT_EQ(instance.variable(2), static_cast<double>(static_cast<float>(1.0 / 3.0)));
+        // a float keeps the whole double (FalloutNV.exe 0x5A92DC)
+        EXPECT_EQ(instance.variable(2), 1.0 / 3.0);
         EXPECT_EQ(instance.variable(3), 0);
     }
 
@@ -339,9 +340,9 @@ namespace
         builder.variable(1, 1);
         builder.code(scriptName() + begin(GameMode) + setTo(var('s', 1), remoteVar(questRef, 's', 1)) + end());
         Instance instance = setup.instance(builder);
-        setup.mInterpreter.run(instance, GameMode);
+        EXPECT_EQ(setup.mInterpreter.run(instance, GameMode).mStatus, Interpreter::Status::Failed);
         EXPECT_EQ(instance.variable(1), 0);
-        EXPECT_EQ(setup.mHost.mLog.size(), 1u);
+        EXPECT_EQ(setup.mHost.mLog.size(), 2u);
     }
 
     TEST(FalloutScriptInterpreterTest, aCommandWithoutAHandlerIsReportedOnceAndSkipped)
@@ -395,7 +396,8 @@ namespace
         builder.code(scriptName() + begin(GameMode) + setTo(var('s', 1), remoteVar(questRef, 's', 1)) + end());
         Instance instance = setup.instance(builder, 0x00003000);
         setup.mInterpreter.run(instance, GameMode);
-        ASSERT_EQ(setup.mHost.mLog.size(), 1u);
+        // the second line says that the script is stopped for good
+        ASSERT_EQ(setup.mHost.mLog.size(), 2u);
         EXPECT_THAT(setup.mHost.mLog[0], HasSubstr("0x2000"));
         EXPECT_THAT(setup.mHost.mLog[0], HasSubstr("variable 1"));
         EXPECT_THAT(setup.mHost.mLog[0], HasSubstr("0x3000"));
@@ -555,5 +557,93 @@ namespace
         EXPECT_TRUE(setup.mInterpreter.setHandler("getstage", [](FalloutScript::CallContext&) { return 3.0; }));
         EXPECT_TRUE(setup.mInterpreter.hasHandler(OpGetStage));
         EXPECT_FALSE(setup.mInterpreter.setHandler("NoSuchCommand", [](FalloutScript::CallContext&) { return 0.0; }));
+    }
+
+    // FalloutNV.exe 0x594830, 0x5E1A2B, 0x5AC1F9: a division by 0 stops the run, and the script never runs again
+    TEST(FalloutScriptInterpreterTest, aDivisionByZeroStopsTheScriptForGood)
+    {
+        Runner setup;
+        ScriptBuilder builder
+            = block(logCall("before") + setTo(var('f', 1), number("1") + number("0") + op("/")) + logCall("after"));
+        builder.variable(1, 0, "ratio");
+        Instance instance = setup.instance(builder);
+        EXPECT_EQ(setup.mInterpreter.run(instance, GameMode).mStatus, Interpreter::Status::Failed);
+        EXPECT_THAT(setup.mLogged, ElementsAre("before"));
+        setup.mInterpreter.run(instance, GameMode);
+        EXPECT_THAT(setup.mLogged, ElementsAre("before"));
+
+        // a modulo by 0 in a condition too
+        Runner other;
+        Instance second = other.instance(
+            block(ifStatement(number("5") + number("0") + op("%")) + logCall("in") + endIf() + logCall("after")));
+        EXPECT_EQ(other.mInterpreter.run(second, GameMode).mStatus, Interpreter::Status::Failed);
+        EXPECT_THAT(other.mLogged, IsEmpty());
+    }
+
+    // 0x5ACBB5: a command that fails stops the run; in an expression the script never runs again
+    TEST(FalloutScriptInterpreterTest, aCommandThatFailsStopsTheRun)
+    {
+        Runner setup;
+        setup.mInterpreter.setHandler("Nothing", [](FalloutScript::CallContext& call) {
+            call.mFailed = true;
+            return 0.0;
+        });
+        Instance statement = setup.instance(block(command(OpNothing, arguments(0)) + logCall("after")));
+        EXPECT_EQ(setup.mInterpreter.run(statement, GameMode).mStatus, Interpreter::Status::Failed);
+        EXPECT_THAT(setup.mLogged, IsEmpty());
+        // only the run: the next one gets as far again
+        setup.mInterpreter.run(statement, GameMode);
+        EXPECT_THAT(setup.mLogged, IsEmpty());
+        EXPECT_FALSE(statement.script().disabled());
+
+        ScriptBuilder builder = block(setTo(var('s', 1), callToken(OpNothing, arguments(0))) + logCall("after"));
+        builder.variable(1, 1);
+        Instance expression = setup.instance(builder);
+        setup.mInterpreter.run(expression, GameMode);
+        EXPECT_TRUE(expression.script().disabled());
+    }
+
+    // 0x5ACB6A: a command that must run on an object fails without one
+    TEST(FalloutScriptInterpreterTest, aCommandThatNeedsAnObjectFailsWithoutOne)
+    {
+        Runner setup;
+        setup.mCommands.add({ 0x13F2, "OnObject", "", {}, true });
+        bool ran = false;
+        setup.mInterpreter.setHandler("OnObject", [&ran](FalloutScript::CallContext&) {
+            ran = true;
+            return 0.0;
+        });
+        Instance quest(
+            prepare(block(command(0x13F2, arguments(0)) + logCall("after")), setup.mCommands), 0x01005000, true);
+        EXPECT_EQ(setup.mInterpreter.run(quest, GameMode).mStatus, Interpreter::Status::Failed);
+        EXPECT_FALSE(ran);
+        EXPECT_THAT(setup.mLogged, IsEmpty());
+    }
+
+    // 0x5E1B5E: a short or a long takes the number truncated to 32 bits, and what does not fit is -2147483648
+    TEST(FalloutScriptInterpreterTest, anIntegerTakesTheNumberTruncatedTo32Bits)
+    {
+        Runner setup;
+        ScriptBuilder builder = block(setTo(var('s', 1), number("40000")) + setTo(var('l', 2), number("3000000000"))
+            + setTo(var('l', 3), number("2.9")));
+        builder.variable(1, 1).variable(2, 1).variable(3, 1);
+        Instance instance = setup.instance(builder);
+        setup.mInterpreter.run(instance, GameMode);
+        EXPECT_EQ(instance.variable(1), 40000);
+        EXPECT_EQ(instance.variable(2), -2147483648.0);
+        EXPECT_EQ(instance.variable(3), 2);
+    }
+
+    // 0x5E1A86: a global keeps a float
+    TEST(FalloutScriptInterpreterTest, aGlobalKeepsAFloat)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        const std::uint16_t slot = builder.form(0x00002100);
+        builder.code(scriptName() + begin(GameMode) + setTo(global(slot), number("1") + number("3") + op("/")) + end());
+        setup.mHost.mGlobals[0x00002100] = 0;
+        Instance instance = setup.instance(builder);
+        setup.mInterpreter.run(instance, GameMode);
+        EXPECT_EQ(setup.mHost.mGlobals[0x00002100], static_cast<double>(static_cast<float>(1.0 / 3.0)));
     }
 }
