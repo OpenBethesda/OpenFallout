@@ -59,10 +59,10 @@ namespace OFRender
         /// The weapon goes out of the hands
         void holsterWeapon();
         bool isWeaponDrawn() const { return mDrawn; }
-        /// Nothing plays over the animation it moves with: no idle a script plays, no pose in furniture, no fall. The
-        /// executables ask whether the strongest animation is the movement one in the groups Forward to DodgeRight (NV
-        /// 0x495BE0), which for a walker follows what it is told to do; here the walk follows how fast it goes, so a
-        /// walker held against a wall would stand in its idle, and the walk it is told to do is taken as playing.
+        /// Nothing plays over the animation it moves with: no idle a script plays, no pose in furniture, no fall.
+        /// shortcut: NV 0x495BE0 asks whether the movement slot (+0xE4) holds a loaded sequence of the groups Forward
+        /// to DodgeRight (3 to 14) whose priority for the key node ([+0x2C], 0x4EF9A0) is the highest of the 8 slots,
+        /// ties to it; the engine's layers have no such slots, so the walk it is told to do is taken as that one
         bool movementLeads() const { return !mDown && mPoseKind == 0 && !mScriptIdleWasPlaying; }
 
         /// For the next advance: the movement word of the path handler and the speed of the rules it goes at (NV
@@ -70,7 +70,8 @@ namespace OFRender
         /// the speed over the speed of the group's cycle (0x896FA8 to 0x897136)
         void setPathMovement(std::uint32_t word, float speed);
         /// What the movement animation moved the root in the last advance, in the actor's own frame and size (NV
-        /// 0x494390 before the actor's scale)
+        /// 0x494390 before the actor's scale); the path handler reads it before this frame's advance, as the exe's
+        /// mover tick (0x97EF98) comes before the animation update (0x97EFC2, R45 Q3)
         const osg::Vec3f& rootMotion() const { return mRootMotion; }
         /// It has a root the animations move (the accumulation root, "Bip01"); without one the handler goes at the gait
         bool hasRootMotion() const { return mAccumRoot != nullptr; }

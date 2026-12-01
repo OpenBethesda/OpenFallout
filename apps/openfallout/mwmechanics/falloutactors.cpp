@@ -923,11 +923,10 @@ namespace OFMechanics
             return;
         // NV 0x973DE0 runs over every actor with a process when the player's load ends (0x93CCA7). The actors of the
         // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
-        // shortcut: the pass runs once after every door the player takes. The exe runs it at the end of an interior
-        // load (0x93CCA7), and from the player's update (0x93F434) once [player+0x205] is clear (0x9466D0) and the
-        // flag 0x20000 of its character controller ([controller+0x414]) is set, which 0xC6E980 sets while the player
-        // stands on the material ELEVATOR (0xF of the table 0x11B0940). How followers reach the player after a door to
-        // an exterior was not read, so the pass stands in for it there
+        // Every move of the player ends in 0x93C200 (an exterior's 0x93CCE0 calls it at 0x93CDD7), so the pass runs
+        // after every door.
+        // shortcut: it also runs from the player's update (0x93F434) when the player stands on the Havok material
+        // ELEVATOR (0xC6E980); the engine's bodies keep no material, so that pass is not made
         mDoorFollowers.clear();
         mDoorFrom = player.getCell();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
@@ -1008,7 +1007,13 @@ namespace OFMechanics
                     && here->getCell()->getWorldSpace() == there->getCell()->getWorldSpace());
             if (!follower.mTeammate && sameSpace
                 && !((ptr.getRefData().getPosition().asVec3() - at.asVec3()).length() > 350.f))
+            {
+                // 0x93C07C: then the door's callback 0x519290 drops the path of each follower that stays (0x8B3AD0,
+                // 0x9DD0C0), so it asks for a new one
+                if (const auto mind = mMinds.find(ptr.mRef); mind != mMinds.end())
+                    stopWalking(*mind->second);
                 continue;
+            }
             // 0x8AD910 with 0x8AD1C0: the actor is put where the player is, with the player's heading, X turned to 0
             // in a loaded cell (0x5757D0, 0x575770), in the player's cell (0x573800)
             Log(Debug::Info) << ptr.getCellRef().getRefId() << " comes through the door with the player";
