@@ -138,8 +138,8 @@ namespace
         Runner run;
         run.mRecords.mTraits[wolf].mVoice = 0;
 
-        // A character with no voice type is not of the voice type that the call leaves out
-        EXPECT_EQ(run.mInterpreter.call(OpGetIsVoiceType, wolf, true, {}), 0.0);
+        // A character with no voice type has the voice 0, which a 0 argument matches (0x59F450 has no guard)
+        EXPECT_EQ(run.mInterpreter.call(OpGetIsVoiceType, wolf, true, {}), 1.0);
         EXPECT_EQ(run.mInterpreter.call(OpGetIsRace, wolf, true, {}), 0.0);
         EXPECT_EQ(run.mInterpreter.call(OpGetIsClass, wolf, true, {}), 0.0);
     }

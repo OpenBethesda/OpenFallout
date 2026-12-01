@@ -33,10 +33,14 @@ namespace FalloutScript
             const FormId wanted = formArgument(call, 0);
             return wanted != 0 && ask(call.mHost.player(), traits) && traits.mClass == wanted ? 1.0 : 0.0;
         });
+        // A form with no voice has the voice 0, which a 0 argument matches (0x59F450 has no guard: 0x59F467 starts the
+        // voice at 0 for any other base type)
         interpreter.setHandler("GetIsVoiceType", [ask](CallContext& call) {
+            if (call.mReference == 0)
+                return 0.0;
             ActorTraits traits;
-            const FormId wanted = formArgument(call, 0);
-            return wanted != 0 && ask(call.mReference, traits) && traits.mVoice == wanted ? 1.0 : 0.0;
+            const FormId voice = ask(call.mReference, traits) ? traits.mVoice : 0;
+            return voice == formArgument(call, 0) ? 1.0 : 0.0;
         });
         interpreter.setHandler("GetIsRace", [ask](CallContext& call) {
             ActorTraits traits;
