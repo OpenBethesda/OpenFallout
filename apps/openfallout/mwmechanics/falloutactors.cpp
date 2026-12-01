@@ -934,8 +934,9 @@ namespace OFMechanics
         // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
         // shortcut: the pass runs once after every door the player takes. The exe runs it at the end of an interior
         // load (0x93CCA7), and from the player's update (0x93F434) once [player+0x205] is clear (0x9466D0) and the
-        // flag 0x20000 of its character controller ([controller+0x414]) is set, which 0xC6E980 sets while the
-        // controller's contact of this frame is of the kind 0xF; what that kind is was not read (R41 Q1)
+        // flag 0x20000 of its character controller ([controller+0x414]) is set, which 0xC6E980 sets while the player
+        // stands on the material ELEVATOR (0xF of the table 0x11B0940). How followers reach the player after a door to
+        // an exterior was not read, so the pass stands in for it there
         mDoorFollowers.clear();
         mDoorFrom = player.getCell();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
@@ -961,7 +962,29 @@ namespace OFMechanics
                 && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
             if (follows || teammate)
-                mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), teammate });
+                mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), teammate, {} });
+        }
+        // 0x8AD27F to 0x8AD318: the line behind each one, its ExtraFollower (0x1D) and theirs; a Follow or Accompany
+        // package lists its actor with its target (0x67846D), and the entry goes with that package (0x8BC860)
+        for (DoorFollower& leader : mDoorFollowers)
+        {
+            std::vector<ESM::RefNum> line{ leader.mRef };
+            for (std::size_t i = 0; i < line.size(); ++i)
+                for (const auto& [key, mind] : mMinds)
+                {
+                    const ESM4::AIPackage* package = mind->mPackage;
+                    const OFWorld::Ptr& ptr = mind->mPtr;
+                    if (package == nullptr
+                        || (package->mData.type != ESM4::Package_Follow
+                            && package->mData.type != ESM4::Package_Accompany)
+                        || mind->mFollowing.mPlayer || !(mind->mFollowing.mRef == line[i]) || !ptr.isInCell()
+                        || !ptr.getCellRef().getRefNum().isSet())
+                        continue;
+                    const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+                    if (std::find(line.begin(), line.end(), ref) == line.end())
+                        line.push_back(ref);
+                }
+            leader.mLine.assign(line.begin() + 1, line.end());
         }
     }
 
@@ -997,14 +1020,11 @@ namespace OFMechanics
                 continue;
             // 0x8AD910 with 0x8AD1C0: the actor is put where the player is, with the player's heading, X turned to 0
             // in a loaded cell (0x5757D0, 0x575770), in the player's cell (0x573800)
-            // shortcut: the actors that follow it in turn (its ExtraFollower 0x1D, and theirs, 0x8AD27F to 0x8AD318)
-            // are not moved with it; 0x8AD1C0 puts each on a line behind it at the sum of the radii, snapped along a
-            // path when the cell is loaded (0x8AD62D to 0x8AD78E); who the engine lists as an actor's followers was not
-            // read
             Log(Debug::Info) << ptr.getCellRef().getRefId() << " comes through the door with the player";
             const OFWorld::Ptr moved = world.moveObject(ptr, there, at.asVec3(), true, true);
             world.rotateObject(
                 moved, osg::Vec3f(0.f, moved.getRefData().getPosition().rot[1], at.rot[2]), OFBase::RotationFlag_none);
+            placeLine(moved, follower.mLine, at.asVec3(), at.rot[2]);
         }
     }
 
@@ -1568,13 +1588,13 @@ namespace OFMechanics
 
         /// The path request of an actor (NV 0x6E2420 and 0x6E29F0): 0.6 of the width of its bounds by its scale
         /// (0x885140)
-        NavMeshSearch::Request requestOf(const Frame& frame, const FalloutActors::Mind& mind, float arrival)
+        NavMeshSearch::Request requestOf(const Frame& frame, const OFWorld::Ptr& actor, float arrival)
         {
             NavMeshSearch::Request request;
-            request.mRadius = 0.6f * 2.f * frame.mWorld.getHalfExtents(mind.mPtr).x();
+            request.mRadius = 0.6f * 2.f * frame.mWorld.getHalfExtents(actor).x();
             // 0x6E2AE4: the start heading is the actor's heading (0x6E2BB0)
             request.mHasStartHeading = true;
-            request.mStartHeading = mind.mPtr.getRefData().getPosition().rot[2];
+            request.mStartHeading = actor.getRefData().getPosition().rot[2];
             if (arrival > 0.f)
                 request.mGoalRadius = arrival;
             return request;
@@ -2048,7 +2068,7 @@ namespace OFMechanics
                     mind.mPathRetry -= duration;
                     return Walk::Waiting;
                 }
-                NavMeshSearch::Request request = requestOf(frame, mind, arrival);
+                NavMeshSearch::Request request = requestOf(frame, mind.mPtr, arrival);
                 // 0x9DB740 / 0x9DB793: the actors around it go in the request as circles (0x9E71B0)
                 request.mAvoidObjects = mind.mFollower.avoidAround(actor, duration, request.mRadius);
                 std::optional<PathFollower::Path> path = findPath(frame, mind, request, destination, space);
@@ -2077,7 +2097,7 @@ namespace OFMechanics
                 // 0x9E1052 to 0x9E1220: a new request from where it stands to the same end, round the circles; the
                 // search answers at once here (0x6EB9D0 without bBackgroundPathing), so the new handler takes over in
                 // state 4 and moves in the same frame (0x9DC0F1)
-                NavMeshSearch::Request request = requestOf(frame, mind, arrival);
+                NavMeshSearch::Request request = requestOf(frame, mind.mPtr, arrival);
                 request.mHasStartHeading = false; // 0x9E11F9 (0x9E16C0 clears +0xA0)
                 request.mAvoidObjects = std::move(out.mAvoid);
                 // 0x9E112F: the end of the path; on one that stops short, the old request's goal
@@ -2159,7 +2179,7 @@ namespace OFMechanics
                         if (NavMeshPather::resolve(patherWorld(frame, mind.mPtr), at) && at.mTriangle)
                             if (NavMeshSearch::Mesh* mesh = frame.mNavMeshes->find(at.mMesh))
                                 NavMeshSearch::markStuck(
-                                    *mesh, *at.mTriangle, out.mStuckAt, requestOf(frame, mind, arrival).mRadius);
+                                    *mesh, *at.mTriangle, out.mStuckAt, requestOf(frame, mind.mPtr, arrival).mRadius);
                         Log(Debug::Info) << mind.mPtr.getCellRef().getRefId() << " is stuck on its way at "
                                          << out.mStuckAt[0] << "," << out.mStuckAt[1] << "," << out.mStuckAt[2]
                                          << ": the place is marked and the path is made again";
@@ -3168,6 +3188,66 @@ namespace OFMechanics
         Frame frame{ world, falloutClock(now.getHour(), now.getDay()), player.getRefData().getPosition().asVec3(),
             &mNavMeshes, scripts, nullptr, &mMinds };
         facesSpeaker(frame, *found->second, speaker, std::min(duration, longestStep));
+    }
+
+    void FalloutActors::placeLine(
+        const OFWorld::Ptr& leader, const std::vector<ESM::RefNum>& line, osg::Vec3f base, float heading)
+    {
+        // 0x8AD356 to 0x8AD680: from 0x973DE0 with no spacing, each one a sum of radii (0x8BE1B0) further back along
+        // (-sin h, -cos h)
+        OFBase::World& world = *OFBase::Environment::get().getWorld();
+        OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
+        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
+        const OFWorld::TimeStamp now = world.getTimeStamp();
+        const Frame frame{ world, falloutClock(now.getHour(), now.getDay()), base, &mNavMeshes, scripts, nullptr,
+            &mMinds };
+        const osg::Vec3f back(-std::sin(heading), -std::cos(heading), 0.f);
+        const auto& active = world.getActiveCells();
+        const bool loaded = active.find(leader.getCell()) != active.end(); // 0x4511E0
+        float d = 0.f;
+        for (const ESM::RefNum& ref : line)
+        {
+            const OFWorld::Ptr ptr = model.getPtr(ref);
+            if (ptr.isEmpty() || !ptr.isInCell())
+                continue;
+            d += avoidRadius(frame, ptr); // 0x8AD62D
+            osg::Vec3f there = base + back * d;
+            if (loaded)
+            {
+                // 0x8AD69A to 0x8AD78E: a path from the leader's place to that point, with no doors (0x6E2B50); the
+                // point d along it (0x6E7E70), which is also where the next one is measured from; the point as it is
+                // when there is no path or it is shorter
+                NavMeshSearch::Request request = requestOf(frame, leader, 0.f);
+                request.mNoDoors = true;
+                const NavMeshPather::World paths = patherWorld(frame, leader);
+                const NavMeshPather::Spot from = spotOf(frame, leader, leader.getRefData().getPosition().asVec3());
+                if (const std::optional<NavMeshPather::Path> path
+                    = NavMeshPather::findPath(paths, request, from, spotAt(frame, toPoint(there), from)))
+                {
+                    float left = d;
+                    for (std::size_t i = 1; i < path->mPoints.size(); ++i)
+                    {
+                        const osg::Vec3f a = toVec(path->mPoints[i - 1].mLocation.mPoint);
+                        const osg::Vec3f b = toVec(path->mPoints[i].mLocation.mPoint);
+                        const float length = (b - a).length();
+                        if (left <= length && length > 0.f)
+                        {
+                            there = a + (b - a) * (left / length);
+                            base = there;
+                            break;
+                        }
+                        left -= length;
+                    }
+                }
+            }
+            Log(Debug::Info) << ptr.getCellRef().getRefId() << " comes through the door behind "
+                             << leader.getCellRef().getRefId();
+            const OFWorld::Ptr moved = world.moveObject(ptr, leader.getCell(), there, true, true);
+            world.rotateObject(moved,
+                osg::Vec3f(loaded ? 0.f : moved.getRefData().getPosition().rot[0],
+                    moved.getRefData().getPosition().rot[1], heading),
+                OFBase::RotationFlag_none);
+        }
     }
 
     void FalloutActors::update(float duration, const ProcessLists& tiers)

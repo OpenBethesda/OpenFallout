@@ -64,8 +64,9 @@ namespace OFPhysics
             = mCharacterShape.mHasModel ? static_cast<double>(referenceScale) * mCharacterShape.mSize : 1.0;
         const Body::Body body = Body::body(mCharacterShape.mBound, scale > 0 ? scale : 1.0);
         mLying = body.mKind != Body::Kind::Upright;
-        // shortcut: a body with legs is a list shape, so the exe reads [ctrl+0x5F0] for it as for the hull; the value
-        // the builder stores there for it is not read, so it takes the body's capsule; read 0xC72834 to 0xC72F1F
+        // shortcut: a body with legs takes the body's capsule. The exe stores at [ctrl+0x5F0] the radius of the ready
+        // shape of [ctrl+0x59C] (0xC72F1F, 0.1 with none), and how it makes that radius for the capsules it builds
+        // (0xC7253A to 0xC727DF) was not read (R43 Q5)
         mBodyRadius = static_cast<float>(mLying ? body.mCapsules.front().mRadius : body.mHalfWidth);
         // The solver keeps the middle of the shape half its height over the feet
         const double middle = body.mHeight / 2;

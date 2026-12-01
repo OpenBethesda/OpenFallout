@@ -116,6 +116,9 @@ namespace OFMechanics
         };
 
         Mind& makeMind(const OFWorld::Ptr& ptr);
+        /// NV 0x8AD1C0 for the actors behind `leader`, put at `base` with `heading`
+        void placeLine(
+            const OFWorld::Ptr& leader, const std::vector<ESM::RefNum>& line, osg::Vec3f base, float heading);
         static void obey(Mind& mind, const Command& command);
 
         std::map<const OFWorld::LiveCellRefBase*, std::unique_ptr<Mind>> mMinds;
@@ -130,6 +133,8 @@ namespace OFMechanics
         {
             ESM::RefNum mRef;
             bool mTeammate = false;
+            /// Its followers, and theirs, in the order 0x8AD1C0 lines them up behind it
+            std::vector<ESM::RefNum> mLine;
         };
         std::vector<DoorFollower> mDoorFollowers;
         const OFWorld::CellStore* mDoorFrom = nullptr;
