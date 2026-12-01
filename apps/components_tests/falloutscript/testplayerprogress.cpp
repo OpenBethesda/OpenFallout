@@ -36,6 +36,7 @@ namespace
     constexpr std::uint16_t OpRewardKarma = 0x1204;
     constexpr std::uint16_t OpSetLevel = 0x1133;
     constexpr std::uint16_t OpResetXP = 0x126D;
+    constexpr std::uint16_t OpGetXPForNextLevel = 0x1215;
     constexpr std::uint16_t OpAddPerk = 0x1176;
     constexpr std::uint16_t OpRemovePerk = 0x11A8;
     constexpr std::uint16_t OpHasPerk = 0x11C1;
@@ -242,7 +243,7 @@ namespace
             scriptName() + begin(BlockType::OnActivate) + command(OpSetLevel, arguments(1).add(intArg(5))) + end());
         levelled.run(player, levelling);
         EXPECT_EQ(levelled.mProgress.level(), 5);
-        EXPECT_EQ(levelled.mProgress.experience(), 1700);
+        EXPECT_EQ(levelled.mProgress.experience(), 1050); // what level 4 starts at (0x8d535c)
 
         Runner reset;
         ScriptBuilder resetting;
@@ -254,7 +255,18 @@ namespace
         EXPECT_THAT(reset.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptPlayerProgressCommandsTest, the_level_of_someone_else_leaves_the_player_alone)
+    TEST(FalloutScriptPlayerProgressCommandsTest, the_experience_for_the_next_level_is_what_is_still_needed)
+    {
+        // xp(level + 1) - XP from the level the player has (0x5a593c-0x5a5951)
+        Runner setup;
+        setup.mProgress.rewardExperience(120);
+        EXPECT_EQ(setup.mInterpreter.call(OpGetXPForNextLevel, player, false, {}), 80.0);
+        setup.mProgress.setLevel(3); // the experience of level 2, 200
+        EXPECT_EQ(setup.mInterpreter.call(OpGetXPForNextLevel, player, false, {}), 1050.0 - 200.0);
+    }
+
+    TEST(FalloutScriptPlayerProgressCommandsTest,
+        the_level_of_someone_else_leaves_the_player_alone_but_reset_xp_does_not)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -265,8 +277,8 @@ namespace
 
         setup.run(player, builder);
 
-        EXPECT_EQ(setup.mProgress.experience(), 300);
-        EXPECT_EQ(setup.mProgress.reachedLevel(), 2);
+        // ResetXP takes the player's experience whatever it runs on (0x5de9f0)
+        EXPECT_EQ(setup.mProgress.experience(), 0);
         EXPECT_EQ(setup.mProgress.level(), 1);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }

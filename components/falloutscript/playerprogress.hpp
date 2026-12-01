@@ -64,10 +64,16 @@ namespace FalloutScript
         bool atHighestLevel() const;
         /// The experience that the next level needs (the same experience when the highest level is reached)
         int experienceForNextLevel() const;
-        /// Puts the player at that level at once (SetLevel): the experience becomes what the level starts at, and
-        /// the points of the levels before are taken as given
+        /// What GetXPForNextLevel answers: the experience still needed for the level after the one the player has,
+        /// none at the highest level
+        int experienceStillNeeded() const;
+        /// Puts the player at that level at once (SetLevel): nothing at the level it has, else the experience becomes
+        /// what the level below starts at (as FalloutNV.exe 0x8d5300 does), and the points of the levels before are
+        /// taken as given
         void setLevel(int level);
-        /// Takes all the experience, as for ResetXP
+        /// One level more with the same experience (AdvancePCLevel)
+        void advanceLevel();
+        /// Takes all the experience and leaves the level, as for ResetXP
         void resetExperience();
 
         /// The level up that has not been handed out yet: the level the player reached, the skill points and the
@@ -102,7 +108,8 @@ namespace FalloutScript
         void addSkillPoints(int amount);
         void addPerkPoints(int amount);
 
-        /// The counters of the Pip-Boy (ModPCMiscStat, GetPCMiscStat)
+        /// The counters of the Pip-Boy (ModPCMiscStat, GetPCMiscStat); a number past the 43 of the table changes
+        /// nothing
         void modifyMiscStat(int stat, int amount);
         int miscStat(int stat) const;
         /// Called with the counter and the amount each time a counter of the games (0 to 42) is changed by an amount

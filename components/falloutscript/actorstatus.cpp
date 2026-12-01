@@ -586,11 +586,11 @@ namespace FalloutScript
                 : 0.0;
         });
 
-        // The player: AdvancePCLevel gives it the next level (FalloutNV.exe 0x5CE9F0 adds one to the level number of the
-        // player); ModPCAttribute changes one of its SPECIAL values, and only those (the check of 0x5D1260: the numbers 5
-        // to 11), by a whole number (0x5D11B0)
+        // The player: AdvancePCLevel gives it the next level (FalloutNV.exe 0x5CE9F0 adds one to the level number of
+        // the player and leaves the experience; 0x706270 then refreshes an open menu); ModPCAttribute changes one of
+        // its SPECIAL values, and only those (the check of 0x5D1260: the numbers 5 to 11), by a whole number (0x5D11B0)
         interpreter.setHandler("AdvancePCLevel", [&progress](CallContext&) {
-            progress.setLevel(progress.level() + 1);
+            progress.advanceLevel();
             return 0.0;
         });
         interpreter.setHandler("ModPCAttribute", [&values](CallContext& call) {

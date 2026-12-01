@@ -59,6 +59,7 @@ namespace
     constexpr std::uint16_t OpGetFriendHit = 0x1120;
     constexpr std::uint16_t OpIsInCombat = 0x1121;
     constexpr std::uint16_t OpIsEssential = 0x1162;
+    constexpr std::uint16_t OpIsActorRefEssential = 0x1272;
     constexpr std::uint16_t OpGetHitLocation = 0x1187;
     constexpr std::uint16_t OpIsKiller = 0x1199;
     constexpr std::uint16_t OpGetFactionCombatReaction = 0x119B;
@@ -401,7 +402,7 @@ namespace
 
         EXPECT_EQ(setup.variable(1), 0);
         EXPECT_EQ(setup.variable(2), 0);
-        EXPECT_EQ(setup.variable(3), 1);
+        EXPECT_EQ(setup.variable(3), 100);
         EXPECT_EQ(setup.variable(4), 1);
         EXPECT_EQ(setup.variable(5), 0);
         EXPECT_EQ(setup.variable(6), 2);
@@ -466,7 +467,7 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 1);
+        EXPECT_EQ(setup.variable(1), 100);
         EXPECT_EQ(setup.variable(2), 0);
         EXPECT_EQ(setup.variable(3), 1);
         EXPECT_EQ(setup.variable(4), 0);
@@ -499,7 +500,7 @@ namespace
         const std::uint16_t base = builder.form(guardBase);
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpIsEssential, arguments(0)))
-            + command(OpSetEssential, arguments(1).add(refArg(base)))
+            + command(OpSetEssential, arguments(2).add(refArg(base)).add(intArg(1)))
             + setTo(var('s', 2), callToken(OpIsEssential, arguments(0)))
             + command(OpSetEssential, arguments(2).add(refArg(base)).add(intArg(0)))
             + setTo(var('s', 3), callToken(OpIsEssential, arguments(0)))
@@ -518,21 +519,30 @@ namespace
         EXPECT_EQ(setup.variable(4), 1);
     }
 
-    TEST(FalloutScriptCombatCommandsTest, a_character_the_record_makes_essential_is_so_until_a_script_says_otherwise)
+    TEST(FalloutScriptCombatCommandsTest, the_bit_of_a_reference_only_adds_to_what_the_record_says)
     {
+        // IsEssential is the base flag or the reference bit (0x8c1b30); IsActorRefEssential is the bit alone
         Runner setup;
         setup.mWorld.mEssential.insert(guard);
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpIsEssential, arguments(0)))
             + command(OpSetActorRefEssential, arguments(1).add(intArg(0)))
-            + setTo(var('s', 2), callToken(OpIsEssential, arguments(0))) + end());
-        builder.variable(1, integerVariable, "record").variable(2, integerVariable, "script");
+            + setTo(var('s', 2), callToken(OpIsEssential, arguments(0)))
+            + setTo(var('s', 3), callToken(OpIsActorRefEssential, arguments(0)))
+            + command(OpSetActorRefEssential, arguments(1).add(intArg(1)))
+            + setTo(var('s', 4), callToken(OpIsActorRefEssential, arguments(0))) + end());
+        builder.variable(1, integerVariable, "record")
+            .variable(2, integerVariable, "script")
+            .variable(3, integerVariable, "bitCleared")
+            .variable(4, integerVariable, "bitSet");
 
         setup.run(builder);
 
         EXPECT_EQ(setup.variable(1), 1);
-        EXPECT_EQ(setup.variable(2), 0);
+        EXPECT_EQ(setup.variable(2), 1);
+        EXPECT_EQ(setup.variable(3), 0);
+        EXPECT_EQ(setup.variable(4), 1);
     }
 
     TEST(FalloutScriptCombatCommandsTest, a_companion_is_essential_as_the_mode_of_the_game_says_whatever_a_script_said)
@@ -663,7 +673,8 @@ namespace
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpGetIgnoreFriendlyHits, arguments(0)))
-            + command(OpSetIgnoreFriendlyHits, arguments(0))
+            + command(OpSetIgnoreFriendlyHits, arguments(1).add(intArg(1)))
+            + command(OpSetIgnoreFriendlyHits, arguments(1).add(intArg(-1)))
             + setTo(var('s', 2), callToken(OpGetIgnoreFriendlyHits, arguments(0)))
             + command(OpSetIgnoreFriendlyHits, arguments(1).add(intArg(0)))
             + setTo(var('s', 3), callToken(OpGetIgnoreFriendlyHits, arguments(0))) + end());
