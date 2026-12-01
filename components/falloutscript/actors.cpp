@@ -588,7 +588,18 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Holder& entry = holder(actor);
         knowFactions(actor, entry);
-        // A rank below 0 is the way to say that the actor is not in the faction
+        // A rank below -1 is kept in the exe's list of changes (0x436F20, 0x436F80) and only -1 there takes away a
+        // faction the record gives: the actor is in the faction exactly when its record lists it (0x8B8E90)
+        if (rank <= -2)
+        {
+            std::vector<std::pair<FormId, int>> factions;
+            const bool listed = mRecords.initialFactions(actor, factions)
+                && std::any_of(
+                    factions.begin(), factions.end(), [faction](const auto& f) { return f.first == faction; });
+            const auto now = entry.mFactions.find(faction);
+            rank = !listed ? -1 : entry.mFactionsKnown && now != entry.mFactions.end() ? now->second : 0;
+        }
+        // A rank of -1 is the way to say that the actor is not in the faction
         if (entry.mFactionsKnown)
         {
             if (rank < 0)

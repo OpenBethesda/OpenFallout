@@ -1004,6 +1004,32 @@ namespace
     }
 
     // FalloutNV.exe 0x5D5390: the rank is kept as given, and a rank below 0 is not in the faction (0x8B8CCC)
+    TEST(FalloutScriptActorCommandsTest, a_rank_below_minus_1_leaves_the_record_to_say)
+    {
+        // Only -1 takes away a faction the record gives (0x436F20, 0x436F80, 0x8B8E90)
+        Runner setup;
+        setup.mRecords.mFactions[guard] = { { ncr, 3 } };
+        ScriptBuilder builder;
+        const std::uint16_t listed = builder.form(ncr);
+        const std::uint16_t other = builder.form(legion);
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetFactionRank, itemArgs(listed, -2))
+            + setTo(var('s', 1), callToken(OpGetInFaction, arguments(1).add(refArg(listed))))
+            + command(OpRemoveFromFaction, arguments(1).add(refArg(listed)))
+            + command(OpSetFactionRank, itemArgs(listed, -5))
+            + setTo(var('s', 2), callToken(OpGetInFaction, arguments(1).add(refArg(listed))))
+            + command(OpAddToFaction, itemArgs(other, 1)) + command(OpSetFactionRank, itemArgs(other, -2))
+            + setTo(var('s', 3), callToken(OpGetInFaction, arguments(1).add(refArg(other)))) + end());
+        builder.variable(1, integerVariable, "kept")
+            .variable(2, integerVariable, "back")
+            .variable(3, integerVariable, "scriptOnly");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), 1);
+        EXPECT_EQ(setup.variable(2), 1);
+        EXPECT_EQ(setup.variable(3), 0);
+    }
+
     TEST(FalloutScriptActorCommandsTest, adding_to_a_faction_at_a_rank_below_0_leaves_the_actor_out)
     {
         Runner setup;
