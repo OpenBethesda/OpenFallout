@@ -1130,13 +1130,14 @@ namespace
         EXPECT_EQ(setup.variable(crate, 1), 13.5);
     }
 
-    TEST(FalloutScriptObjectsTest, get_day_of_week_counts_from_a_sunday_and_the_game_begins_on_a_monday)
+    // FalloutNV.exe 0x867EF0: the whole days passed, as an unsigned number, modulo 7
+    TEST(FalloutScriptObjectsTest, get_day_of_week_is_the_whole_days_passed_modulo_7)
     {
         Runner setup;
         setup.addScript(scriptOfCrates, assigns(BlockType::OnLoad, callToken(OpGetDayOfWeek, Bytes())));
         setup.mObjects.add(crate, scriptOfCrates);
         const std::vector<std::pair<double, double>> daysAndWeekdays
-            = { { 0, 1 }, { 0.9, 1 }, { 1, 2 }, { 5, 6 }, { 6, 0 }, { 7, 1 }, { 13.5, 0 }, { -1, 0 } };
+            = { { 0, 0 }, { 0.9, 0 }, { 1, 1 }, { 5, 5 }, { 6, 6 }, { 7, 0 }, { 13.5, 6 }, { -1, 3 } };
 
         for (const auto& [days, weekday] : daysAndWeekdays)
         {
@@ -1147,7 +1148,8 @@ namespace
         }
     }
 
-    TEST(FalloutScriptObjectsTest, get_global_value_tells_the_value_of_a_global_and_0_for_one_that_is_not_there)
+    // FalloutNV.exe 0x59FD30: -1 for a global that is not there
+    TEST(FalloutScriptObjectsTest, get_global_value_tells_the_value_of_a_global_and_minus_1_for_one_that_is_not_there)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1164,7 +1166,7 @@ namespace
         setup.mObjects.setLoaded(crate, true);
 
         EXPECT_EQ(setup.variable(crate, 1), 2.5);
-        EXPECT_EQ(setup.variable(crate, 2), 0);
+        EXPECT_EQ(setup.variable(crate, 2), -1);
     }
 
     TEST(FalloutScriptObjectsTest, get_self_tells_the_reference_and_nothing_for_the_script_of_a_quest)
@@ -1361,8 +1363,8 @@ namespace
         setup.mHost.mGlobals[finished] = -1;
         setup.mHost.mGlobals[updated] = -1;
 
-        // The seconds of an update that is running (an outer one) are not told to the start and the end of another effect
-        // that runs inside it, and are there again after them
+        // The seconds of an update that is running (an outer one) are not told to the start and the end of another
+        // effect that runs inside it, and are there again after them
         setup.mObjects.setEffectSeconds(2.5);
         EXPECT_TRUE(setup.mObjects.runEffect(player, effectScript, BlockType::ScriptEffectStart, 1));
         EXPECT_EQ(setup.mHost.mGlobals[started], 0.0);

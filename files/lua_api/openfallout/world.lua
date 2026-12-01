@@ -59,8 +59,9 @@
 
 ---
 -- Sets the stage: runs the result scripts of the stage, adds its text to the journal, completes or fails the quest if
--- the stage says so, and starts the quest. Returns false if the quest has no such stage, or if the stage was reached
--- before and the quest does not allow it again. The scripts run at once, before this returns.
+-- the stage says so, and starts the quest. Returns false only if the quest has no such stage: a stage that was reached
+-- before, of a quest that does not allow it again, still starts the quest and raises its stage, but runs nothing
+-- (as SetStage does in the games). The scripts run at once, before this returns.
 -- @function [parent=#Quest] setStage
 -- @param self
 -- @param #number stage

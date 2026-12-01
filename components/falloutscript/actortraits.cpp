@@ -11,19 +11,17 @@ namespace FalloutScript
             return reference != 0 && records.traitsOf(reference, traits);
         };
 
-        // The sex is a choice of two: 0 for male and 1 for female
-        interpreter.setHandler("GetIsSex", [ask](CallContext& call) {
+        // The sex is 0 for male and 1 for female, compared with the whole number asked for; only a character (NPC_)
+        // has one, so a creature answers 0 whatever is asked (FalloutNV.exe 0x59F3C0: base type 0x2A, female bit of
+        // the base at 0x5F0CC0, compare at 0x59F3EC-0x59F408; GetPCIsSex 0x59F770 asks it of the player)
+        const auto isSex = [ask](FormId reference, CallContext& call) {
             ActorTraits traits;
-            if (!ask(call.mReference, traits))
+            if (!ask(reference, traits) || traits.mCreature)
                 return 0.0;
-            return traits.mFemale == (argument(call, 0) >= 0.5) ? 1.0 : 0.0;
-        });
-        interpreter.setHandler("GetPCIsSex", [ask](CallContext& call) {
-            ActorTraits traits;
-            if (!ask(call.mHost.player(), traits))
-                return 0.0;
-            return traits.mFemale == (argument(call, 0) >= 0.5) ? 1.0 : 0.0;
-        });
+            return (traits.mFemale ? 1 : 0) == intArgument(call, 0) ? 1.0 : 0.0;
+        };
+        interpreter.setHandler("GetIsSex", [isSex](CallContext& call) { return isSex(call.mReference, call); });
+        interpreter.setHandler("GetPCIsSex", [isSex](CallContext& call) { return isSex(call.mHost.player(), call); });
         // The race and the class of the player, whatever the command runs on
         interpreter.setHandler("GetPCIsRace", [ask](CallContext& call) {
             ActorTraits traits;

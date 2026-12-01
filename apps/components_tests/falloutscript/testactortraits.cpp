@@ -91,7 +91,8 @@ namespace
 
         EXPECT_EQ(run.ask(OpGetIsSex, clerk, 1), 1.0);
         EXPECT_EQ(run.ask(OpGetIsSex, clerk, 0), 0.0);
-        EXPECT_EQ(run.ask(OpGetIsSex, wolf, 0), 1.0);
+        // a creature has no sex to ask about (FalloutNV.exe 0x59F3C0)
+        EXPECT_EQ(run.ask(OpGetIsSex, wolf, 0), 0.0);
         EXPECT_EQ(run.ask(OpGetIsSex, wolf, 1), 0.0);
     }
 

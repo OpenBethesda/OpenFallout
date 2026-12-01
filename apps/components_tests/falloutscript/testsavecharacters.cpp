@@ -67,6 +67,11 @@ namespace
     public:
         bool initialItems(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
         bool initialFactions(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
+        bool baseFormOf(FormId reference, FormId& base) override
+        {
+            base = reference == raider ? weapon : 0;
+            return base != 0;
+        }
         bool itemInfo(FormId item, ItemInfo& info) override
         {
             switch (item)
@@ -168,6 +173,23 @@ namespace
         EXPECT_EQ(deaths[0].mActor, raider);
         EXPECT_EQ(deaths[0].mKiller, guard);
         EXPECT_EQ(deaths[0].mWeapon, 0u);
+    }
+
+    // The count of the dead of each form (GetDeadCount) is kept, and stays when the one that died comes back
+    TEST(FalloutScriptSaveCharactersTest, the_count_of_the_dead_comes_back)
+    {
+        Records records;
+        ActorState state(records);
+        state.setDead(raider, true);
+        state.setDead(raider, false);
+        SaveWriter out;
+        FalloutScript::writeActors(state, out);
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(loaded.deadCount(weapon), 1);
+        EXPECT_FALSE(loaded.isDead(raider));
     }
 
     TEST(FalloutScriptSaveCharactersTest, what_the_save_says_of_a_plugin_that_is_gone_is_left_out)

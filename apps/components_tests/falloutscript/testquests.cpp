@@ -223,6 +223,8 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    // FalloutNV.exe 0x60D510: a stage that is done runs again only when the quest allows it, and the call still finds
+    // the stage (0x5C71AC)
     TEST(FalloutScriptQuestsTest, a_stage_is_run_once_unless_the_quest_allows_it_again)
     {
         Runner setup;
@@ -233,8 +235,9 @@ namespace
         setup.start();
 
         EXPECT_TRUE(setup.mQuests.setStage(questA, 10));
-        EXPECT_FALSE(setup.mQuests.setStage(questA, 10));
+        EXPECT_TRUE(setup.mQuests.setStage(questA, 10));
         EXPECT_EQ(setup.mLogged.size(), 1u);
+        EXPECT_FALSE(setup.mQuests.setStage(questA, 11));
 
         EXPECT_TRUE(setup.mQuests.setStage(questB, 10));
         EXPECT_TRUE(setup.mQuests.setStage(questB, 10));
@@ -453,24 +456,51 @@ namespace
         EXPECT_TRUE(setup.mQuests.state(questB)->listed());
     }
 
-    TEST(FalloutScriptQuestsTest, objectives_are_shown_and_completed_apart_from_each_other)
+    // FalloutNV.exe 0x5D7D30, 0x5D7C20, 0x5EC5D0: an objective has one state (0 nothing, 1 shown, 2 completed, 3 both)
+    TEST(FalloutScriptQuestsTest, an_objective_has_one_state_that_the_commands_set)
     {
         Runner setup;
-        setup.mRecords.addQuest(questA);
+        ESM4::Quest& quest = setup.mRecords.addQuest(questA);
+        quest.mObjectives.resize(2);
+        quest.mObjectives[0].mIndex = 10;
+        quest.mObjectives[1].mIndex = 20;
         setup.start();
 
+        // showing one starts the quest and makes it the one the player follows
         setup.mQuests.setObjectiveDisplayed(questA, 10, true);
         EXPECT_TRUE(setup.mQuests.objectiveDisplayed(questA, 10));
         EXPECT_FALSE(setup.mQuests.objectiveCompleted(questA, 10));
         EXPECT_FALSE(setup.mQuests.objectiveDisplayed(questA, 20));
+        EXPECT_TRUE(setup.mQuests.running(questA));
 
+        // completing a shown one keeps it shown (3); hiding it clears it all (0)
         setup.mQuests.setObjectiveCompleted(questA, 10, true);
         EXPECT_TRUE(setup.mQuests.objectiveCompleted(questA, 10));
+        EXPECT_TRUE(setup.mQuests.objectiveDisplayed(questA, 10));
         setup.mQuests.setObjectiveDisplayed(questA, 10, false);
+        EXPECT_FALSE(setup.mQuests.objectiveDisplayed(questA, 10));
+        EXPECT_FALSE(setup.mQuests.objectiveCompleted(questA, 10));
+
+        // showing one that is completed and not shown (2) makes it shown and not completed (1)
+        setup.mQuests.setObjectiveCompleted(questA, 20, true);
+        setup.mQuests.setObjectiveDisplayed(questA, 20, true);
+        EXPECT_TRUE(setup.mQuests.objectiveDisplayed(questA, 20));
+        EXPECT_FALSE(setup.mQuests.objectiveCompleted(questA, 20));
+        // un-completing one hides it too
+        setup.mQuests.setObjectiveCompleted(questA, 20, true);
+        setup.mQuests.setObjectiveCompleted(questA, 20, false);
+        EXPECT_FALSE(setup.mQuests.objectiveDisplayed(questA, 20));
+
+        // an objective the quest does not have is not there, and nothing changes once the quest is over
+        setup.mQuests.setObjectiveDisplayed(questA, 30, true);
+        EXPECT_FALSE(setup.mQuests.objectiveDisplayed(questA, 30));
+        setup.mQuests.complete(questA);
+        setup.mQuests.setObjectiveDisplayed(questA, 10, true);
         EXPECT_FALSE(setup.mQuests.objectiveDisplayed(questA, 10));
     }
 
-    TEST(FalloutScriptQuestsTest, completing_all_objectives_completes_those_of_the_record_and_those_a_script_named)
+    // FalloutNV.exe 0x60C950: every objective of the quest
+    TEST(FalloutScriptQuestsTest, completing_all_objectives_completes_those_of_the_record)
     {
         Runner setup;
         ESM4::Quest& quest = setup.mRecords.addQuest(questA);
@@ -483,16 +513,16 @@ namespace
         script.code(questCall(OpCompleteAllObjectives, self, {}, 1));
         TestRecords::addEntry(setup.mRecords.addQuest(questC), 5, {}, 0, &script);
         setup.start();
-        setup.mQuests.setObjectiveDisplayed(questA, 30, true);
+        setup.mQuests.setObjectiveDisplayed(questA, 20, true);
 
         setup.mQuests.setStage(questC, 5);
 
         EXPECT_TRUE(setup.mQuests.objectiveCompleted(questA, 10));
         EXPECT_TRUE(setup.mQuests.objectiveCompleted(questA, 20));
-        EXPECT_TRUE(setup.mQuests.objectiveCompleted(questA, 30));
         EXPECT_FALSE(setup.mQuests.objectiveCompleted(questA, 40));
-        // Completing is not showing, and another quest keeps its objectives
+        // Completing is not showing, a shown one stays shown, and another quest keeps its objectives
         EXPECT_FALSE(setup.mQuests.objectiveDisplayed(questA, 10));
+        EXPECT_TRUE(setup.mQuests.objectiveDisplayed(questA, 20));
         EXPECT_FALSE(setup.mQuests.objectiveCompleted(questB, 10));
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
@@ -500,7 +530,10 @@ namespace
     TEST(FalloutScriptQuestsTest, the_commands_of_a_script_drive_the_quests)
     {
         Runner setup;
-        TestRecords::addEntry(setup.mRecords.addQuest(questB), 5);
+        ESM4::Quest& record = setup.mRecords.addQuest(questB);
+        TestRecords::addEntry(record, 5);
+        record.mObjectives.resize(1);
+        record.mObjectives[0].mIndex = 1;
         setup.start();
 
         ScriptBuilder builder;
@@ -918,7 +951,8 @@ namespace
         EXPECT_EQ(run.mQuests.delay(questA), 7.f);
     }
 
-    TEST(FalloutScriptQuestsTest, a_reset_quest_runs_again_when_it_starts_enabled_and_is_no_longer_active_when_it_does_not)
+    TEST(FalloutScriptQuestsTest,
+        a_reset_quest_runs_again_when_it_starts_enabled_and_is_no_longer_active_when_it_does_not)
     {
         GameRunner run;
         run.addShownQuest(questA);

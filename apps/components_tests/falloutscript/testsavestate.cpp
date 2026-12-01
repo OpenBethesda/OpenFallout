@@ -188,6 +188,9 @@ namespace
             ESM4::Quest& a = mRecords.addQuest(questA);
             TestRecords::addStage(a, 10, "Go to Goodsprings");
             TestRecords::addStage(a, 20, "Talk to Sunny");
+            a.mObjectives.resize(2);
+            a.mObjectives[0].mIndex = 1;
+            a.mObjectives[1].mIndex = 2;
             a.mQuestScript = ESM::FormId::fromUint32(scriptOfA);
             a.mData.questDelay = 5.f;
             ScriptBuilder script;

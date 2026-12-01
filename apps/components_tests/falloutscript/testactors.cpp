@@ -176,7 +176,8 @@ namespace
         FakeRecords records;
         records.mItems[guard] = { { stimpak, 2 } };
         ActorState state(records);
-        EXPECT_THAT(state.conditions(guard, stimpak), ElementsAre(Field(&ActorState::ConditionStack::mCondition, 1000)));
+        EXPECT_THAT(
+            state.conditions(guard, stimpak), ElementsAre(Field(&ActorState::ConditionStack::mCondition, 1000)));
         state.addItem(guard, stimpak, 3, 400);
         state.addItem(guard, stimpak, 1, 750);
         EXPECT_EQ(state.itemCount(guard, stimpak), 6);
@@ -630,6 +631,7 @@ namespace
         EXPECT_EQ(state.killingLimb(guard), -1);
     }
 
+    // FalloutNV.exe 0x89ECAE: the count goes up when one dies and stays when it comes back to life
     TEST(FalloutScriptActorStateTest, the_dead_are_counted_by_the_form_they_were_made_from)
     {
         FakeRecords records;
@@ -648,7 +650,9 @@ namespace
         EXPECT_EQ(state.deadCount(raider), 2);
         EXPECT_EQ(state.deadCount(other), 1);
         state.setDead(0x01000201, false);
-        EXPECT_EQ(state.deadCount(raider), 1);
+        EXPECT_EQ(state.deadCount(raider), 2);
+        state.setDead(0x01000201, true);
+        EXPECT_EQ(state.deadCount(raider), 3);
     }
 
     TEST(FalloutScriptActorStateTest, factions_come_from_the_record_and_scripts_change_them)
@@ -991,14 +995,16 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 3);
+        // GetFactionRank tells 1 for a member whatever its rank (FalloutNV.exe 0x8B8290)
+        EXPECT_EQ(setup.variable(1), 1);
         EXPECT_EQ(setup.variable(2), 1);
-        EXPECT_EQ(setup.variable(3), 4);
+        EXPECT_EQ(setup.variable(3), 1);
         EXPECT_EQ(setup.variable(4), 0);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptActorCommandsTest, a_rank_below_nothing_is_the_lowest_rank)
+    // FalloutNV.exe 0x5D5390: the rank is kept as given, and a rank below 0 is not in the faction (0x8B8CCC)
+    TEST(FalloutScriptActorCommandsTest, adding_to_a_faction_at_a_rank_below_0_leaves_the_actor_out)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1009,6 +1015,6 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 0);
+        EXPECT_EQ(setup.variable(1), -1);
     }
 }

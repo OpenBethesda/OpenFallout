@@ -46,6 +46,7 @@ namespace FalloutScript
         mStartKnown.clear();
         mKillers.clear();
         mKillingLimbs.clear();
+        mDeadCounts.clear();
         mDeaths.clear();
         mChanges.clear();
     }
@@ -187,8 +188,8 @@ namespace FalloutScript
         const auto found = entry.mWorn.find(item);
         if (found == entry.mWorn.end())
             return {};
-        // The worn copies are some of the copies there are: when there are fewer, the best of the worn ones are the ones
-        // that are not there
+        // The worn copies are some of the copies there are: when there are fewer, the best of the worn ones are the
+        // ones that are not there
         std::int64_t excess = -std::int64_t(heldLocked(id, item));
         for (const auto& [key, number] : found->second)
             excess += number;
@@ -298,7 +299,8 @@ namespace FalloutScript
         return setCopy(id, item, from, mods, to, mods, count);
     }
 
-    int ActorState::setCopy(FormId id, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count)
+    int ActorState::setCopy(
+        FormId id, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count)
     {
         const std::lock_guard lock(mMutex);
         const int from = copyKey(fromCondition, fromMods);
@@ -340,8 +342,8 @@ namespace FalloutScript
     {
         if (item == 0 || count <= 0)
             return 0;
-        // Which copies go: those of full condition first, then the worn ones from the best to the worst, and the ones with
-        // mods last
+        // Which copies go: those of full condition first, then the worn ones from the best to the worst, and the ones
+        // with mods last
         const std::map<int, int> worn = wornLocked(id, item);
         int wornTotal = 0;
         for (const auto& [key, number] : worn)
@@ -447,6 +449,12 @@ namespace FalloutScript
                 // One that starts dead is dead already
                 if (deadLocked(actor) || !mDead.insert(actor).second)
                     return false;
+                FormId base = 0;
+                if (mRecords.baseFormOf(actor, base))
+                {
+                    std::int16_t& count = mDeadCounts[base];
+                    count = static_cast<std::int16_t>(count + 1);
+                }
                 constexpr std::size_t mostDeaths = 1024;
                 if (mDeaths.size() < mostDeaths)
                     mDeaths.push_back({ actor, killer, weapon });
@@ -559,14 +567,8 @@ namespace FalloutScript
     int ActorState::deadCount(FormId base) const
     {
         const std::lock_guard lock(mMutex);
-        int count = 0;
-        for (const FormId actor : mDead)
-        {
-            FormId actorBase = 0;
-            if (mRecords.baseFormOf(actor, actorBase) && actorBase == base)
-                ++count;
-        }
-        return count;
+        const auto found = mDeadCounts.find(base);
+        return found == mDeadCounts.end() ? 0 : found->second;
     }
 
     int ActorState::factionRank(FormId actor, FormId faction)
@@ -634,7 +636,8 @@ namespace FalloutScript
                 // Each stack of copies goes with the condition it has
                 for (const ActorState::ConditionStack& stack : state.conditions(call.mReference, item))
                 {
-                    const int removed = state.removeItem(call.mReference, item, stack.mCount, stack.mCondition, stack.mMods);
+                    const int removed
+                        = state.removeItem(call.mReference, item, stack.mCount, stack.mCondition, stack.mMods);
                     if (target != 0 && target != call.mReference)
                         state.addItem(target, item, removed, stack.mCondition, stack.mMods);
                 }
@@ -662,10 +665,12 @@ namespace FalloutScript
             state.kill(call.mReference, formArgument(call, 0));
             return 0.0;
         });
+        // FalloutNV.exe 0x5D5390 -> 0x8B8E20: the rank is kept as a signed byte, and -1 is the mark of one that is not
+        // in the faction (membership is a rank above -1, 0x8B8CCC)
         interpreter.setHandler("AddToFaction", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
             if (call.mReference != 0 && faction != 0)
-                state.setFactionRank(call.mReference, faction, std::max(intArgument(call, 1), 0));
+                state.setFactionRank(call.mReference, faction, static_cast<std::int8_t>(intArgument(call, 1)));
             return 0.0;
         });
         interpreter.setHandler("RemoveFromFaction", [&state](CallContext& call) {
@@ -677,18 +682,19 @@ namespace FalloutScript
         interpreter.setHandler("SetFactionRank", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
             if (call.mReference != 0 && faction != 0)
-                state.setFactionRank(call.mReference, faction, intArgument(call, 1));
+                state.setFactionRank(call.mReference, faction, static_cast<std::int8_t>(intArgument(call, 1)));
             return 0.0;
         });
         interpreter.setHandler("GetInFaction", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
             return call.mReference != 0 && faction != 0 && state.factionRank(call.mReference, faction) >= 0 ? 1.0 : 0.0;
         });
+        // FalloutNV.exe 0x59FC50 -> 0x8B8290 (Fallout3.exe 0x70B480): 1 for an actor in the faction, -1 otherwise;
+        // the rank itself is never the answer (0x8B834E sets 1 when the faction is in the list 0x8B8CA0 builds)
         interpreter.setHandler("GetFactionRank", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
-            return call.mReference != 0 && faction != 0
-                ? static_cast<double>(state.factionRank(call.mReference, faction))
-                : -1.0;
+            return call.mReference != 0 && faction != 0 && state.factionRank(call.mReference, faction) >= 0 ? 1.0
+                                                                                                            : -1.0;
         });
     }
 }
