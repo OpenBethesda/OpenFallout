@@ -293,7 +293,7 @@ namespace
         builder.code(scriptName() + begin(BlockType::OnActivate) + setTo(var('s', 1), hasPerk)
             + command(OpAddPerk, arguments(1).add(refArg(perk))) + setTo(var('s', 2), hasPerk)
             + command(OpAddPerk, arguments(1).add(refArg(perk)))
-            // The second argument asks about the companions of the player, not about a rank
+            // The second argument asks about the player's list for companions, which the engine does not have
             + setTo(var('s', 3), callToken(OpHasPerk, arguments(2).add(refArg(perk)).add(intArg(1))))
             + setTo(var('s', 4), callToken(OpHasPerk, arguments(2).add(refArg(perk)).add(intArg(0))))
             + setTo(var('s', 5), callToken(OpHasPerk, arguments(1).add(refArg(other))))
@@ -309,7 +309,7 @@ namespace
 
         EXPECT_EQ(setup.variable(player, 1), 0);
         EXPECT_EQ(setup.variable(player, 2), 1);
-        EXPECT_EQ(setup.variable(player, 3), 1);
+        EXPECT_EQ(setup.variable(player, 3), 0);
         EXPECT_EQ(setup.variable(player, 4), 1);
         EXPECT_EQ(setup.variable(player, 5), 0);
         EXPECT_EQ(setup.variable(player, 6), 0);
@@ -318,8 +318,9 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptPlayerProgressCommandsTest, a_perk_goes_to_the_character_the_command_is_called_on)
+    TEST(FalloutScriptPlayerProgressCommandsTest, only_the_player_has_perks)
     {
+        // The Character perk functions are stubs (0x8D0300, 0x8D05E0)
         Runner setup;
         ScriptBuilder builder;
         const std::uint16_t perk = builder.form(toughness);
@@ -332,10 +333,18 @@ namespace
 
         setup.run(player, builder);
 
-        EXPECT_EQ(setup.variable(player, 1), 1);
+        EXPECT_EQ(setup.variable(player, 1), 0);
         EXPECT_EQ(setup.variable(player, 2), 0);
-        EXPECT_EQ(setup.mProgress.perkRank(companion, toughness), 1);
-        EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 0);
+        EXPECT_EQ(setup.mProgress.perkRank(companion, toughness), 0);
+    }
+
+    TEST(FalloutScriptPlayerProgressCommandsTest, add_perk_stops_at_the_ranks_of_the_perk)
+    {
+        Runner setup;
+        setup.mProgress.setPerkRanks([](FormId) { return 2; });
+        for (int i = 0; i < 3; ++i)
+            setup.mInterpreter.call(OpAddPerk, player, true, { { static_cast<double>(toughness), {}, false } });
+        EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 2);
     }
 
     TEST(FalloutScriptPlayerProgressCommandsTest, a_script_adds_and_removes_notes)

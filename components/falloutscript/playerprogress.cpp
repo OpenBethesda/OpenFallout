@@ -318,6 +318,22 @@ namespace FalloutScript
         mPerkOrder.erase({ character, perk });
     }
 
+    void PlayerProgress::setPerkRanks(std::function<int(FormId)> ranks)
+    {
+        const std::lock_guard lock(mMutex);
+        mPerkRanks = std::move(ranks);
+    }
+
+    std::optional<int> PlayerProgress::perkRanks(FormId perk) const
+    {
+        std::function<int(FormId)> ranks;
+        {
+            const std::lock_guard lock(mMutex);
+            ranks = mPerkRanks;
+        }
+        return ranks ? std::optional<int>(ranks(perk)) : std::nullopt;
+    }
+
     int PlayerProgress::perkRank(FormId character, FormId perk) const
     {
         const std::lock_guard lock(mMutex);
@@ -381,21 +397,33 @@ namespace FalloutScript
             progress.rewardKarma(intArgument(call, 0));
             return 0.0;
         });
-        // The second argument of AddPerk says whether the perk goes to the companions of the player too, which has no
-        // companions to go to here
-        interpreter.setHandler("AddPerk", [&progress](CallContext& call) {
-            progress.addPerk(call.mReference, formArgument(call, 0));
+        // Only the player has perks: the Character vtable 0x1086A6C has stubs for the rank (0x8D0300, 0), the add
+        // (0x8D05E0) and the remove (0x8D0600). The second argument picks the player's list of perks for companions
+        // (+0xAD4 in 0x9639E0), which the engine does not have (missing feature): with it the commands do nothing and
+        // HasPerk answers 0.
+        const auto playersOwnList = [](const CallContext& call) {
+            return call.mReference != 0 && call.mReference == call.mHost.player()
+                && (call.mArguments.size() < 2 || intArgument(call, 1) == 0);
+        };
+        // One rank more while that is below the perk's number of ranks (0x5D4E3E-0x5D4E61)
+        interpreter.setHandler("AddPerk", [&progress, playersOwnList](CallContext& call) {
+            const FormId perk = formArgument(call, 0);
+            if (!playersOwnList(call) || perk == 0)
+                return 0.0;
+            const std::optional<int> ranks = progress.perkRanks(perk);
+            if (!ranks || *ranks > progress.perkRank(call.mReference, perk))
+                progress.addPerk(call.mReference, perk);
             return 0.0;
         });
-        // RemovePerk takes the same second argument as AddPerk, and the perk with it, whatever its rank
-        interpreter.setHandler("RemovePerk", [&progress](CallContext& call) {
-            progress.removePerk(call.mReference, formArgument(call, 0));
+        // The perk goes whatever its rank (0x963900)
+        interpreter.setHandler("RemovePerk", [&progress, playersOwnList](CallContext& call) {
+            if (playersOwnList(call))
+                progress.removePerk(call.mReference, formArgument(call, 0));
             return 0.0;
         });
-        // The second argument of HasPerk says whether to ask about the companions of the player instead, which has no
-        // companions to ask about
-        interpreter.setHandler("HasPerk", [&progress](CallContext& call) {
-            return call.mReference != 0 && progress.perkRank(call.mReference, formArgument(call, 0)) > 0 ? 1.0 : 0.0;
+        // A rank that is not 0 (0x5A4630)
+        interpreter.setHandler("HasPerk", [&progress, playersOwnList](CallContext& call) {
+            return playersOwnList(call) && progress.perkRank(call.mReference, formArgument(call, 0)) != 0 ? 1.0 : 0.0;
         });
         interpreter.setHandler("AddNote", [&progress](CallContext& call) {
             progress.addNote(formArgument(call, 0));

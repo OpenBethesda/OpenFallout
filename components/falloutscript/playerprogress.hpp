@@ -129,6 +129,10 @@ namespace FalloutScript
         void removePerk(FormId character, FormId perk);
         /// The rank of the perk the character has, 0 for none
         int perkRank(FormId character, FormId perk) const;
+        /// Where the number of ranks of a perk comes from (the byte +0x3A of the perk in the exe), which AddPerk does
+        /// not go past; without it AddPerk has no limit
+        void setPerkRanks(std::function<int(FormId)> ranks);
+        std::optional<int> perkRanks(FormId perk) const;
         /// The perks of the character with their ranks, the one gained (or last raised) longest ago first
         std::vector<std::pair<FormId, int>> perksOf(FormId character) const;
         /// The characters that have a perk
@@ -149,6 +153,7 @@ namespace FalloutScript
         int mKarma = 0;
         std::function<void(int)> mKarmaNotice;
         std::function<void(int, int)> mMiscStatListener;
+        std::function<int(FormId)> mPerkRanks;
         /// The level up to which the points have been handed out
         int mAwardedLevel = 1;
         /// The level the player is at (level()); a save keeps none of its own, a loaded game is at the level handed out
