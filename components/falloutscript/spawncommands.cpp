@@ -205,12 +205,15 @@ namespace FalloutScript
 
         // The commands of the item whose script runs: one copy of it leaves the character or container that holds it,
         // to the reference that is named, to the world (DropMe), or out of the game (RemoveMe) (0x5B53D0, 0x5B5860)
+        // Both end the script run after the move: they return false (0x5B54EC, 0x5B58BA), which the runner takes as a
+        // stop (0x5E1024)
         interpreter.setHandler("RemoveMe", [&actors, &world](CallContext& call) {
             const FormId item = call.mReference;
             const FormId holder = item != 0 ? world.holderOfItem(item) : 0;
             if (holder == 0)
                 return 0.0;
             moveItem(actors, holder, formArgument(call, 0), item, 1);
+            call.mFailed = true;
             return 0.0;
         });
         interpreter.setHandler("DropMe", [&actors, &world](CallContext& call) {
@@ -221,6 +224,7 @@ namespace FalloutScript
             std::vector<ActorState::ConditionStack> stacks;
             if (moveItem(actors, holder, 0, item, 1, &stacks) > 0)
                 dropStacks(actors, world, holder, item, stacks);
+            call.mFailed = true;
             return 0.0;
         });
 

@@ -313,7 +313,8 @@ namespace
 
         setup.run(builder, pistol);
 
-        EXPECT_EQ(setup.mActors.itemCount(guard, pistol), 1);
+        // The first RemoveMe ends the run (it returns false, 0x5B54EC), so the second never comes
+        EXPECT_EQ(setup.mActors.itemCount(guard, pistol), 2);
         EXPECT_EQ(setup.mActors.itemCount(crate, pistol), 1);
         EXPECT_THAT(setup.mWorld.mDropped, IsEmpty());
     }
