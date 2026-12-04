@@ -111,23 +111,40 @@ namespace FalloutScript
         return Levelling::experienceForLevel(mRules, levelUnderLock() + 1);
     }
 
+    int PlayerProgress::experienceStillNeeded() const
+    {
+        // From the level the player has, none at iMaxCharacterLevel (0x5a58c0: 0x5a58eb, 0x5a593c-0x5a5951)
+        const std::lock_guard lock(mMutex);
+        if (mRules.mMaxLevel > 0 && mLevel >= mRules.mMaxLevel)
+            return 0;
+        return Levelling::experienceForLevel(mRules, mLevel + 1) - mExperience;
+    }
+
+    void PlayerProgress::advanceLevel()
+    {
+        // The level number goes up by one and the experience stays (0x5ce9f0: 0x5cea0a, 0x5cea1e)
+        const std::lock_guard lock(mMutex);
+        ++mLevel;
+        mAwardedLevel = std::max(mAwardedLevel, mLevel);
+    }
+
     void PlayerProgress::setLevel(int level)
     {
+        // 0x8d5300: nothing at the level the player has (0x8d531a); else the experience becomes that of the level
+        // below (0x8d535c-0x8d539a) and the level the one asked for (0x8d53d3), with no limits
         const std::lock_guard lock(mMutex);
-        level = std::max(level, 1);
-        if (mRules.mMaxLevel > 0)
-            level = std::min(level, mRules.mMaxLevel);
-        mExperience = Levelling::experienceForLevel(mRules, level);
+        if (level == mLevel)
+            return;
+        mExperience = Levelling::experienceForLevel(mRules, level - 1);
         mAwardedLevel = level;
         mLevel = level;
     }
 
     void PlayerProgress::resetExperience()
     {
+        // Only the experience goes; the level stays (0x5dea4b-0x5dea63)
         const std::lock_guard lock(mMutex);
         mExperience = 0;
-        mAwardedLevel = 1;
-        mLevel = 1;
     }
 
     std::optional<PlayerProgress::LevelUp> PlayerProgress::awardNextLevel(double intelligence)
@@ -232,12 +249,16 @@ namespace FalloutScript
         std::function<void(int, int)> listener;
         {
             const std::lock_guard lock(mMutex);
+            // 0x4d5e10: nothing for no amount or a number past the table (0x4d5e18, 0x4d5e23), and no limits on the
+            // sum (0x4d5e3f, a 32-bit add)
+            if (amount == 0 || stat < 0
+                || stat >= (mRules.mGame == Game::Fallout3 ? fallout3MiscStatCount : miscStatCount))
+                return;
             int& value = mMiscStats[stat];
-            value = static_cast<int>(std::clamp<std::int64_t>(
-                static_cast<std::int64_t>(value) + amount, 0, std::numeric_limits<int>::max()));
+            value = static_cast<int>(static_cast<std::uint32_t>(value) + static_cast<std::uint32_t>(amount));
             listener = mMiscStatListener;
         }
-        if (listener && amount != 0 && stat >= 0 && stat < miscStatCount)
+        if (listener)
             listener(stat, amount);
     }
 
@@ -296,6 +317,22 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         mPerks.erase({ character, perk });
         mPerkOrder.erase({ character, perk });
+    }
+
+    void PlayerProgress::setPerkRanks(std::function<int(FormId)> ranks)
+    {
+        const std::lock_guard lock(mMutex);
+        mPerkRanks = std::move(ranks);
+    }
+
+    std::optional<int> PlayerProgress::perkRanks(FormId perk) const
+    {
+        std::function<int(FormId)> ranks;
+        {
+            const std::lock_guard lock(mMutex);
+            ranks = mPerkRanks;
+        }
+        return ranks ? std::optional<int>(ranks(perk)) : std::nullopt;
     }
 
     int PlayerProgress::perkRank(FormId character, FormId perk) const
@@ -361,21 +398,33 @@ namespace FalloutScript
             progress.rewardKarma(intArgument(call, 0));
             return 0.0;
         });
-        // The second argument of AddPerk says whether the perk goes to the companions of the player too, which has no
-        // companions to go to here
-        interpreter.setHandler("AddPerk", [&progress](CallContext& call) {
-            progress.addPerk(call.mReference, formArgument(call, 0));
+        // Only the player has perks: the Character vtable 0x1086A6C has stubs for the rank (0x8D0300, 0), the add
+        // (0x8D05E0) and the remove (0x8D0600). The second argument picks the player's list of perks for companions
+        // (+0xAD4 in 0x9639E0), which the engine does not have (missing feature): with it the commands do nothing and
+        // HasPerk answers 0.
+        const auto playersOwnList = [](const CallContext& call) {
+            return call.mReference != 0 && call.mReference == call.mHost.player()
+                && (call.mArguments.size() < 2 || intArgument(call, 1) == 0);
+        };
+        // One rank more while that is below the perk's number of ranks (0x5D4E3E-0x5D4E61)
+        interpreter.setHandler("AddPerk", [&progress, playersOwnList](CallContext& call) {
+            const FormId perk = formArgument(call, 0);
+            if (!playersOwnList(call) || perk == 0)
+                return 0.0;
+            const std::optional<int> ranks = progress.perkRanks(perk);
+            if (!ranks || *ranks > progress.perkRank(call.mReference, perk))
+                progress.addPerk(call.mReference, perk);
             return 0.0;
         });
-        // RemovePerk takes the same second argument as AddPerk, and the perk with it, whatever its rank
-        interpreter.setHandler("RemovePerk", [&progress](CallContext& call) {
-            progress.removePerk(call.mReference, formArgument(call, 0));
+        // The perk goes whatever its rank (0x963900)
+        interpreter.setHandler("RemovePerk", [&progress, playersOwnList](CallContext& call) {
+            if (playersOwnList(call))
+                progress.removePerk(call.mReference, formArgument(call, 0));
             return 0.0;
         });
-        // The second argument of HasPerk says whether to ask about the companions of the player instead, which has no
-        // companions to ask about
-        interpreter.setHandler("HasPerk", [&progress](CallContext& call) {
-            return call.mReference != 0 && progress.perkRank(call.mReference, formArgument(call, 0)) > 0 ? 1.0 : 0.0;
+        // A rank that is not 0 (0x5A4630)
+        interpreter.setHandler("HasPerk", [&progress, playersOwnList](CallContext& call) {
+            return playersOwnList(call) && progress.perkRank(call.mReference, formArgument(call, 0)) != 0 ? 1.0 : 0.0;
         });
         interpreter.setHandler("AddNote", [&progress](CallContext& call) {
             progress.addNote(formArgument(call, 0));
@@ -386,18 +435,17 @@ namespace FalloutScript
             return 0.0;
         });
         interpreter.setHandler("GetXPForNextLevel",
-            [&progress](CallContext&) { return static_cast<double>(progress.experienceForNextLevel()); });
-        // SetLevel and ResetXP are called on a character; the level and the experience kept here are the player's, so
-        // a call on anyone else (a script that scales its actor) leaves them alone. SetLevel's other arguments (the
-        // level the game scales to, ...) are not used.
+            [&progress](CallContext&) { return static_cast<double>(progress.experienceStillNeeded()); });
+        // SetLevel is called on a character; the level and the experience kept here are the player's. On anyone else
+        // the exe changes the level of its base form (missing feature, see docs/openfallout/exe-ledger)
         interpreter.setHandler("SetLevel", [&progress](CallContext& call) {
             if (call.mReference == call.mHost.player())
                 progress.setLevel(intArgument(call, 0));
             return 0.0;
         });
-        interpreter.setHandler("ResetXP", [&progress](CallContext& call) {
-            if (call.mReference == call.mHost.player())
-                progress.resetExperience();
+        // ResetXP takes the player's experience whatever it is called on (0x5de9f0)
+        interpreter.setHandler("ResetXP", [&progress](CallContext&) {
+            progress.resetExperience();
             return 0.0;
         });
         interpreter.setHandler("ModPCMiscStat", [&progress](CallContext& call) {

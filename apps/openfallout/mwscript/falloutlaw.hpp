@@ -92,6 +92,7 @@ namespace OFScript
         double adjustDisposition(FalloutScript::FormId self, FalloutScript::FormId other, double value) override;
         double karmaOf(FalloutScript::FormId actor) override;
         bool isEvil(FalloutScript::FormId actor) override;
+        bool playerExpelled(FalloutScript::FormId faction) override;
 
     private:
         /// The characters near the player, as the witnesses of something done to `victim` (0 for none): those that can

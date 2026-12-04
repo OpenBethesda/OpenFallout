@@ -34,11 +34,25 @@ namespace FalloutScript
     {
         // The activator is the one the call names, else the one that caused the event that runs now: the OnActivate
         // block of an object calls Activate with none to let the object do what it would have done without the block
-        interpreter.setHandler("Activate", [&objects, &world](CallContext& call) {
+        // FalloutNV.exe 0x5B59F0: an activator that is disabled does nothing (0x5B5AD0), and an Activate run from the
+        // blocks of one already running stops at six deep (the counter tested at 0x5B5A75)
+        interpreter.setHandler("Activate", [&objects, &world, depth = 0](CallContext& call) mutable {
+            constexpr int deepest = 5;
             const FormId named = formArgument(call, 0);
             const FormId activator = named != 0 ? named : objects.actionReference();
-            if (call.mReference != 0 && activator != 0)
+            if (call.mReference == 0 || activator == 0 || depth > deepest || world.isDisabled(activator))
+                return 0.0;
+            ++depth;
+            try
+            {
                 world.activate(call.mReference, activator, intArgument(call, 1) != 0);
+            }
+            catch (...)
+            {
+                --depth;
+                throw;
+            }
+            --depth;
             return 0.0;
         });
         interpreter.setHandler("Enable", [&world](CallContext& call) {
@@ -61,10 +75,14 @@ namespace FalloutScript
         interpreter.setHandler("GetDisabled", [&world](CallContext& call) {
             return call.mReference != 0 && world.isDisabled(call.mReference) ? 1.0 : 0.0;
         });
+        // 0x59BFA0: no answer is written without both objects, so the call tells 0; two objects in different spaces
+        // are as far apart as a float goes (0x5723B9)
         interpreter.setHandler("GetDistance", [&world](CallContext& call) {
             const FormId other = formArgument(call, 0);
             double result = 0;
-            if (call.mReference == 0 || other == 0 || !world.distance(call.mReference, other, result))
+            if (call.mReference == 0 || other == 0)
+                return 0.0;
+            if (!world.distance(call.mReference, other, result))
                 return unmeasurable;
             return result;
         });
@@ -90,15 +108,14 @@ namespace FalloutScript
             return call.mReference != 0 ? static_cast<double>(world.linkedRef(call.mReference, formArgument(call, 0)))
                                         : 0.0;
         });
-        // The games make the objects at once; a script can not ask for more than this many in a call
+        // The games make the objects at once, as many as asked; none for a count of 0 or less (0x5C5087)
         interpreter.setHandler("PlaceAtMe", [&world](CallContext& call) {
-            constexpr int mostAtOnce = 100;
             const FormId base = formArgument(call, 0);
-            if (call.mReference == 0 || base == 0)
+            const int count = call.mArguments.size() > 1 ? intArgument(call, 1) : 1;
+            if (call.mReference == 0 || base == 0 || count <= 0)
                 return 0.0;
-            const int count = std::clamp(call.mArguments.size() > 1 ? intArgument(call, 1) : 1, 1, mostAtOnce);
-            const double asked = argument(call, 2);
-            const double distance = std::isnan(asked) ? 0.0 : std::clamp(asked, -1.0e6, 1.0e6);
+            // The distance is a whole number (0x5C4AC5); the result is what the placing gives
+            const int distance = intArgument(call, 2);
             const int direction = intArgument(call, 3);
             return static_cast<double>(world.placeAtMe(call.mReference, base, count, distance, direction));
         });
@@ -127,11 +144,18 @@ namespace FalloutScript
             const FormId wanted = formArgument(call, 0);
             return wanted != 0 && call.mReference != 0 && world.currentFurniture(call.mReference) == wanted ? 1.0 : 0.0;
         });
+        // 0x59DFE0: the furniture object, or a form list that holds it (0x59E085)
         interpreter.setHandler("IsCurrentFurnitureObj", [&world](CallContext& call) {
+            constexpr std::uint16_t isInList = 0x1174;
             const FormId wanted = formArgument(call, 0);
             const FormId furniture = call.mReference != 0 ? world.currentFurniture(call.mReference) : 0;
+            if (wanted == 0 || furniture == 0)
+                return 0.0;
             FormId base = 0;
-            return wanted != 0 && furniture != 0 && world.baseFormOf(furniture, base) && base == wanted ? 1.0 : 0.0;
+            if (world.baseFormOf(furniture, base) && base == wanted)
+                return 1.0;
+            return call.mInterpreter.call(
+                isInList, furniture, true, { Value{ static_cast<double>(wanted), {}, false } });
         });
         // The games count a character that is getting into the furniture, in it, and getting out of it (1, 2, 3, 4 for
         // sitting, 2 while it sits down, 3 once it has, 4 while it gets up); there is no animation here, so the
@@ -144,16 +168,19 @@ namespace FalloutScript
             const int kind = call.mReference != 0 ? world.currentFurnitureKind(call.mReference) : 0;
             return kind >= 1 && kind <= 9 ? 3.0 : 0.0;
         });
+        // 0x59FD30: -1 when the parameter is not a global (0x59FD37)
         interpreter.setHandler("GetGlobalValue", [](CallContext& call) {
             double value = 0;
             const FormId global = formArgument(call, 0);
-            return global != 0 && call.mHost.getGlobal(global, value) ? value : 0.0;
+            return global != 0 && call.mHost.getGlobal(global, value) ? value : -1.0;
         });
         interpreter.setHandler("GetCurrentTime", [&world](CallContext&) { return world.gameHour(); });
-        // 0 is Sunday. The game begins on a Monday, as the schedules of the packages take it.
+        // 0x867EF0: the whole days passed (truncated, 0x867E11), taken as unsigned, modulo 7 (0x867F06)
         interpreter.setHandler("GetDayOfWeek", [&world](CallContext&) {
-            const double days = std::floor(world.gameDaysPassed());
-            return std::isfinite(days) ? static_cast<double>((((static_cast<long long>(days) + 1) % 7) + 7) % 7) : 0.0;
+            const double days = std::trunc(world.gameDaysPassed());
+            if (!std::isfinite(days))
+                return 0.0;
+            return static_cast<double>(static_cast<std::uint32_t>(static_cast<std::int64_t>(days)) % 7);
         });
         interpreter.setHandler(
             "GetSecondsPassed", [&objects](CallContext&) { return static_cast<double>(objects.secondsPassed()); });

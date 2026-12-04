@@ -127,6 +127,12 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.i32(change.mCount);
             }
+            out.count(state.mDeadCounts.size());
+            for (const auto& [base, count] : state.mDeadCounts)
+            {
+                out.form(base);
+                out.i32(count);
+            }
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -181,6 +187,19 @@ namespace FalloutScript
                 if (holder && item)
                     changes.push_back({ *holder, *item, amount });
             }
+            // (version 2 and older counted the dead that were dead at the time of the question)
+            std::map<FormId, std::int16_t> deadCounts;
+            if (version >= 3)
+            {
+                const std::size_t countCount = in.count(8);
+                for (std::size_t i = 0; i < countCount; ++i)
+                {
+                    const std::optional<FormId> base = in.form();
+                    const std::int32_t value = in.i32();
+                    if (base)
+                        deadCounts[*base] = static_cast<std::int16_t>(value);
+                }
+            }
 
             const std::lock_guard lock(state.mMutex);
             state.mHolders = std::move(holders);
@@ -190,6 +209,7 @@ namespace FalloutScript
             state.mKillingLimbs = std::move(limbs);
             state.mDeaths = std::move(deaths);
             state.mChanges = std::move(changes);
+            state.mDeadCounts = std::move(deadCounts);
         }
     };
 
@@ -949,14 +969,16 @@ namespace FalloutScript
                         const int condition = in.i32();
                         const int number = in.i32();
                         // A stack is kept under its condition and the mods over it (a save of before the mods has none)
-                        if (id && item && condition >= 0 && ActorState::keyCondition(condition) <= ActorState::fullCondition
-                            && ActorState::keyMods(condition) <= ActorState::allMods && condition != ActorState::fullCondition
-                            && number > 0)
+                        if (id && item && condition >= 0
+                            && ActorState::keyCondition(condition) <= ActorState::fullCondition
+                            && ActorState::keyMods(condition) <= ActorState::allMods
+                            && condition != ActorState::fullCondition && number > 0)
                             worn[*id][*item][condition] += number;
                     }
                 }
             }
-            std::map<FormId, std::pair<int, std::map<FormId, int>>> conditions; // the weapon's condition with mods over it
+            std::map<FormId, std::pair<int, std::map<FormId, int>>>
+                conditions; // the weapon's condition with mods over it
             const std::size_t actors = in.count(8);
             for (std::size_t i = 0; i < actors; ++i)
             {
@@ -972,10 +994,9 @@ namespace FalloutScript
                         armor[*item] = condition;
                 }
                 if (actor)
-                    conditions[*actor]
-                        = { std::clamp(weapon & 1023, 0, int(ActorState::fullCondition))
-                                | (std::clamp(weapon >> 10, 0, int(ActorState::allMods)) << 10),
-                            std::move(armor) };
+                    conditions[*actor] = { std::clamp(weapon & 1023, 0, int(ActorState::fullCondition))
+                            | (std::clamp(weapon >> 10, 0, int(ActorState::allMods)) << 10),
+                        std::move(armor) };
             }
 
             {

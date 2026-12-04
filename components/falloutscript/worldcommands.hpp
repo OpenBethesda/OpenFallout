@@ -77,7 +77,6 @@ namespace FalloutScript
         /// The setting bDisable360Controller of the interface
         virtual bool padDisabled() { return false; }
         virtual bool goreDisabled() { return false; }
-        virtual int dlcCount() { return 0; }
         /// The byte of the player's disabled controls (the bits of World::controlBits)
         virtual std::uint8_t playerControlsDisabled() { return 0; }
         virtual bool playerFirstPerson() { return true; }

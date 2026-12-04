@@ -454,6 +454,11 @@ namespace OFScript
         return FalloutScript::Standing::actorEvil(factionsOf(actor), [this](FormId faction) { return evil(faction); });
     }
 
+    bool LawGlue::playerExpelled(FormId faction)
+    {
+        return mLaw.flag(faction, FalloutScript::FactionFlag::PlayerExpelled);
+    }
+
     // ---- the events ----
 
     void LawGlue::blow(FormId victim, FormId weapon, bool fighting)

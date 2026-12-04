@@ -711,13 +711,23 @@ namespace FalloutScript
         // The Gene Projector of Tale of Two Wastelands is the menu of the face and the race, called where Fallout 3
         // calls ShowRaceMenu (its own interface is the extender's, so this is the menu the engine has)
         interpreter.setHandler("TTW_ShowGeneProjector", open({ { ChargenPage::Race }, raceSexMenu }));
-        // The scripts of the games give the book and the vigor tester 40 points, and SetSPECIALPoints too; the commands
-        // without a number have the default, which is that
+        // The scripts of the games give the book and the vigor tester 40 points, and SetSPECIALPoints too
         const Menu book{ { ChargenPage::Special }, specialBookMenu, true };
         const Menu tester{ { ChargenPage::Special }, loveTesterMenu, true };
-        interpreter.setHandler("ShowSPECIALBookMenu", open(book));
+        // Without a number the book and the tester have 35 points (FalloutNV.exe 0x7C5FB3 and 0x7915E3; Fallout3.exe
+        // 0x679590): the parser fails for a command without parameters (0x5ACCB9) and the exec takes its default
+        const auto defaultPoints = [&chargen, opened](const Menu& menu) {
+            return [&chargen, opened, menu](CallContext&) {
+                constexpr int points = 35;
+                chargen.open(menu.mPages, { points }, menu.mNumber, points, menu.mAdd);
+                if (opened)
+                    opened();
+                return 0.0;
+            };
+        };
+        interpreter.setHandler("ShowSPECIALBookMenu", defaultPoints(book));
         interpreter.setHandler("ShowSPECIALBookMenuParams", open(book));
-        interpreter.setHandler("ShowLoveTesterMenu", open(tester));
+        interpreter.setHandler("ShowLoveTesterMenu", defaultPoints(tester));
         interpreter.setHandler("ShowLoveTesterMenuParams", open(tester));
         // These four are what the scripts of the games use to give out the points of SPECIAL and to pick the tags,
         // when the player makes the character and again with each perk that gives a point or a tag
@@ -742,7 +752,12 @@ namespace FalloutScript
                 opened();
             return 0.0;
         };
-        interpreter.setHandler("ShowChargenMenu", numbered);
+        // ShowChargenMenu has no parameter list, so the parser fails and the exec returns false having opened nothing
+        // (FalloutNV.exe 0x5D7197, 0x5D71A6)
+        interpreter.setHandler("ShowChargenMenu", [](CallContext& call) {
+            call.mFailed = true;
+            return 0.0;
+        });
         interpreter.setHandler("ShowChargenMenuParams", numbered);
         interpreter.setHandler("ShowChargenMenuModValues", numbered);
         interpreter.setHandler("ShowTraitMenu", open({ { ChargenPage::Traits }, traitMenu }));

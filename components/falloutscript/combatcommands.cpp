@@ -28,12 +28,6 @@ namespace FalloutScript
             return 0;
         }
 
-        /// The flag that follows the form in SetEnemy, SetAlly and SetEssential: set when the script gives none
-        bool flagOrSet(const CallContext& call, std::size_t index)
-        {
-            return index >= call.mArguments.size() || intArgument(call, index) != 0;
-        }
-
         /// Whether an optional flag of SetEnemy or SetAlly is given and set (1 makes the standing milder, 0 or none
         /// keeps it)
         bool flagGiven(const CallContext& call, std::size_t index)
@@ -135,10 +129,10 @@ namespace FalloutScript
     {
         if (actor == 0)
             return false;
-        if (world.essentialByMode(actor))
+        // The companion rule, or the flag of the base form (which SetEssential writes over the record's), or the bit
+        // of the reference that SetActorRefEssential sets: a reference bit can only add (0x8c1b30, 0x8c1ac0)
+        if (world.essentialByMode(actor) || combat.essential(actor).value_or(false))
             return true;
-        if (const std::optional<bool> said = combat.essential(actor))
-            return *said;
         FormId base = 0;
         if (actors.baseOf(actor, base) && base != 0 && base != actor)
             if (const std::optional<bool> said = combat.essential(base))
@@ -180,7 +174,7 @@ namespace FalloutScript
         });
         interpreter.setHandler("SetAlert", [&combat](CallContext& call) {
             if (call.mReference != 0)
-                combat.setAlert(call.mReference, intArgument(call, 0) != 0);
+                combat.setAlert(call.mReference, intArgument(call, 0) > 0); // 0x5c9670: arg > 0
             return 0.0;
         });
         interpreter.setHandler("GetIsAlerted",
@@ -192,10 +186,12 @@ namespace FalloutScript
             const FormId target = formArgument(call, 0);
             if (call.mReference == 0 || target == 0 || call.mReference == target || actors.isDead(target))
                 return 0.0;
+            // 100 when it should (0x59ee39; Fallout3.exe 0x50fff3). The decision 0x8b06d0 is unread: the rule below is
+            // the engine's (see docs/openfallout/exe-ledger/scripts-commands.md)
             if (combat.target(call.mReference) == target)
-                return 1.0;
+                return 100.0;
             return relationOfActors(combat, actors, world, call.mReference, target) == CombatState::Relation::Enemy
-                ? 1.0
+                ? 100.0
                 : 0.0;
         });
 
@@ -224,22 +220,26 @@ namespace FalloutScript
         });
 
         // SetEssential names the form that characters are made from, SetActorRefEssential the one character
+        // Both set when the flag is above 0 (0x5cd8cc, 0x5dfda1); SetEssential's flag is 0 when the script leaves it
+        // out (0x5cd884)
         interpreter.setHandler("SetEssential", [&combat](CallContext& call) {
             const FormId form = formArgument(call, 0);
             if (form != 0)
-                combat.setEssential(form, flagOrSet(call, 1));
+                combat.setEssential(form, call.mArguments.size() > 1 && intArgument(call, 1) > 0);
             return 0.0;
         });
         interpreter.setHandler("SetActorRefEssential", [&combat](CallContext& call) {
             if (call.mReference != 0)
-                combat.setEssential(call.mReference, flagOrSet(call, 0));
+                combat.setEssential(call.mReference, intArgument(call, 0) > 0);
             return 0.0;
         });
-        const auto essential = [&combat, &actors, &world](CallContext& call) {
+        interpreter.setHandler("IsEssential", [&combat, &actors, &world](CallContext& call) {
             return isEssential(combat, actors, world, call.mReference) ? 1.0 : 0.0;
-        };
-        interpreter.setHandler("IsEssential", essential);
-        interpreter.setHandler("IsActorRefEssential", essential);
+        });
+        // Only the bit of the reference (0x5dfcb4 -> 0x8c1b30)
+        interpreter.setHandler("IsActorRefEssential", [&combat](CallContext& call) {
+            return call.mReference != 0 && combat.essential(call.mReference).value_or(false) ? 1.0 : 0.0;
+        });
 
         // The two flags that may follow the factions say how each stands to the other: the first how the first faction
         // stands to the second, the second the reverse. Enemy is 0 and neutral 1 for SetEnemy, ally is 0 and friend 1
@@ -298,8 +298,11 @@ namespace FalloutScript
                 friendly += count;
             return static_cast<double>(friendly);
         });
+        // The flag is -1 when the script leaves it out, which changes nothing (0x5d3d54, 0x5d3d8e)
         interpreter.setHandler("SetIgnoreFriendlyHits", [&combat](CallContext& call) {
-            combat.setIgnoreFriendlyHits(call.mReference, flagOrSet(call, 0));
+            const int flag = call.mArguments.empty() ? -1 : intArgument(call, 0);
+            if (flag != -1)
+                combat.setIgnoreFriendlyHits(call.mReference, flag != 0);
             return 0.0;
         });
         interpreter.setHandler("GetIgnoreFriendlyHits", [&combat](CallContext& call) {

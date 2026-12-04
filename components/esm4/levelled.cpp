@@ -24,7 +24,9 @@ namespace ESM4
             else if (config.calcMaxlevel > 0 && level > config.calcMaxlevel)
                 level = config.calcMaxlevel;
         }
-        return std::max(level, 1);
+        // No floor at 1: 0x47DFD7 returns the level as an unsigned word (zero-extended at 0x47DF81); the levelled-list
+        // pick counts below 1 as 1 itself
+        return static_cast<std::uint16_t>(level);
     }
 
     int levelledChanceFromGlobal(float value)

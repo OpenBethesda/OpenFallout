@@ -38,7 +38,8 @@ namespace FalloutScript
         /// Forgets everything, as for a new game
         void clear();
 
-        /// Adds the form to the end of the list. Nothing happens for a list that no record has.
+        /// Adds the form at the head of the list unless it is there already (0x590010). Nothing happens for a list that
+        /// no record has.
         void add(FormId list, FormId form);
         bool contains(FormId list, FormId form);
         /// Whether the form that the reference stands for is in the list

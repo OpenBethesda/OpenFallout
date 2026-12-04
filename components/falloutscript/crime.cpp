@@ -989,7 +989,8 @@ namespace FalloutScript
             });
             interpreter.setHandler(set, [&law, which](CallContext& call) {
                 if (const FormId faction = formArgument(call, 0); faction != 0)
-                    law.setFlag(faction, which, argument(call, 1) > 0);
+                    // a whole number, set when it is not 0 (FalloutNV.exe 0x5CE019)
+                    law.setFlag(faction, which, intArgument(call, 1) != 0);
                 return 0.0;
             });
         };

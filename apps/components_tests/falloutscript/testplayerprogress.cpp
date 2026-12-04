@@ -36,6 +36,7 @@ namespace
     constexpr std::uint16_t OpRewardKarma = 0x1204;
     constexpr std::uint16_t OpSetLevel = 0x1133;
     constexpr std::uint16_t OpResetXP = 0x126D;
+    constexpr std::uint16_t OpGetXPForNextLevel = 0x1215;
     constexpr std::uint16_t OpAddPerk = 0x1176;
     constexpr std::uint16_t OpRemovePerk = 0x11A8;
     constexpr std::uint16_t OpHasPerk = 0x11C1;
@@ -242,7 +243,7 @@ namespace
             scriptName() + begin(BlockType::OnActivate) + command(OpSetLevel, arguments(1).add(intArg(5))) + end());
         levelled.run(player, levelling);
         EXPECT_EQ(levelled.mProgress.level(), 5);
-        EXPECT_EQ(levelled.mProgress.experience(), 1700);
+        EXPECT_EQ(levelled.mProgress.experience(), 1050); // what level 4 starts at (0x8d535c)
 
         Runner reset;
         ScriptBuilder resetting;
@@ -254,7 +255,18 @@ namespace
         EXPECT_THAT(reset.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptPlayerProgressCommandsTest, the_level_of_someone_else_leaves_the_player_alone)
+    TEST(FalloutScriptPlayerProgressCommandsTest, the_experience_for_the_next_level_is_what_is_still_needed)
+    {
+        // xp(level + 1) - XP from the level the player has (0x5a593c-0x5a5951)
+        Runner setup;
+        setup.mProgress.rewardExperience(120);
+        EXPECT_EQ(setup.mInterpreter.call(OpGetXPForNextLevel, player, false, {}), 80.0);
+        setup.mProgress.setLevel(3); // the experience of level 2, 200
+        EXPECT_EQ(setup.mInterpreter.call(OpGetXPForNextLevel, player, false, {}), 1050.0 - 200.0);
+    }
+
+    TEST(FalloutScriptPlayerProgressCommandsTest,
+        the_level_of_someone_else_leaves_the_player_alone_but_reset_xp_does_not)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -265,8 +277,8 @@ namespace
 
         setup.run(player, builder);
 
-        EXPECT_EQ(setup.mProgress.experience(), 300);
-        EXPECT_EQ(setup.mProgress.reachedLevel(), 2);
+        // ResetXP takes the player's experience whatever it runs on (0x5de9f0)
+        EXPECT_EQ(setup.mProgress.experience(), 0);
         EXPECT_EQ(setup.mProgress.level(), 1);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
@@ -281,7 +293,7 @@ namespace
         builder.code(scriptName() + begin(BlockType::OnActivate) + setTo(var('s', 1), hasPerk)
             + command(OpAddPerk, arguments(1).add(refArg(perk))) + setTo(var('s', 2), hasPerk)
             + command(OpAddPerk, arguments(1).add(refArg(perk)))
-            // The second argument asks about the companions of the player, not about a rank
+            // The second argument asks about the player's list for companions, which the engine does not have
             + setTo(var('s', 3), callToken(OpHasPerk, arguments(2).add(refArg(perk)).add(intArg(1))))
             + setTo(var('s', 4), callToken(OpHasPerk, arguments(2).add(refArg(perk)).add(intArg(0))))
             + setTo(var('s', 5), callToken(OpHasPerk, arguments(1).add(refArg(other))))
@@ -297,7 +309,7 @@ namespace
 
         EXPECT_EQ(setup.variable(player, 1), 0);
         EXPECT_EQ(setup.variable(player, 2), 1);
-        EXPECT_EQ(setup.variable(player, 3), 1);
+        EXPECT_EQ(setup.variable(player, 3), 0);
         EXPECT_EQ(setup.variable(player, 4), 1);
         EXPECT_EQ(setup.variable(player, 5), 0);
         EXPECT_EQ(setup.variable(player, 6), 0);
@@ -306,8 +318,9 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptPlayerProgressCommandsTest, a_perk_goes_to_the_character_the_command_is_called_on)
+    TEST(FalloutScriptPlayerProgressCommandsTest, only_the_player_has_perks)
     {
+        // The Character perk functions are stubs (0x8D0300, 0x8D05E0)
         Runner setup;
         ScriptBuilder builder;
         const std::uint16_t perk = builder.form(toughness);
@@ -320,10 +333,18 @@ namespace
 
         setup.run(player, builder);
 
-        EXPECT_EQ(setup.variable(player, 1), 1);
+        EXPECT_EQ(setup.variable(player, 1), 0);
         EXPECT_EQ(setup.variable(player, 2), 0);
-        EXPECT_EQ(setup.mProgress.perkRank(companion, toughness), 1);
-        EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 0);
+        EXPECT_EQ(setup.mProgress.perkRank(companion, toughness), 0);
+    }
+
+    TEST(FalloutScriptPlayerProgressCommandsTest, add_perk_stops_at_the_ranks_of_the_perk)
+    {
+        Runner setup;
+        setup.mProgress.setPerkRanks([](FormId) { return 2; });
+        for (int i = 0; i < 3; ++i)
+            setup.mInterpreter.call(OpAddPerk, player, true, { { static_cast<double>(toughness), {}, false } });
+        EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 2);
     }
 
     TEST(FalloutScriptPlayerProgressCommandsTest, a_script_adds_and_removes_notes)
@@ -351,6 +372,19 @@ namespace
         EXPECT_EQ(setup.variable(player, 3), 0);
         EXPECT_EQ(setup.variable(player, 4), 1);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
+    }
+
+    // Fallout3.exe 0x48C3AD: Fallout 3 has 26 counters
+    TEST(FalloutScriptPlayerProgressTest, fallout_3_has_fewer_counters)
+    {
+        PlayerProgress progress;
+        FalloutScript::LevellingRules rules;
+        rules.mGame = FalloutScript::Game::Fallout3;
+        progress.setRules(rules);
+        progress.modifyMiscStat(25, 1);
+        progress.modifyMiscStat(26, 1);
+        EXPECT_EQ(progress.miscStat(25), 1);
+        EXPECT_EQ(progress.miscStat(26), 0);
     }
 
     TEST(FalloutScriptPlayerProgressTest, a_counter_of_the_pipboy_tells_its_listener_what_it_gained)

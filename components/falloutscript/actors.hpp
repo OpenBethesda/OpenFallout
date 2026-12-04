@@ -55,8 +55,8 @@ namespace FalloutScript
 
         /// The condition of a copy of an item in tenths of a percent of its health: 1000 is full health, 0 is broken
         static constexpr int fullCondition = 1000;
-        /// The mods of a weapon are told by a mask of the slots they are installed in (bit 1: the first slot, 2: the second,
-        /// 4: the third); the copies of a weapon with other mods are other stacks
+        /// The mods of a weapon are told by a mask of the slots they are installed in (bit 1: the first slot, 2: the
+        /// second, 4: the third); the copies of a weapon with other mods are other stacks
         static constexpr int allMods = 7;
         /// The copies of an item that share a condition and the mods installed in them
         struct ConditionStack
@@ -75,21 +75,21 @@ namespace FalloutScript
         /// How many of the item the holder has
         int itemCount(FormId holder, FormId item);
         void addItem(FormId holder, FormId item, int count);
-        /// Takes away up to `count` of the item (all it has when it has fewer) and tells how many it took: the copies of
-        /// full condition first, then the worn ones from the best to the worst
+        /// Takes away up to `count` of the item (all it has when it has fewer) and tells how many it took: the copies
+        /// of full condition first, then the worn ones from the best to the worst
         int removeItem(FormId holder, FormId item, int count);
         /// Takes away all of the items (the form and how many) or none: false, and nothing taken, when the holder has
         /// fewer of any. It is one step, so of two calls at once for the same items only as many succeed as the
         /// holder has the items for.
         bool takeItems(FormId holder, const std::vector<std::pair<FormId, int>>& wanted);
-        /// How the copies of the item that the holder has stand: the stacks by condition, the best first (a copy has full
-        /// condition unless it was worn or given less: weapons and armor wear out, and AddItemHealthPercent gives
+        /// How the copies of the item that the holder has stand: the stacks by condition, the best first (a copy has
+        /// full condition unless it was worn or given less: weapons and armor wear out, and AddItemHealthPercent gives
         /// less). The counts add up to itemCount.
         std::vector<ConditionStack> conditions(FormId holder, FormId item);
         /// Adds copies of the item with that condition (a condition from 0 to 1000; more is full) and those mods
         void addItem(FormId holder, FormId item, int count, int condition, int mods = 0);
-        /// Takes away up to `count` copies of the item that have exactly that condition and those mods and tells how many
-        /// it took
+        /// Takes away up to `count` copies of the item that have exactly that condition and those mods and tells how
+        /// many it took
         int removeItem(FormId holder, FormId item, int count, int condition, int mods = 0);
         /// The same for a copy named by the number of a list (see copyOf)
         void addCopy(FormId holder, FormId item, int count, int copy)
@@ -105,7 +105,8 @@ namespace FalloutScript
         int setCondition(FormId holder, FormId item, int from, int to, int count = 1, int mods = 0);
         /// Changes up to `count` copies from one condition and mods to another condition and mods (a mod is installed)
         /// and tells how many it changed
-        int setCopy(FormId holder, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count = 1);
+        int setCopy(
+            FormId holder, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count = 1);
         /// Everything the holder has (the form of the item and how many, in the order of the forms). False when the
         /// host can not tell yet what the record holds, for a reference in a cell that is not loaded.
         bool items(FormId holder, std::vector<std::pair<FormId, int>>& result);
@@ -130,8 +131,8 @@ namespace FalloutScript
         /// Marks the actor dead (killed by `killer`, 0 when no one is known) or alive again. An actor that was alive
         /// is told in takeDeaths(). True when this call changed the state: of two calls at once that kill the same
         /// actor, only one gets true. `limb` is the part of the body the killing blow struck, -1 when none did (a
-        /// script killed the actor) or it is not known. `weapon` is what the killing blow was struck with, which is told
-        /// with the death (the killer may not hold it any more when the death is told).
+        /// script killed the actor) or it is not known. `weapon` is what the killing blow was struck with, which is
+        /// told with the death (the killer may not hold it any more when the death is told).
         bool setDead(FormId actor, bool dead, FormId killer = 0, int limb = -1, FormId weapon = 0);
         /// Kills the actor as the game's Kill does (KillActor): one that is dead already stays so, one that the host
         /// lets fall instead of dying (an essential one) falls and does not die, and any other dies. True when this
@@ -177,9 +178,16 @@ namespace FalloutScript
         /// The factions the actor is in (the form of the faction and the rank), in the order of the forms. False when
         /// the host can not tell yet what the record says.
         bool factions(FormId actor, std::vector<std::pair<FormId, int>>& result);
+        /// The factions the record of the actor lists, whatever scripts changed since; false when the host can not tell
+        bool recordFactions(FormId actor, std::vector<std::pair<FormId, int>>& result)
+        {
+            return mRecords.initialFactions(actor, result);
+        }
         /// The form the reference was made from; false when the host can not tell
         bool baseOf(FormId reference, FormId& base);
-        /// How many of the characters or creatures made from the base form are dead
+        /// How many characters or creatures made from the base form have died (FalloutNV.exe: a 16-bit count kept for
+        /// each form, raised by the death routine at 0x89ECAE and never lowered; read by GetDeadCount 0x5A01F0). One
+        /// that starts dead, or comes back to life, does not change it.
         int deadCount(FormId base) const;
 
         /// The rank of the actor in the faction, -1 when it is not in it
@@ -206,8 +214,8 @@ namespace FalloutScript
         struct Holder
         {
             std::map<FormId, int> mItems; // what the holder has, once the records have been asked
-            /// The copies that are below full condition or have mods installed: copyKey -> how many. The rest of the count
-            /// is full and has no mods.
+            /// The copies that are below full condition or have mods installed: copyKey -> how many. The rest of the
+            /// count is full and has no mods.
             std::map<FormId, std::map<int, int>> mWorn;
             std::map<FormId, ItemEdit> mItemEdits; // what scripts did until then
             std::map<FormId, int> mFactions; // the same for the factions
@@ -238,8 +246,8 @@ namespace FalloutScript
         /// The copies that are below full condition or have mods (copyKey -> how many), cut to what the holder has. The
         /// caller holds the lock.
         std::map<int, int> wornLocked(FormId id, FormId item);
-        /// The keys of the stacks in the order that copies are taken or listed: the plain ones before the ones with mods,
-        /// the best condition first
+        /// The keys of the stacks in the order that copies are taken or listed: the plain ones before the ones with
+        /// mods, the best condition first
         static std::vector<int> orderedKeys(const std::map<int, int>& worn);
         /// How many copies of exactly that copyKey the holder has. The caller holds the lock.
         int availableLocked(FormId id, FormId item, int key);
@@ -263,6 +271,7 @@ namespace FalloutScript
         bool deadLocked(FormId actor) const;
         std::map<FormId, FormId> mKillers;
         std::map<FormId, int> mKillingLimbs;
+        std::map<FormId, std::int16_t> mDeadCounts;
         std::vector<Death> mDeaths;
         std::vector<ItemChange> mChanges;
         std::function<void(FormId)> mDeathListener;
@@ -270,9 +279,10 @@ namespace FalloutScript
         std::function<bool(FormId)> mFallHandler;
     };
 
-    /// Gives the commands about items, deaths and factions to the interpreter: AddItem, RemoveItem, RemoveAllItems, DuplicateAllItems, GetItemCount, GetDead, GetDeadCount, KillActor, AddToFaction,
-    /// RemoveFromFaction, SetFactionRank, GetInFaction and GetFactionRank (the commands about the health of a
-    /// character are with the actor values). Those that the command table does not have are left out.
+    /// Gives the commands about items, deaths and factions to the interpreter: AddItem, RemoveItem, RemoveAllItems,
+    /// DuplicateAllItems, GetItemCount, GetDead, GetDeadCount, KillActor, AddToFaction, RemoveFromFaction,
+    /// SetFactionRank, GetInFaction and GetFactionRank (the commands about the health of a character are with the actor
+    /// values). Those that the command table does not have are left out.
     class Interpreter;
     void addActorCommands(Interpreter& interpreter, ActorState& state);
 }

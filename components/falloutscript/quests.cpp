@@ -73,9 +73,16 @@ namespace FalloutScript
         if (stage == nullptr)
             return false;
 
+        // FalloutNV.exe 0x60D510: a stage that is there starts the quest unless it is over and does not repeat its
+        // stages (0x60D56A-0x60D579), raises the stage (0x60D58E), and runs only when it is not done or the quest
+        // repeats its stages (0x60F4B6-0x60F4CB); the call says it found the stage either way (0x5C71AC)
         const bool done = stageDone(id, index);
-        if (done && (quest->mRecord->mData.flags & ESM4::Quest::Flag_AllowRepeatStages) == 0)
-            return false;
+        const bool repeats = (quest->mRecord->mData.flags & ESM4::Quest::Flag_AllowRepeatStages) != 0;
+        if (!(quest->mCompleted || quest->mFailed) || repeats)
+            quest->mRunning = true;
+        quest->mStage = std::max(quest->mStage, index);
+        if (done && !repeats)
+            return true;
         if (mNesting >= maxNesting)
         {
             log("SetStage: the stage " + std::to_string(index) + " of the quest " + hex(id)
@@ -96,23 +103,17 @@ namespace FalloutScript
             Nesting(const Nesting&) = delete;
             Nesting& operator=(const Nesting&) = delete;
         } nesting(mNesting);
-        // The stage of a quest is the highest that was set (the games keep it so; the stage that is set still runs)
-        quest->mStage = std::max(quest->mStage, index);
         if (!done)
             quest->mStagesDone.push_back(index);
-        quest->mRunning = true;
 
-        // Every entry whose conditions are met has its script run, and the first of them tells the player. How the
-        // games treat a stage with several entries is not known, but the conditions of such entries exclude each other
-        // (one for each sex of the player and the like) in the cases looked at.
-        bool told = false;
+        // Every entry whose conditions are met runs, each the same way (0x60FB60): its script, the quest completed or
+        // failed, and its text
         for (const ESM4::QuestLogEntry& entry : stage->mLogEntries)
         {
             if (mConditions && !mConditions(entry.mTargetConditions))
                 continue;
-            if (!told && !entry.mText.empty())
+            if (!entry.mText.empty())
             {
-                told = true;
                 quest->mJournal.push_back({ index, entry.mText });
                 if (mJournalListener)
                     mJournalListener(id, quest->mJournal.back());
@@ -220,18 +221,41 @@ namespace FalloutScript
         mEventListener(event);
     }
 
+    // The executable keeps one state for an objective: 0 nothing, 1 shown, 2 completed, 3 both (objective +0x20, set by
+    // 0x5EC5D0). Shown is bit 0 (0x5A5E70), completed is a state above 1 (0x5A5DC0); here they are the two flags.
+    bool QuestManager::hasObjective(const QuestState& quest, int objective)
+    {
+        if (quest.mRecord == nullptr)
+            return false;
+        for (const ESM4::QuestObjective& candidate : quest.mRecord->mObjectives)
+            if (candidate.mIndex == objective)
+                return true;
+        return false;
+    }
+
+    // FalloutNV.exe 0x5D7D30: nothing changes once the quest is over (0x5D7D92) or for an objective the quest does not
+    // have; showing one that is not shown makes it state 1, which also drops its completion (0x5D7DB3), and hiding one
+    // makes it state 0 (0x5D7DBF)
     void QuestManager::setObjectiveDisplayed(FormId id, int objective, bool displayed)
     {
         QuestState* quest = find(id);
-        if (quest == nullptr)
+        if (quest == nullptr || quest->mCompleted || quest->mFailed || !hasObjective(*quest, objective))
             return;
         ObjectiveState& state = quest->mObjectives[objective];
-        const bool was = state.mDisplayed;
-        state.mDisplayed = displayed;
-        // An objective that is shown while its quest is not over puts its line on the display, and the first of a quest
-        // tells that the quest was added (FalloutNV.exe 0x5EC5D0)
-        if (!displayed || was || quest->mCompleted || quest->mFailed)
+        if (!displayed)
+        {
+            state = {};
             return;
+        }
+        if (state.mDisplayed)
+            return;
+        state.mDisplayed = true;
+        state.mCompleted = false;
+        // State 1 starts the quest, makes it the one the player follows when there is none (0x5EC61E-0x5EC641), puts
+        // the line of the objective on the display, and the first of a quest tells that the quest was added
+        quest->mRunning = true;
+        if (mActive == 0)
+            mActive = id;
         std::string text = objectiveText(*quest, objective);
         if (!text.empty())
             tell(id, QuestEvent::Kind::ObjectiveShown, std::move(text));
@@ -242,14 +266,24 @@ namespace FalloutScript
         }
     }
 
+    // FalloutNV.exe 0x5D7C20: nothing changes once the quest is over (0x5D7C86); completing one that is not completed
+    // makes it state 3 when it is shown and 2 when not (0x5D7CA7-0x5D7CBF), and un-completing one makes it state 0
+    // (0x5D7CC6), which hides it too
     void QuestManager::setObjectiveCompleted(FormId id, int objective, bool completed)
     {
         QuestState* quest = find(id);
-        if (quest == nullptr)
+        if (quest == nullptr || quest->mCompleted || quest->mFailed || !hasObjective(*quest, objective))
             return;
         ObjectiveState& state = quest->mObjectives[objective];
-        const bool line = completed && !state.mCompleted && state.mDisplayed && !quest->mCompleted && !quest->mFailed;
-        state.mCompleted = completed;
+        if (!completed)
+        {
+            state = {};
+            return;
+        }
+        if (state.mCompleted)
+            return;
+        const bool line = state.mDisplayed;
+        state.mCompleted = true;
         // An objective that was shown and is completed puts a line of its own on the display
         if (line)
             if (std::string text = objectiveText(*quest, objective); !text.empty())
@@ -261,10 +295,18 @@ namespace FalloutScript
         QuestState* quest = find(id);
         if (quest == nullptr)
             return;
+        // FalloutNV.exe 0x60C950: every objective of the quest becomes completed, shown or not as it was (0x60C98F),
+        // and one that was shown and not yet completed puts its completed line on the display while the quest is not
+        // over (0x5EC68F-0x5EC6BF)
+        const bool over = quest->mCompleted || quest->mFailed;
         for (const ESM4::QuestObjective& objective : quest->mRecord->mObjectives)
-            quest->mObjectives[objective.mIndex].mCompleted = true;
-        for (auto& [index, state] : quest->mObjectives)
+        {
+            ObjectiveState& state = quest->mObjectives[objective.mIndex];
+            const bool line = state.mDisplayed && !state.mCompleted && !over;
             state.mCompleted = true;
+            if (line && !objective.mText.empty())
+                tell(id, QuestEvent::Kind::ObjectiveDone, objective.mText);
+        }
     }
 
     bool QuestManager::objectiveDisplayed(FormId id, int objective) const
@@ -426,9 +468,9 @@ namespace FalloutScript
         interpreter.setHandler("GetStageDone", [&quests](CallContext& call) {
             return quests.stageDone(formArgument(call, 0), intArgument(call, 1)) ? 1.0 : 0.0;
         });
+        // FalloutNV.exe 0x5C7140: 1 when the quest has the stage (0x5C71AC)
         interpreter.setHandler("SetStage", [&quests](CallContext& call) {
-            quests.setStage(formArgument(call, 0), intArgument(call, 1));
-            return 0.0;
+            return quests.setStage(formArgument(call, 0), intArgument(call, 1)) ? 1.0 : 0.0;
         });
         interpreter.setHandler("GetQuestRunning",
             [&quests](CallContext& call) { return quests.running(formArgument(call, 0)) ? 1.0 : 0.0; });

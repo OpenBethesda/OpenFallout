@@ -115,7 +115,8 @@ namespace FalloutScript::VatsValue
 
     double threatRatio(double own, double other)
     {
-        return own > 0.0 ? other / own : 0.0;
+        // The actor's threat over the other's, with no guard (0x5A4D15, 0x5A4D3F `fdivr`)
+        return own / other;
     }
 
     double sideAngle(Side side)

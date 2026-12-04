@@ -213,9 +213,9 @@ namespace OFScript
             });
         }
 
-        // GetThreatRatio (a reference command with an actor): how dangerous the other is, by level, health and the armor
-        // that stops part of a blow, compared with the actor itself. The formula is the executable's (the threat of one
-        // actor); which of the two goes on top is not read.
+        // GetThreatRatio (a reference command with an actor): how dangerous the actor is, by level, health and the
+        // armor that stops part of a blow, over the other (FalloutNV.exe 0x5A4CD0: the actor's threat over the
+        // target's)
         mInterpreter.setHandler("GetThreatRatio", [this](FalloutScript::CallContext& call) {
             namespace AV = FalloutScript::ActorValue;
             const auto threatOf = [this](FalloutScript::FormId actor) {

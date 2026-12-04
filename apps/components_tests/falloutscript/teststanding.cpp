@@ -84,6 +84,10 @@ namespace
                     traits.mRace = ghoul;
                     traits.mFemale = true;
                     return true;
+                case 0x00200001:
+                case 0x00200002:
+                    traits.mCreature = true;
+                    return true;
                 default:
                     return false;
             }
@@ -120,6 +124,8 @@ namespace
             return found == mKarma.end() ? 0 : found->second;
         }
         bool isEvil(FormId actor) override { return mEvil.count(actor) != 0; }
+        std::set<FormId> mExpelled;
+        bool playerExpelled(FormId faction) override { return mExpelled.count(faction) != 0; }
     };
 
     TEST(FalloutScriptStandingTest, the_formula_starts_at_the_base_and_adds_the_charisma_term)
@@ -492,16 +498,25 @@ namespace
         EXPECT_EQ(run.call(OpGetFactionRankDifference, sheriff, { town, raider }), 0.0);
         EXPECT_EQ(run.call(OpGetFactionRankDifference, sheriff, { gang, doc }), 0.0);
         EXPECT_EQ(run.call(OpGetFactionRankDifference, 0, { town, doc }), 0.0);
+        // ModFactionRank starts from 1, what GetFactionRank answers for a member (0x8B86FD), and stops at 0; the
+        // difference reads the records, so a change does not show in it (0x47D680)
         run.call(OpModFactionRank, doc, { town, 3 });
-        EXPECT_EQ(run.call(OpGetFactionRankDifference, sheriff, { town, doc }), 0.0);
-        // The rank does not go below 0, and a faction the character is not in does not change
+        EXPECT_EQ(run.call(OpGetFactionRankDifference, sheriff, { town, doc }), 3.0);
+        std::vector<std::pair<FormId, int>> ranks;
+        ASSERT_TRUE(run.mActors.factions(doc, ranks));
+        EXPECT_THAT(ranks, ::testing::Contains(::testing::Pair(town, 4)));
         run.call(OpModFactionRank, doc, { town, -50 });
-        EXPECT_EQ(run.call(OpGetFactionRankDifference, sheriff, { town, doc }), 5.0);
+        ASSERT_TRUE(run.mActors.factions(doc, ranks));
+        EXPECT_THAT(ranks, ::testing::Contains(::testing::Pair(town, 0)));
         run.call(OpModFactionRank, doc, { gang, 4 });
         EXPECT_EQ(run.call(OpSameFaction, doc, { raider }), 0.0);
         run.call(OpModFactionRank, 0, { town, 4 });
         run.call(OpRemoveFromAllFactions, sheriff);
-        EXPECT_EQ(run.call(OpSameFaction, sheriff, { doc }), 0.0);
+        std::vector<std::pair<FormId, int>> left;
+        ASSERT_TRUE(run.mActors.factions(sheriff, left));
+        EXPECT_THAT(left, ::testing::IsEmpty());
+        // SameFaction reads the records, which a script does not change (0x59D4E1)
+        EXPECT_EQ(run.call(OpSameFaction, sheriff, { doc }), 1.0);
         run.call(OpRemoveFromAllFactions, 0);
     }
 
@@ -524,6 +539,13 @@ namespace
         EXPECT_EQ(run.call(OpSameSex, doc, { sheriff }), 0.0);
         EXPECT_EQ(run.call(OpSameSexAsPC, sheriff), 1.0);
         EXPECT_EQ(run.call(OpSameSexAsPC, doc), 0.0);
+        // Two creatures are of no race or sex (0x59D56A, 0x59D63A)
+        EXPECT_EQ(run.call(OpSameSex, 0x00200001, { 0x00200002 }), 0.0);
+        EXPECT_EQ(run.call(OpSameRace, 0x00200001, { 0x00200002 }), 0.0);
+        // A faction the player was expelled from does not count for the player (0x59D4CA)
+        run.mWorld.mExpelled.insert(town);
+        EXPECT_EQ(run.call(OpSameFactionAsPC, doc), 0.0);
+        EXPECT_EQ(run.call(OpSameFaction, doc, { sheriff }), 1.0);
         // A character the records do not know is the same as nothing
         EXPECT_EQ(run.call(OpSameRace, doc, { 0x00200000 }), 0.0);
         EXPECT_EQ(run.call(OpSameSex, 0, { doc }), 0.0);

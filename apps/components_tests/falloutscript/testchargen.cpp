@@ -592,6 +592,17 @@ namespace
         EXPECT_THAT(menus, ElementsAre(1060, 1048, 1048, 1084));
     }
 
+    // FalloutNV.exe 0x7C5FB3: the book without a number has 35 points
+    TEST(FalloutScriptChargenCommandsTest, the_book_without_a_number_has_35_points)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpShowSpecialBook, arguments(0)) + end());
+        setup.run(builder);
+        ASSERT_TRUE(setup.mChargen.menuOpen());
+        EXPECT_EQ(setup.mChargen.pointTotal(), 35);
+    }
+
     TEST(FalloutScriptChargenCommandsTest, the_menu_with_numbers_opens_the_screen_of_the_first_number_or_else_the_third)
     {
         {
@@ -616,11 +627,13 @@ namespace
             EXPECT_EQ(setup.mChargen.tagsAllowed(), 2);
         }
         {
-            // with no number, and without the numbers, the games open nothing
+            // with no number, and without the numbers, the games open nothing; ShowChargenMenu has no parameter list,
+            // so its parse fails and it stops the script (0x5D71A6)
             Runner setup;
             ScriptBuilder builder;
-            builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpShowChargenMenu, arguments(0))
-                + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(4)).add(intArg(0))) + end());
+            builder.code(scriptName() + begin(BlockType::OnActivate)
+                + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(4)).add(intArg(0)))
+                + command(OpShowChargenMenu, arguments(0)) + end());
             setup.run(builder);
             EXPECT_FALSE(setup.mChargen.menuOpen());
             EXPECT_EQ(setup.mOpened, 0);

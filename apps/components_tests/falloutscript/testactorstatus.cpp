@@ -798,6 +798,8 @@ namespace
         EXPECT_EQ(run.mProgress.level(), 2);
         run.ask(OpAdvancePCLevel, player);
         EXPECT_EQ(run.mProgress.level(), 3);
+        // The experience stays (0x5ce9f0)
+        EXPECT_EQ(run.mProgress.experience(), 0);
     }
 
     TEST(FalloutScriptActorStatusTest, mod_pc_attribute_changes_only_the_special_values_of_the_player)

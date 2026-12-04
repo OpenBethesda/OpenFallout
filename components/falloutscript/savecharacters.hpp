@@ -23,8 +23,9 @@ namespace FalloutScript
     /// out.
 
     /// The items and factions that scripts gave or took, who is dead and who killed them, and the deaths and item
-    /// changes that the game has not raised the events of yet. Version 2 keeps the weapon of each death that is waiting.
-    constexpr std::uint32_t actorsSectionVersion = 2;
+    /// changes that the game has not raised the events of yet. Version 2 keeps the weapon of each death that is
+    /// waiting.
+    constexpr std::uint32_t actorsSectionVersion = 3;
     void writeActors(ActorState& state, SaveWriter& out);
     void readActors(ActorState& state, SaveReader& in, std::uint32_t version);
 
@@ -33,9 +34,9 @@ namespace FalloutScript
     void writeEquipment(Equipment& equipment, SaveWriter& out);
     void readEquipment(Equipment& equipment, SaveReader& in, std::uint32_t version);
 
-    /// The condition of the items that characters carry, and of the weapon and the armor that are on: the copies that are
-    /// below full health (read after the actors and the equipment, which it adds to; a save made before items wore out has
-    /// no such section, and all its items are at full health)
+    /// The condition of the items that characters carry, and of the weapon and the armor that are on: the copies that
+    /// are below full health (read after the actors and the equipment, which it adds to; a save made before items wore
+    /// out has no such section, and all its items are at full health)
     constexpr std::uint32_t itemWearSectionVersion = 1;
     void writeItemWear(ActorState& state, Equipment& equipment, ReferenceState& references, SaveWriter& out);
     void readItemWear(
@@ -58,8 +59,8 @@ namespace FalloutScript
     void writePerks(PerkEngine& perks, ActorValues& values, SaveWriter& out);
     void readPerks(PerkEngine& perks, ActorValues& values, SaveReader& in, std::uint32_t version);
 
-    /// The effects of chems and food that are running, and the addictions. Version 2 holds the item or spell and the magic
-    /// effect that each running effect comes from.
+    /// The effects of chems and food that are running, and the addictions. Version 2 holds the item or spell and the
+    /// magic effect that each running effect comes from.
     constexpr std::uint32_t itemUseSectionVersion = 2;
     void writeItemUse(ItemUse& use, SaveWriter& out);
     void readItemUse(ItemUse& use, SaveReader& in, std::uint32_t version);

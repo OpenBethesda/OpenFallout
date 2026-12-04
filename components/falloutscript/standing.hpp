@@ -168,6 +168,8 @@ namespace FalloutScript
         virtual double karmaOf(FormId actor) = 0;
         /// Whether the character is evil
         virtual bool isEvil(FormId actor) = 0;
+        /// Whether the player was expelled from the faction (SetPCExpelled: the faction flag 0x8)
+        virtual bool playerExpelled(FormId /*faction*/) { return false; }
     };
 
     /// Gives the commands about standing to the interpreter: GetDisposition, ModDisposition, SetDisposition,

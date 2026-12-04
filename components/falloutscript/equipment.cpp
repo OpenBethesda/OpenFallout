@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "actors.hpp"
 #include "arguments.hpp"
@@ -609,8 +610,14 @@ namespace FalloutScript
         interpreter.setHandler("IsWeaponOut", [&equipment](CallContext& call) {
             return call.mReference != 0 && equipment.weaponDrawn(call.mReference) ? 1.0 : 0.0;
         });
+        // The weapon's animation type goes through the table 0x118A838 (0x5A0A61). Open: the exe answers 1 for an
+        // actor with a process and no weapon (0x5A0A72), which the engine can not tell from a reference that is not one
         interpreter.setHandler("GetWeaponAnimType", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? static_cast<double>(equipment.weaponAnimationType(call.mReference)) : 0.0;
+            static constexpr int numbers[] = { 1, 2, 3, 4, 4, 5, 6, 5, 7, 8, 9, 10, 11, 9 };
+            if (call.mReference == 0 || equipment.weapon(call.mReference) == 0)
+                return 0.0;
+            const std::uint32_t type = equipment.weaponAnimationType(call.mReference);
+            return type < std::size(numbers) ? static_cast<double>(numbers[type]) : 0.0;
         });
         interpreter.setHandler("GetArmorRating", [&equipment](CallContext& call) {
             return call.mReference != 0 ? equipment.armorRating(call.mReference) : 0.0;

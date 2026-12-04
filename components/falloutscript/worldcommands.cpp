@@ -463,7 +463,12 @@ namespace FalloutScript
             world.exitGame();
             return 0.0;
         });
-        interpreter.setHandler("GetDLCCount", [&world](CallContext&) { return static_cast<double>(world.dlcCount()); });
+        // GetDLCCount has no parameter list in the command table, so the parser fails (0x5ACCB9) and the exec gives 0
+        // and returns false (0x5DF970-0x5DF974): the count after it is never reached
+        interpreter.setHandler("GetDLCCount", [](CallContext& call) {
+            call.mFailed = true;
+            return 0.0;
+        });
         interpreter.setHandler("IsGoreDisabled", [&world](CallContext&) { return world.goreDisabled() ? 1.0 : 0.0; });
         interpreter.setHandler("GetPlayerControlsDisabled", [&world](CallContext& call) {
             // Seven flags, each 1 when the call leaves it out
@@ -643,9 +648,10 @@ namespace FalloutScript
         interpreter.setHandler("IsCodeRedeemed", [&state](CallContext& call) {
             return state.codeRedeemed(textOf(call, 0)) ? 1.0 : 0.0;
         });
+        // Writes no result (0x5DDA00)
         interpreter.setHandler("RevokeCode", [&state](CallContext& call) {
             state.revokeCode(textOf(call, 0));
-            return 1.0;
+            return 0.0;
         });
 
         // ---- The commands that are a dummy in the executables ---------------------------------------------------------
