@@ -178,6 +178,11 @@ namespace FalloutScript
         /// The factions the actor is in (the form of the faction and the rank), in the order of the forms. False when
         /// the host can not tell yet what the record says.
         bool factions(FormId actor, std::vector<std::pair<FormId, int>>& result);
+        /// The factions the record of the actor lists, whatever scripts changed since; false when the host can not tell
+        bool recordFactions(FormId actor, std::vector<std::pair<FormId, int>>& result)
+        {
+            return mRecords.initialFactions(actor, result);
+        }
         /// The form the reference was made from; false when the host can not tell
         bool baseOf(FormId reference, FormId& base);
         /// How many characters or creatures made from the base form have died (FalloutNV.exe: a 16-bit count kept for
