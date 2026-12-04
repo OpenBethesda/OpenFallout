@@ -218,6 +218,8 @@ void ESM4::AIPackage::load(ESM4::Reader& reader)
             case ESM::fourCC("PKAM"): // FO3
             case ESM::fourCC("PUID"): // FO3
             case ESM::fourCC("PKW3"): // FO3
+                reader.skipSubRecordData();
+                break;
             case ESM::fourCC("PLD2"):
             {
                 if (subHdr.dataSize != sizeof(PLDT))

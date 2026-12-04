@@ -972,6 +972,11 @@ namespace OFMechanics
             if (follows || teammate)
                 mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), teammate, {} });
         }
+        // 0x973DE0 runs over every actor with a process: a teammate with no package to run has no mind here
+        if (scripts != nullptr)
+            for (const auto& [key, ptr] : mUnminded)
+                if (ptr.isInCell() && ptr.getCellRef().getRefNum().isSet() && scripts->isPlayerTeammate(ptr))
+                    mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), true, {} });
         // 0x8AD27F to 0x8AD318: the line behind each one, its ExtraFollower (0x1D) and theirs; a Follow or Accompany
         // package lists its actor with its target (0x67846D), and the entry goes with that package (0x8BC860)
         for (DoorFollower& leader : mDoorFollowers)
