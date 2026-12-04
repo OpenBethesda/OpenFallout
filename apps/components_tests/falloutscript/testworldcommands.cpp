@@ -81,7 +81,6 @@ namespace
         bool mPad = false;
         bool mPadOff = false;
         bool mGore = false;
-        int mDlc = 0;
         std::uint8_t mControls = 0;
         bool mFirst = true;
         int mExits = 0;
@@ -171,7 +170,6 @@ namespace
         bool padConnected() override { return mPad; }
         bool padDisabled() override { return mPadOff; }
         bool goreDisabled() override { return mGore; }
-        int dlcCount() override { return mDlc; }
         std::uint8_t playerControlsDisabled() override { return mControls; }
         bool playerFirstPerson() override { return mFirst; }
         void exitGame() override { ++mExits; }
@@ -561,10 +559,10 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, the_small_answers_come_from_the_host)
     {
         Runner runner;
-        runner.mWorld.mDlc = 3;
         runner.mWorld.mGore = true;
         runner.mWorld.mFirst = false;
-        EXPECT_EQ(runner.call("GetDLCCount"), 3.0);
+        // No parameter list: the parser fails and the exec gives 0 (0x5DF970)
+        EXPECT_EQ(runner.call("GetDLCCount"), 0.0);
         EXPECT_EQ(runner.call("IsGoreDisabled"), 1.0);
         EXPECT_EQ(runner.call("IsPC1stPerson"), 0.0);
         EXPECT_EQ(runner.call("IsNoHumanGoreExe"), 0.0);

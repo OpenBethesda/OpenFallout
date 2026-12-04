@@ -714,16 +714,20 @@ namespace FalloutScript
         // The scripts of the games give the book and the vigor tester 40 points, and SetSPECIALPoints too
         const Menu book{ { ChargenPage::Special }, specialBookMenu, true };
         const Menu tester{ { ChargenPage::Special }, loveTesterMenu, true };
-        // Without a number the book has 35 points (FalloutNV.exe 0x7C5FB3, Fallout3.exe 0x679590)
-        interpreter.setHandler("ShowSPECIALBookMenu", [&chargen, opened, book](CallContext&) {
-            constexpr int bookPoints = 35;
-            chargen.open(book.mPages, { bookPoints }, book.mNumber, bookPoints, book.mAdd);
-            if (opened)
-                opened();
-            return 0.0;
-        });
+        // Without a number the book and the tester have 35 points (FalloutNV.exe 0x7C5FB3 and 0x7915E3; Fallout3.exe
+        // 0x679590): the parser fails for a command without parameters (0x5ACCB9) and the exec takes its default
+        const auto defaultPoints = [&chargen, opened](const Menu& menu) {
+            return [&chargen, opened, menu](CallContext&) {
+                constexpr int points = 35;
+                chargen.open(menu.mPages, { points }, menu.mNumber, points, menu.mAdd);
+                if (opened)
+                    opened();
+                return 0.0;
+            };
+        };
+        interpreter.setHandler("ShowSPECIALBookMenu", defaultPoints(book));
         interpreter.setHandler("ShowSPECIALBookMenuParams", open(book));
-        interpreter.setHandler("ShowLoveTesterMenu", open(tester));
+        interpreter.setHandler("ShowLoveTesterMenu", defaultPoints(tester));
         interpreter.setHandler("ShowLoveTesterMenuParams", open(tester));
         // These four are what the scripts of the games use to give out the points of SPECIAL and to pick the tags,
         // when the player makes the character and again with each perk that gives a point or a tag
