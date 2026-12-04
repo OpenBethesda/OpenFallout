@@ -627,11 +627,13 @@ namespace
             EXPECT_EQ(setup.mChargen.tagsAllowed(), 2);
         }
         {
-            // with no number, and without the numbers, the games open nothing
+            // with no number, and without the numbers, the games open nothing; ShowChargenMenu has no parameter list,
+            // so its parse fails and it stops the script (0x5D71A6)
             Runner setup;
             ScriptBuilder builder;
-            builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpShowChargenMenu, arguments(0))
-                + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(4)).add(intArg(0))) + end());
+            builder.code(scriptName() + begin(BlockType::OnActivate)
+                + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(4)).add(intArg(0)))
+                + command(OpShowChargenMenu, arguments(0)) + end());
             setup.run(builder);
             EXPECT_FALSE(setup.mChargen.menuOpen());
             EXPECT_EQ(setup.mOpened, 0);

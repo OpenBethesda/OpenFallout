@@ -752,7 +752,12 @@ namespace FalloutScript
                 opened();
             return 0.0;
         };
-        interpreter.setHandler("ShowChargenMenu", numbered);
+        // ShowChargenMenu has no parameter list, so the parser fails and the exec returns false having opened nothing
+        // (FalloutNV.exe 0x5D7197, 0x5D71A6)
+        interpreter.setHandler("ShowChargenMenu", [](CallContext& call) {
+            call.mFailed = true;
+            return 0.0;
+        });
         interpreter.setHandler("ShowChargenMenuParams", numbered);
         interpreter.setHandler("ShowChargenMenuModValues", numbered);
         interpreter.setHandler("ShowTraitMenu", open({ { ChargenPage::Traits }, traitMenu }));
