@@ -98,8 +98,10 @@ namespace FalloutScript::NavMeshPather
     /// (0x9E26D0 sets +8 or +9), or every crossing has it on both sides
     bool crossesDoor(const World& world, const Spot& from, const Point& to, std::uint32_t door);
 
-    /// NV 0x6C8E10 with 0x6C8F50 and 0x6CA0E0: the path from `start` to `goal`, or nothing
-    std::optional<Path> findPath(const World& world, const Request& request, Spot start, Spot goal);
+    /// NV 0x6C8E10 with 0x6C8F50 and 0x6CA0E0: the path from `start` to `goal`, or nothing. With `complete`, a search
+    /// that fails keeps the points it made (0x6CA191: the earlier segments stay) and `complete` tells which it was.
+    std::optional<Path> findPath(
+        const World& world, const Request& request, Spot start, Spot goal, bool* complete = nullptr);
 }
 
 #endif

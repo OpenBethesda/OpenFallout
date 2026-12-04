@@ -294,4 +294,23 @@ namespace
         EXPECT_EQ(eyeNodes(true, 5, true, "Barrel"), (Nodes{ "Barrel", "##ProjectileNode" }));
         EXPECT_EQ(eyeNodes(true, 9, true, ""), (Nodes{ "ProjectileNode", "##ProjectileNode" }));
     }
+
+    TEST(FalloutScriptPathFollowerTest, the_point_along_the_arc_follows_0x6E8790)
+    {
+        // tangents along a straight line make the curve the line itself
+        std::vector<NavMeshSearch::WayPoint> path{ at(0, 0), at(100, 0), at(200, 0) };
+        for (NavMeshSearch::WayPoint& point : path)
+            point.mTangent = { 100.f, 0.f, 0.f };
+        // the rest after the first segment is found on the second, within 10 of the straight distance
+        EXPECT_NEAR(alongArc(path, 0.f, 150.f)[0], 150.f, 10.f);
+        // beyond the path's length: its last point
+        EXPECT_FLOAT_EQ(alongArc(path, 0.f, 250.f)[0], 200.f);
+        // within the tolerance of 10: the point it starts from
+        EXPECT_FLOAT_EQ(alongArc(path, 0.f, 5.f)[0], 0.f);
+        EXPECT_FLOAT_EQ(alongArc(path, 0.5f, 5.f)[0], 50.f);
+        // a start at or past the last point, and a path of one point: the last point; no point, the zero vector
+        EXPECT_FLOAT_EQ(alongArc(path, 2.f, 50.f)[0], 200.f);
+        EXPECT_FLOAT_EQ(alongArc({ at(7, 0) }, 0.f, 50.f)[0], 7.f);
+        EXPECT_FLOAT_EQ(alongArc({}, 0.f, 50.f)[0], 0.f);
+    }
 }

@@ -1910,9 +1910,6 @@ namespace OFScript
         {
             return npcUsesDoor(actor, door, false, false) != NpcDoor::Refused;
         }
-        /// The actor goes through a door to the reference: it is put at the place of the reference, in its cell (the
-        /// cell may not be loaded; the character is there when it is)
-        void goThrough(const OFWorld::Ptr& actor, FalloutScript::FormId reference);
         /// The actor gets up from the furniture it uses (it is where it was: the games play an animation there)
         void leaveFurniture(const OFWorld::Ptr& actor);
         /// Where the actor would stand to use the furniture: the entry of its marker that the record enables, that no
@@ -2236,6 +2233,18 @@ namespace OFScript
         bool isParalyzed(const OFWorld::Ptr& ptr);
         /// The form id the Fallout scripts know the reference by (PlayerRef for the player; 0 for none)
         FalloutScript::FormId formOfReference(const OFWorld::Ptr& ptr) { return scriptReferenceOf(ptr); }
+        /// Whether a script or a blow marked the reference destroyed (GetDestroyed)
+        bool isDestroyedReference(FalloutScript::FormId reference) const
+        {
+            return mReferenceState.isDestroyed(reference);
+        }
+        /// The reference it is linked to (XLKR, GetLinkedRef), 0 for none
+        FalloutScript::FormId linkedReferenceOf(FalloutScript::FormId reference) { return linkedRef(reference, 0); }
+        /// What the conditions on a character read (IsChild and the others), false for a reference that is none
+        bool actorTraitsOf(FalloutScript::FormId reference, FalloutScript::ActorTraits& traits)
+        {
+            return traitsOf(reference, traits);
+        }
         /// What scripts told the actor to do over what its AI would make it do (falloutactorstatus.cpp): SetActorsAI 0
         /// (it does nothing: no package, no fight), SetForceRun and SetForceSneak (the gait it walks with). Any thread.
         bool actorAiOff(const OFWorld::Ptr& ptr);

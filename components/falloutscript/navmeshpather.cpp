@@ -1308,7 +1308,7 @@ namespace FalloutScript::NavMeshPather
         }
     }
 
-    std::optional<Path> findPath(const World& world, const Request& request, Spot start, Spot goal)
+    std::optional<Path> findPath(const World& world, const Request& request, Spot start, Spot goal, bool* complete)
     {
         // NV 0x6C8E2C: the triangles of the request's places are found again (0x6DDBE0)
         start.mTriangle.reset();
@@ -1383,6 +1383,11 @@ namespace FalloutScript::NavMeshPather
         pather.mLast = last - 1;
         const bool ok = pather.stretches();
         pather.tangents(ok);
+        if (complete != nullptr)
+        {
+            *complete = ok;
+            return pather.mPath;
+        }
         // the actor mover keeps a path that stops short when the request lets it (0x9DD84C to 0x9DD884)
         if (ok || (pather.mPath.mPartial && request.mPartial && !pather.mPath.mPoints.empty()))
             return pather.mPath;

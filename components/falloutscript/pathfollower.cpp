@@ -67,10 +67,26 @@ namespace FalloutScript::PathFollower
             return l;
         }
 
-        // The point of segment `i` at `u` from 0 to 1 (NV 0x6E9AB0)
+        // The point of segment `i` at `u`, the basis taken at `u` itself (NV 0x6E9AB0: 0x6E7C40, then 0x6E7D60)
         Point onSegment(const Path& path, int i, float u)
         {
-            return u >= 1.f ? path[i + 1].mLocation.mPoint : pointAt(path, static_cast<float>(i) + u);
+            const float f2 = u * u;
+            const float f3 = f2 * u;
+            const float h01 = -2.f * f3 + 3.f * f2;
+            const float h00 = 1.f - h01;
+            const float h11 = f3 - f2;
+            const float h10 = h11 - f2 + u;
+            const NavMeshSearch::WayPoint& a = path[i];
+            const NavMeshSearch::WayPoint& b = path[i + 1];
+            Point p{};
+            for (int k = 0; k < 3; ++k)
+            {
+                // the height has no tangent (NV 0x6E7DB9)
+                const float ta = k < 2 ? a.mTangent[k] : 0.f;
+                const float tb = k < 2 ? b.mTangent[k] : 0.f;
+                p[k] = h00 * a.mLocation.mPoint[k] + h01 * b.mLocation.mPoint[k] + h10 * ta + h11 * tb;
+            }
+            return p;
         }
 
         // NV 0x6E9AF0 with two chords, as its callers have it
@@ -89,11 +105,11 @@ namespace FalloutScript::PathFollower
             return sum;
         }
 
-        // NV 0x6E9830 forward with the tolerance of 1 its callers give: the point of the segment at the straight
-        // distance from the point at `u`, by halving
-        bool searchSegment(const Path& path, int i, float u, float distance, float& outU, Point& outPoint)
+        // NV 0x6E9830 forward: the point of the segment at the straight distance from the point at `u`, within
+        // `tolerance` (1 from 0x6E7E70, 10 from 0x6E8790), by halving
+        bool searchSegment(
+            const Path& path, int i, float u, float distance, float tolerance, float& outU, Point& outPoint)
         {
-            constexpr float tolerance = 1.f;
             if (!(tolerance < distance))
             {
                 outU = u;
@@ -145,25 +161,7 @@ namespace FalloutScript::PathFollower
         const int i = static_cast<int>(t);
         if (i >= last)
             return path.back().mLocation.mPoint;
-        const float f = t - static_cast<float>(i);
-        // NV 0x6E7C40
-        const float f2 = f * f;
-        const float f3 = f2 * f;
-        const float h01 = -2.f * f3 + 3.f * f2;
-        const float h00 = 1.f - h01;
-        const float h11 = f3 - f2;
-        const float h10 = h11 - f2 + f;
-        const NavMeshSearch::WayPoint& a = path[i];
-        const NavMeshSearch::WayPoint& b = path[i + 1];
-        Point p{};
-        for (int k = 0; k < 3; ++k)
-        {
-            // the height has no tangent (NV 0x6E7DB9)
-            const float ta = k < 2 ? a.mTangent[k] : 0.f;
-            const float tb = k < 2 ? b.mTangent[k] : 0.f;
-            p[k] = h00 * a.mLocation.mPoint[k] + h01 * b.mLocation.mPoint[k] + h10 * ta + h11 * tb;
-        }
-        return p;
+        return onSegment(path, i, t - static_cast<float>(i)); // NV 0x6E7A10
     }
 
     float lengthOf(const Path& path)
@@ -192,7 +190,7 @@ namespace FalloutScript::PathFollower
         while (true)
         {
             float found = 0.f;
-            if (searchSegment(path, segment, u, distance, found, outPoint))
+            if (searchSegment(path, segment, u, distance, 1.f, found, outPoint))
             {
                 outT = found + static_cast<float>(segment);
                 return true;
@@ -204,6 +202,59 @@ namespace FalloutScript::PathFollower
             if (!(segment < n - 2))
                 return end();
         }
+    }
+
+    std::optional<Point> Follower::jumpPoint(
+        const Point& position, float partialMargin, const std::function<bool(const Point&)>& doorOnLine)
+    {
+        if (mRequest.mRadius > 100.f || mPath.empty()) // 0x9E884E, 0x9E8910
+            return std::nullopt;
+        const auto across = [](const Point& a, const Point& b) { return std::hypot(a[0] - b[0], a[1] - b[1]); };
+        // 0x9E8920: 0x9E3C00(128 - d), the waypoint moved on by the straight distance (0x6E7E70)
+        const float first = across(mWaypoint, position);
+        if (128.f > first && mSegment + 1 < static_cast<int>(mPath.size()))
+        {
+            mPrevious = mWaypoint;
+            mStuck = false; // 0x9E5480
+            mStuckTime = 0.f;
+            float t = mT;
+            along(mPath, mT, 128.f - first, t, mWaypoint);
+            mT = t;
+            mSegment = static_cast<int>(mT);
+        }
+        if (64.f > across(mWaypoint, position)) // 0x9E89D2
+            return std::nullopt;
+        if (!(partialMargin <= across(mPath.back().mLocation.mPoint, mWaypoint))) // 0x9E89E1
+            return std::nullopt;
+        if (doorOnLine(mWaypoint)) // 0x9E8A97: 0x6D7490 with DoorInPathFilter(0)
+            return std::nullopt;
+        return mWaypoint;
+    }
+
+    Point alongArc(const Path& path, float t, float distance)
+    {
+        const int n = static_cast<int>(path.size());
+        if (n == 0)
+            return {}; // 0x6E87C4
+        if (!(t < static_cast<float>(n - 1)))
+            return path.back().mLocation.mPoint; // 0x6E8822
+        int segment = static_cast<int>(t);
+        float u = t - static_cast<float>(segment);
+        float length = arc(path, segment, u, 1.f);
+        // 0x6E88E9: on while there is a later segment and the rest is beyond this one
+        while (segment < n - 2 && !(distance <= length))
+        {
+            distance -= length;
+            ++segment;
+            u = 0.f;
+            length = arc(path, segment, 0.f, 1.f);
+        }
+        if (distance >= length)
+            return path.back().mLocation.mPoint; // 0x6E89BE
+        float found = 0.f;
+        Point point{};
+        searchSegment(path, segment, u, distance, 10.f, found, point); // 0x6E89F7; not found, the segment's end
+        return point;
     }
 
     Result Follower::start(Path path, const Start& request, const Actor& actor)

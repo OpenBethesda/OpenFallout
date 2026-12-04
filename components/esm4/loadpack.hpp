@@ -127,6 +127,9 @@ namespace ESM4
         /// (FalloutNV.exe stores it at +4 of the Follow data, 0x671E10, which the row chooser reads, 0x6777B0)
         std::optional<PLDT> mLocation2;
         PTDT mTarget;
+        /// The float after the PTDT of Fallout 3 and New Vegas ([block+0xC], NV 0x84D030): the search radius of a place
+        /// of kind 4 or 5 when it is above 0 (0x6728A0)
+        float mTargetRadius = 0.f;
         DialogueData mDialogue;
         std::vector<CTDA> mConditions;
         std::vector<TargetCondition> mTargetConditions; // CTDA of 28 bytes, and of 20 bytes in Fallout 3

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 
 #include <osg/Math>
@@ -213,5 +214,67 @@ namespace OFMechanics
         osg::Vec3f way = ahead * input.y() + right * input.x();
         way.normalize();
         return way * (speed * amount);
+    }
+
+    bool falloutObjectTypeMatches(const FalloutObjectFacts& facts, std::uint32_t code)
+    {
+        // the rows of the byte table 0x67A130 by form type (asm 0x679E00..0x67A0D5)
+        const auto any = [code](std::initializer_list<std::uint32_t> codes) {
+            for (const std::uint32_t c : codes)
+                if (c == code)
+                    return true;
+            return false;
+        };
+        if (code == 0)
+            return false;
+        switch (facts.mFormType)
+        {
+            case 0x15: // ACTI
+                return code == 1;
+            case 0x18: // ARMO
+                return any({ 2, 0x13, 0x14 });
+            case 0x19: // BOOK
+                return code == 3;
+            case 0x1A: // CLOT
+                return any({ 4, 0x14 });
+            case 0x1B: // CONT
+                return code == 5;
+            case 0x1C: // DOOR
+                return code == 6;
+            case 0x1D: // INGR
+                return code == 7 || (code == 0x12 && facts.mFood);
+            case 0x2F: // ALCH
+                return code == 0x11 || (code == 0x12 && facts.mFood);
+            case 0x1E: // LIGH
+                return code == 8;
+            case 0x1F: // MISC
+            case 0x32:
+            case 0x67:
+            case 0x6C:
+            case 0x73:
+            case 0x74:
+                return code == 9;
+            case 0x26: // FLOR
+                return code == 10;
+            case 0x27: // FURN
+                return code == 11;
+            case 0x28: // WEAP: 0x6450C0 is the types 0..2, 0x4C0C30 the types 3..13
+                return any({ 0xC, 0x13, 0x14 }) || (code == 0x16 && facts.mWeaponType <= 2)
+                    || (code == 0x17 && facts.mWeaponType >= 3 && facts.mWeaponType <= 13);
+            case 0x29: // AMMO
+                return any({ 0xD, 0x13, 0x14 });
+            case 0x2A: // NPC_
+                return any({ 0xE, 0x1C });
+            case 0x2B: // CREA
+                return any({ 0xF, 0x1C });
+            case 0x2E: // KEYM
+                return code == 0x10;
+            case 0x14: // SPEL: 0x406090 range Self, 0x405FE0 Touch, 0x405F30 Target (0x84E3A0, 0x405E40)
+                return code == 0x18 || (code == 0x19 && (facts.mEffectRanges & 4) != 0)
+                    || (code == 0x1A && (facts.mEffectRanges & 2) != 0)
+                    || (code == 0x1B && (facts.mEffectRanges & 1) != 0);
+            default:
+                return false;
+        }
     }
 }

@@ -5661,20 +5661,6 @@ namespace OFScript
         return true;
     }
 
-    void FalloutScripts::goThrough(const OFWorld::Ptr& actor, FalloutScript::FormId reference)
-    {
-        const FalloutScript::FormId user = scriptReferenceOf(actor);
-        Place place;
-        if (user == 0 || !whereIs(reference, place))
-            return;
-        Move move;
-        move.mWhere = place;
-        move.mParts = Move::Cell | Move::PositionX | Move::PositionY | Move::PositionZ | Move::AngleZ;
-        Log(Debug::Info) << "Package: " << FalloutScript::hex(user) << " goes through a door to "
-                         << FalloutScript::hex(reference);
-        askForMove(user, move);
-    }
-
     bool FalloutScripts::useFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture, bool place)
     {
         const FalloutScript::FormId user = scriptReferenceOf(actor);

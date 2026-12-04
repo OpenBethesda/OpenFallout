@@ -30,6 +30,10 @@ namespace FalloutScript::PathFollower
     /// before. False with the end of the path when it is not found.
     bool along(const Path& path, float t, float distance, float& outT, Point& outPoint);
 
+    /// NV 0x6E8790: the point `distance` on from `t` by the length of the curve (two chords a segment, 0x6E9AF0), then
+    /// within 10 units of straight distance on the segment it ends in; the last point when the path is shorter
+    Point alongArc(const Path& path, float t, float distance);
+
     /// NV 0x9A8050 for a character: the nodes of its 3D that it looks from, in the order they are tried; none (or none
     /// found) is where it stands. `weapon` is whether it has one (0x8A1710), `type` the weapon's animation type (the
     /// byte DNAM+0), `embedded` the flag 0x20 of DNAM+0xC and `node` its NNAM.
@@ -204,6 +208,12 @@ namespace FalloutScript::PathFollower
         /// NV 0x9E71B0 at every path search (0x9DB740): circles round the actors near it, which it then ignores a
         /// while (state 3, then 4 on the new path)
         std::vector<NavMeshSearch::AvoidObject> avoidAround(const Actor& actor, float dt, float radius);
+        /// NV 0x9E8800 (the Detailed handler's vfunc 0x74, the first step of the mover's nudge 0x9DE8B0): the waypoint
+        /// that it puts the actor standing at `position` on, after moving it on to 128 units ahead (0x9E3C00), when its
+        /// request's radius is at most 100, the waypoint is at least 64 away on the map and at least `partialMargin`
+        /// (0 for a path that gets there) from the path's end, and `doorOnLine` is false for it; none otherwise
+        std::optional<Point> jumpPoint(
+            const Point& position, float partialMargin, const std::function<bool(const Point&)>& doorOnLine);
 
     private:
         void advance(const Actor& actor); // NV 0x9E3D50

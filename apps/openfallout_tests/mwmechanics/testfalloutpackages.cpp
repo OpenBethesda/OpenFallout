@@ -312,4 +312,39 @@ namespace
         EXPECT_EQ(falloutControlVelocity(0.f, 0.f, 0.f, 100.f), osg::Vec3f());
         EXPECT_EQ(falloutControlVelocity(0.f, 1.f, 0.f, 0.f), osg::Vec3f());
     }
+
+    TEST(FalloutPackagesTest, theObjectTypeCodesOfAPlaceFollowTheExecutablesTable)
+    {
+        FalloutObjectFacts weapon;
+        weapon.mFormType = 0x28;
+        weapon.mWeaponType = 1; // a melee weapon in one hand
+        EXPECT_TRUE(falloutObjectTypeMatches(weapon, 0xC));
+        EXPECT_TRUE(falloutObjectTypeMatches(weapon, 0x13));
+        EXPECT_TRUE(falloutObjectTypeMatches(weapon, 0x16));
+        EXPECT_FALSE(falloutObjectTypeMatches(weapon, 0x17));
+        weapon.mWeaponType = 3; // a pistol
+        EXPECT_TRUE(falloutObjectTypeMatches(weapon, 0x17));
+        EXPECT_FALSE(falloutObjectTypeMatches(weapon, 0x16));
+        weapon.mWeaponType = 14;
+        EXPECT_FALSE(falloutObjectTypeMatches(weapon, 0x17));
+
+        FalloutObjectFacts aid;
+        aid.mFormType = 0x2F;
+        EXPECT_TRUE(falloutObjectTypeMatches(aid, 0x11));
+        EXPECT_FALSE(falloutObjectTypeMatches(aid, 0x12));
+        aid.mFood = true;
+        EXPECT_TRUE(falloutObjectTypeMatches(aid, 0x12));
+
+        FalloutObjectFacts misc;
+        misc.mFormType = 0x73;
+        EXPECT_TRUE(falloutObjectTypeMatches(misc, 9));
+        EXPECT_FALSE(falloutObjectTypeMatches(misc, 0));
+        FalloutObjectFacts npc;
+        npc.mFormType = 0x2A;
+        EXPECT_TRUE(falloutObjectTypeMatches(npc, 0x1C));
+        EXPECT_FALSE(falloutObjectTypeMatches(npc, 0xF));
+        FalloutObjectFacts statics;
+        statics.mFormType = 0x20;
+        EXPECT_FALSE(falloutObjectTypeMatches(statics, 9));
+    }
 }

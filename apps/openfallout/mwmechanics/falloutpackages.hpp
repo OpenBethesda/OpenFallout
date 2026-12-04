@@ -193,6 +193,19 @@ namespace OFMechanics
     /// forward and side from -1 to 1 (forward is where the heading, from the y axis toward the x axis, points; the side
     /// is to its right), at most `speed` together
     osg::Vec3f falloutControlVelocity(float heading, float forward, float side, float speed);
+
+    /// What the object-type codes of a package's place (PLDT kind 5) look at in a base object
+    struct FalloutObjectFacts
+    {
+        int mFormType = 0; // the number of its signature (FalloutNV.exe table 0x1187004)
+        bool mFood
+            = false; // INGR: ENIT flag 0x2 (0x409A30); ALCH: that flag and an effect that is not hostile (0x402A90)
+        std::uint32_t mWeaponType = 0xFFFFFFFF; // WEAP: the animation type of its DNAM ([base+0xF4])
+        std::uint8_t mEffectRanges = 0; // SPEL: bit r for an effect of range r whose MGEF lacks flag 0x400000
+    };
+
+    /// NV 0x679E00: whether a base object is of the type that a code names (0 never matches)
+    bool falloutObjectTypeMatches(const FalloutObjectFacts& facts, std::uint32_t code);
 }
 
 #endif

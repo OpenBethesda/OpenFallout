@@ -2,6 +2,7 @@
 #include "processlists.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -16,6 +17,7 @@
 #include <components/esm4/loadammo.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadbook.hpp>
+#include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loaddoor.hpp>
@@ -24,6 +26,7 @@
 #include <components/esm4/loadimod.hpp>
 #include <components/esm4/loadingr.hpp>
 #include <components/esm4/loadligh.hpp>
+#include <components/esm4/loadmgef.hpp>
 #include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadmstt.hpp>
 #include <components/esm4/loadnpc.hpp>
@@ -108,9 +111,6 @@ namespace OFMechanics
         // A package that scripts wait for and has had no path for this long is logged once (the navigator makes its
         // mesh as the player goes about, and a character in a cell that it does not make one for waits for ever)
         constexpr float pathWaitingReport = 10.f;
-        // A character that has not got to the place of a Travel package that scripts wait for after this many tries
-        // is put there
-        constexpr int failuresBeforeJump = 2;
         // A thrown actor looks for what it meets from this far above its feet
         constexpr float straightKneeHeight = 35.f;
         // A follower asks for a new path when the one it follows has gone this far from where its path ends
@@ -207,6 +207,9 @@ namespace OFMechanics
         };
 
         const ESM4::AIPackage* mPackage = nullptr; // the one that it follows now
+        /// Where it stood when it took that package (extra 0x18, written at every switch, NV 0x90AAEB): the place of
+        /// a package with no place (no PLDT) or one at its current place (kind 2)
+        osg::Vec3f mPackageStart;
         /// The step of its row that it is at (holder +0xC): 0 when the package is set, and only then (0x8C6080, which
         /// leaves it when the package is the same). Only a Follow package has more than one here.
         int mStep = 0;
@@ -274,12 +277,15 @@ namespace OFMechanics
         mutable std::set<const ESM4::AIPackage*> mSkipTold;
         /// How often the character went from one package to another, for the log: a pair that comes back is told
         std::map<std::pair<const ESM4::AIPackage*, const ESM4::AIPackage*>, int> mSwitches;
-        int mFailures = 0; // how many times in a row it has had no way to get to the place of the package
+        /// The failures of its mover's searches (NV 0x9DE490): how many in a row ([mover+0x84]), and when the last
+        /// was and the run began ([+0x7C], [+0x80]), in real milliseconds (GetTickCount, 0x825C00)
+        int mMoverFailures = 0;
+        std::int64_t mMoverLast = 0;
+        std::int64_t mMoverStart = 0;
         osg::Vec3f mRestPlace; // where it stood when it reached it
         osg::Vec3f mDestination;
         /// How it walks its path (NV DetailedActorPathHandler)
         FalloutScript::PathFollower::Follower mFollower;
-        float mPathRetry = 0.f;
 
         // What the scripts were last told of its package (GetCurrentAIProcedure, IsWaiting, GetPackageTarget): told when
         // it changes, for the reference mReported
@@ -392,6 +398,9 @@ namespace OFMechanics
                 if (const ESM4::AIPackage* package = find(saved->mPackage))
                 {
                     mind.mPackage = package;
+                    // shortcut: the start place is not saved, so a loaded game starts from where it stands; save it
+                    // if a package of kind 2 is seen to drift after a load
+                    mind.mPackageStart = mind.position();
                     mind.mNeedsGoal = true;
                     mind.mChangeTold = saved->mChangeTold;
                     // The package goes on with the time it had (a cell that was unloaded, a game that was loaded)
@@ -1208,6 +1217,9 @@ namespace OFMechanics
         /// package names, or the nearest in the cell that has room and is within the radius of the place of the
         /// package. A piece that a character is on its way to has one place less. False when there is none (the
         /// package is not on then), or the package names something that is not furniture.
+        std::optional<osg::Vec3f> placePoint(
+            const Frame& frame, const FalloutActors::Mind& mind, const ESM4::AIPackage& package);
+
         bool findFurniture(const Frame& frame, const FalloutActors::Mind& mind, const ESM4::AIPackage& package,
             FalloutGoal& goal, bool& hasFacing, float& facing)
         {
@@ -1221,18 +1233,11 @@ namespace OFMechanics
                     "it takes an object of type " + std::to_string(package.mTarget.target)
                         + ", of which only furniture (11) is done");
 
-            // Where it looks
-            osg::Vec3f center = mind.mPtr.getCellRef().getPosition().asVec3();
-            if (package.mLocation.type == ESM4::Location_NearCurrent)
-                center = mind.position();
-            else if (package.mLocation.type == ESM4::Location_NearReference)
-            {
-                const OFWorld::Ptr place = OFBase::Environment::get().getWorldModel()->getPtr(
-                    ESM::RefNum(ESM::FormId::fromUint32(package.mLocation.location)));
-                if (place.isEmpty() || !place.getRefData().isEnabled() || !sharesSpace(mind.mPtr, place))
-                    return false;
-                center = place.getRefData().getPosition().asVec3();
-            }
+            // Where it looks: the point of its place (0x675DE0)
+            const std::optional<osg::Vec3f> point = placePoint(frame, mind, package);
+            if (!point)
+                return false;
+            const osg::Vec3f center = *point;
             const float radius
                 = package.mLocation.radius > 0 ? static_cast<float>(package.mLocation.radius) : falloutDefaultSearch;
 
@@ -1376,6 +1381,287 @@ namespace OFMechanics
 
         /// Where the package sends the actor: false when it cannot be done here (the reference it names is not in a
         /// cell that is loaded, or is not where the actor can go)
+        /// What the object-type codes (NV 0x679E00) look at in a base object
+        FalloutObjectFacts objectFacts(const OFWorld::ESMStore& store, const ESM::RefId& base)
+        {
+            FalloutObjectFacts facts;
+            const int type = store.find(base);
+            if (type == 0)
+                return facts;
+            facts.mFormType = FalloutScript::World::formTypeNumber(
+                FalloutScript::World::signatureOfRecordType(static_cast<std::uint32_t>(type)));
+            if (type == ESM4::Ingredient::sRecordId)
+            {
+                // 0x409A10: ENIT flag 0x2 ([base+0xA0])
+                if (const ESM4::Ingredient* record = store.get<ESM4::Ingredient>().search(base))
+                    facts.mFood = (record->mEnchantment.flags & 0x2) != 0;
+            }
+            else if (type == ESM4::Potion::sRecordId)
+            {
+                // 0x402A90: ENIT flag 0x2 ([base+0xBC]) and not every effect hostile (MGEF flag 0x1, 0x404710) or
+                // flagged 0x400000 (0x405E40) (0x405DA0)
+                if (const ESM4::Potion* record = store.get<ESM4::Potion>().search(base);
+                    record != nullptr && (record->mItem.flags & 0x2) != 0)
+                    for (const ESM4::EffectEntry& effect : record->mEffects)
+                    {
+                        const ESM4::MagicEffect* magic
+                            = store.get<ESM4::MagicEffect>().search(ESM::RefId(effect.mBaseEffect));
+                        if (magic != nullptr && (magic->mData.mEffectFlags & 0x400001u) == 0)
+                            facts.mFood = true;
+                    }
+            }
+            else if (type == ESM4::Weapon::sRecordId)
+            {
+                if (const ESM4::Weapon* record = store.get<ESM4::Weapon>().search(base);
+                    record != nullptr && record->mHasGameData)
+                    facts.mWeaponType = record->mGame.mAnimationType;
+            }
+            // a spell (0x14) is never the base of a reference or an item that is carried, so its ranges stay empty
+            return facts;
+        }
+
+        /// Kinds 4 and 5, an object or a type of object (NV 0x923E40 and its callback 0x90E660): the last reference
+        /// that the scan around the actor finds, none when it finds none
+        OFWorld::Ptr searchObject(const Frame& frame, const FalloutActors::Mind& mind, const ESM4::AIPackage& package)
+        {
+            OFWorld::CellStore* here = mind.mPtr.getCell();
+            if (here == nullptr || frame.mScripts == nullptr)
+                return {};
+            const OFWorld::ESMStore& store = *OFBase::Environment::get().getESMStore();
+            const bool byType = package.mLocation.type == ESM4::Location_ObjectType;
+            const std::uint32_t code = byType ? package.mLocation.location : 0;
+            // 0x67F760: a kind 4 form that is not there leaves no key, and then every reference is a candidate
+            const ESM::RefId wanted
+                = byType ? ESM::RefId() : ESM::RefId(ESM::FormId::fromUint32(package.mLocation.location));
+            const bool anything = !byType && store.find(wanted) == 0;
+            // 0x6728A0: a Sandbox has the PLDT radius (0 too); another the float after its PTDT when above 0; else
+            // fAIAcquireObjectDistance (0x11CDEBC)
+            float radius = static_cast<float>(frame.mScripts->gameSetting("fAIAcquireObjectDistance").value_or(4000.0));
+            if (package.mData.type == ESM4::Package_Sandbox)
+                radius = static_cast<float>(package.mLocation.radius);
+            else if (package.mTargetRadius > 0.f)
+                radius = package.mTargetRadius;
+            const osg::Vec3f center = mind.position();
+            // 0x8D40E0: a child (race flag 0x4 at 0x8D41F0) leaves activators, furniture and idle markers (which the
+            // engine does not place) without base flag 0x20000000 alone (0x8859E0)
+            // shortcut: the exe also takes a race whose body models have "child" in their path (0x8D4115..0x8D4178);
+            // every child race of the games has the flag
+            FalloutScript::ActorTraits traits;
+            const bool child
+                = frame.mScripts->actorTraitsOf(frame.mScripts->formOfReference(mind.mPtr), traits) && traits.mChild;
+            const auto baseFlags = [&store](const ESM::RefId& base, int type) -> std::uint32_t {
+                if (type == ESM4::Activator::sRecordId)
+                    if (const ESM4::Activator* record = store.get<ESM4::Activator>().search(base))
+                        return record->mFlags;
+                if (type == ESM4::Furniture::sRecordId)
+                    if (const ESM4::Furniture* record = store.get<ESM4::Furniture>().search(base))
+                        return record->mFlags;
+                return 0;
+            };
+            const auto matches = [&](const ESM::RefId& base) {
+                if (anything)
+                    return true;
+                if (!byType)
+                    return base == wanted;
+                return falloutObjectTypeMatches(objectFacts(store, base), code);
+            };
+            OFWorld::Ptr found;
+            const auto visit = [&](const OFWorld::Ptr& ptr) {
+                // 0x90E672: what is deleted, disabled or flagged 0x4000 is no candidate
+                if (ptr.getCellRef().getCount() <= 0 || ptr.getRefData().isDeletedByContentFile()
+                    || !ptr.getRefData().isEnabled())
+                    return true;
+                if (const ESM4::Reference* record = store.get<ESM4::Reference>().search(ptr.getCellRef().getRefNum());
+                    record != nullptr && (record->mFlags & 0x4000) != 0)
+                    return true;
+                // 0x54DAB4: strictly inside the radius
+                if ((ptr.getRefData().getPosition().asVec3() - center).length2() >= radius * radius)
+                    return true;
+                const ESM::RefId& base = ptr.getCellRef().getRefId();
+                const int type = ptr.getType();
+                if (child && (type == ESM4::Activator::sRecordId || type == ESM4::Furniture::sRecordId)
+                    && (baseFlags(base, type) & 0x20000000) == 0)
+                    return true;
+                const bool actor = type == ESM4::Npc::sRecordId || type == ESM4::Creature::sRecordId;
+                // 0x90E76F: not dead (an actor) or destroyed (anything else, 0x5722C0)
+                const bool gone = actor ? frame.mScripts->isDead(ptr)
+                                        : frame.mScripts->isDestroyedReference(frame.mScripts->formOfReference(ptr));
+                if (matches(base) && !gone)
+                    found = ptr;
+                // 0x90E820: an actor other than the player, or a container, that carries an item that matches and does
+                // not wear it is one too (with no test of death)
+                if ((actor && ptr != frame.mWorld.getPlayerPtr()) || type == ESM4::Container::sRecordId)
+                {
+                    const FalloutScript::FormId holder = frame.mScripts->formOfReference(ptr);
+                    std::vector<std::pair<FalloutScript::FormId, int>> items;
+                    frame.mScripts->actors().items(holder, items);
+                    for (const auto& [item, count] : items)
+                        if (count > (frame.mScripts->equipment().isEquipped(holder, item) ? 1 : 0)
+                            && matches(ESM::RefId(ESM::FormId::fromUint32(item))))
+                            found = ptr;
+                }
+                return true;
+            };
+            // 0x46F280: an interior is its own cell (0x54DA20); outside, the loaded cells of its world space whose
+            // square is nearer than the radius (0x5885F0)
+            // shortcut: the exe walks the cells in rings from the actor's and each cell's list newest first; here the
+            // engine's order of cells and references decides which of several candidates is the last
+            if (!here->isExterior())
+                here->forEach(visit);
+            else
+                for (OFWorld::CellStore* active : frame.mWorld.getActiveCells())
+                {
+                    if (!active->isExterior() || active->getCell()->getWorldSpace() != here->getCell()->getWorldSpace())
+                        continue;
+                    const ESM::ExteriorCellLocation index = active->getCell()->getExteriorCellLocation();
+                    const float x0 = static_cast<float>(index.mX) * 4096.f;
+                    const float y0 = static_cast<float>(index.mY) * 4096.f;
+                    const float dx = std::max({ x0 - center.x(), 0.f, center.x() - (x0 + 4096.f) });
+                    const float dy = std::max({ y0 - center.y(), 0.f, center.y() - (y0 + 4096.f) });
+                    if (dx * dx + dy * dy < radius * radius)
+                        active->forEach(visit);
+                }
+            return found;
+        }
+
+        /// NV 0x6768D0 for a Stay goal: the done test's radius from what the place names (0x676140: a reference, the
+        /// actor itself, or none), and the request's goal radius the same (0x678670)
+        void stayDone(const Frame& frame, const ESM4::AIPackage& package, FalloutGoal& goal,
+            const std::optional<OFWorld::Ptr>& reference, std::int32_t locationRadius)
+        {
+            if (goal.mBehaviour != ESM4::PackageBehaviour::Stay)
+                return;
+            const FalloutTravelTarget target = reference ? travelTargetOf(frame, *reference) : FalloutTravelTarget{};
+            const double minimum = frame.mScripts != nullptr
+                ? frame.mScripts->gameSetting("iAIDistanceRadiusMinLocation").value_or(100.0)
+                : 100.0;
+            goal.mTravel = true;
+            goal.mFurnitureTarget = false;
+            goal.mDoneRadius
+                = falloutTravelRadius(locationRadius, target, static_cast<std::int32_t>(minimum), goal.mPlain);
+            goal.mRadius = static_cast<float>(goal.mDoneRadius);
+        }
+
+        /// Kind 1, a cell (NV 0x675E48): the first of the cell's list at +0xAC, which every reference added to the
+        /// cell goes to the front of (0x548230, 0x548740), so the last one loaded; an exterior cell with none has the
+        /// corner of its square (0x675EAB), an interior one the zero vector. The PLDT radius is 0 (0x67F0A7), so the
+        /// done test takes iAIDistanceRadiusMinLocation, and in that interior cell it is done at once (0x676A1E)
+        /// The point of a cell (0x675E48): see cellPlace; the reference it is the place of, if any
+        std::optional<ESM::RefNum> cellPoint(const ESM4::Cell& cell, osg::Vec3f& point)
+        {
+            const OFWorld::ESMStore& store = *OFBase::Environment::get().getESMStore();
+            // shortcut: the store keeps no load order, so the reference with the highest form ID stands for the last
+            // one the files load; one added while the game runs (a moved actor, a dropped item) would be first in the
+            // exe
+            std::optional<ESM::RefNum> last;
+            point = osg::Vec3f();
+            for (const ESM4::Reference* reference : store.get<ESM4::Reference>().getByCell(ESM::RefId(cell.mId)))
+                if (reference != nullptr && (reference->mFlags & ESM4::Rec_Deleted) == 0
+                    && (!last || reference->mId.toUint32() > last->toUint32()))
+                {
+                    last = ESM::RefNum(reference->mId);
+                    point = reference->mPos.asVec3();
+                }
+            if (!last && cell.isExterior())
+                point = osg::Vec3f(static_cast<float>(cell.mX) * 4096.f, static_cast<float>(cell.mY) * 4096.f, 0.f);
+            if (last)
+            {
+                const OFWorld::Ptr reference = OFBase::Environment::get().getWorldModel()->getPtr(*last);
+                if (!reference.isEmpty())
+                    point = reference.getRefData().getPosition().asVec3();
+            }
+            return last;
+        }
+
+        /// NV 0x675DE0, the point of a package's place by its kind ([pkg+0x2C], 0x678CA0); none when the reference it
+        /// names is not in the actor's space
+        std::optional<osg::Vec3f> placePoint(
+            const Frame& frame, const FalloutActors::Mind& mind, const ESM4::AIPackage& package)
+        {
+            const osg::Vec3f stored = mind.mPtr.getCellRef().getPosition().asVec3(); // 0x87D600, [actor+0x160]
+            std::optional<ESM::RefNum> named;
+            switch (package.mLocation.type)
+            {
+                case ESM4::Location_NearReference: // 0x675EDC
+                    named = ESM::RefNum(ESM::FormId::fromUint32(package.mLocation.location));
+                    break;
+                case ESM4::Location_InCell: // 0x675E48
+                {
+                    osg::Vec3f point;
+                    if (const ESM4::Cell* cell = OFBase::Environment::get().getESMStore()->get<ESM4::Cell>().search(
+                            ESM::RefId(ESM::FormId::fromUint32(package.mLocation.location))))
+                        cellPoint(*cell, point);
+                    return point;
+                }
+                case ESM4::Location_None: // 0x675E0E, 0x56ADD0
+                case ESM4::Location_NearCurrent:
+                    return &package == mind.mPackage ? mind.mPackageStart : mind.position();
+                case ESM4::Location_NearEditorLocation: // 0x675FF2
+                    return stored;
+                case ESM4::Location_ObjectId:
+                case ESM4::Location_ObjectType:
+                {
+                    const OFWorld::Ptr found = searchObject(frame, mind, package);
+                    return found.isEmpty() ? mind.position() : found.getRefData().getPosition().asVec3();
+                }
+                case ESM4::Location_NearLinkedReference: // 0x675F64, 0x675F95
+                {
+                    const FalloutScript::FormId linked = frame.mScripts != nullptr
+                        ? frame.mScripts->linkedReferenceOf(frame.mScripts->formOfReference(mind.mPtr))
+                        : 0;
+                    if (linked == 0)
+                        return stored;
+                    named = ESM::RefNum(ESM::FormId::fromUint32(linked));
+                    break;
+                }
+                default: // 0x675DF4
+                    return osg::Vec3f();
+            }
+            const OFWorld::Ptr place = OFBase::Environment::get().getWorldModel()->getPtr(*named);
+            if (place.isEmpty() || !place.getRefData().isEnabled() || !sharesSpace(mind.mPtr, place))
+                return std::nullopt;
+            return place.getRefData().getPosition().asVec3();
+        }
+
+        bool cellPlace(
+            const Frame& frame, const FalloutActors::Mind& mind, const ESM4::AIPackage& package, FalloutGoal& goal)
+        {
+            const ESM::FormId form = ESM::FormId::fromUint32(package.mLocation.location);
+            const OFWorld::ESMStore& store = *OFBase::Environment::get().getESMStore();
+            const ESM4::Cell* cell = store.get<ESM4::Cell>().search(ESM::RefId(form));
+            goal.mCenter = osg::Vec3f();
+            if (cell == nullptr)
+                return true;
+            const OFWorld::CellStore* here = mind.mPtr.getCell();
+            if (!cell->isExterior() && here != nullptr && here->getCell()->getId() == ESM::RefId(form))
+            {
+                goal.mCenter = mind.position();
+                stayDone(frame, package, goal, std::nullopt, 0);
+                return true;
+            }
+            const std::optional<ESM::RefNum> last = cellPoint(*cell, goal.mCenter);
+            if (last)
+            {
+                const OFWorld::Ptr reference = OFBase::Environment::get().getWorldModel()->getPtr(*last);
+                {
+                    // the pather routes a place in another space through its doors (0x6C9B20)
+                    if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
+                    {
+                        if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
+                            || !frame.mScripts->spaceOfReference(
+                                last->toUint32(), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
+                            return false;
+                        goal.mBehaviour = ESM4::PackageBehaviour::Stay;
+                        goal.mThrough = *last;
+                        goal.mRadius = falloutGoalRadius(0, goal.mBehaviour);
+                        return true;
+                    }
+                }
+            }
+            stayDone(frame, package, goal, std::nullopt, 0);
+            return true;
+        }
+
         bool makeGoal(const Frame& frame, const FalloutActors::Mind& mind, const ESM4::AIPackage& package,
             FalloutGoal& goal, bool& hasFacing, float& facing, FalloutActors::Mind::Following& following)
         {
@@ -1456,68 +1742,125 @@ namespace OFMechanics
                 }
             }
 
-            // Where it was put by the file, which is where most packages are about
-            goal.mCenter = mind.mPtr.getCellRef().getPosition().asVec3();
+            // NV 0x675DE0 (the point) and 0x676140 (the reference) by the kind of the package's place ([pkg+0x2C]
+            // type, 0x678CA0; tables 0x676124, 0x676260); a package without one (no PLDT) has the start position
+            const auto startPosition = [&] {
+                // 0x56ADD0: extra 0x18, rewritten with where it stands at every switch of package (0x90AAEB)
+                return &package == mind.mPackage ? mind.mPackageStart : mind.position();
+            };
+            // 0x87D600: [actor+0x160], where it was made in this run: its place in the file
+            const osg::Vec3f stored = mind.mPtr.getCellRef().getPosition().asVec3();
+            std::optional<ESM::RefNum> named;
+            bool self = false;
             switch (package.mLocation.type)
             {
-                case ESM4::Location_NearReference:
+                case ESM4::Location_NearReference: // 0x675EDC: [loc+8]
+                    named = ESM::RefNum(ESM::FormId::fromUint32(package.mLocation.location));
+                    break;
+                case ESM4::Location_NearLinkedReference: // 0x675F64: the linked reference (extra 0x51, 0x569B80)
                 {
-                    const ESM::RefNum target = ESM::FormId::fromUint32(package.mLocation.location);
-                    const OFWorld::Ptr reference = OFBase::Environment::get().getWorldModel()->getPtr(target);
-                    if (!reference.isEmpty() && !reference.getRefData().isEnabled())
-                        return false;
-                    // A place in another space (a building and the world outside it, the place may be in a cell that
-                    // is not loaded) is gone to on a path through the doors that lead there (NV 0x6C9B20), by the
-                    // TRAVEL step that the package's row begins with (0x8F4375). Once there the goal of its own
-                    // procedure is made (the review takes it when the space changes).
-                    if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
+                    const FalloutScript::FormId linked = frame.mScripts != nullptr
+                        ? frame.mScripts->linkedReferenceOf(frame.mScripts->formOfReference(mind.mPtr))
+                        : 0;
+                    if (linked != 0)
+                        named = ESM::RefNum(ESM::FormId::fromUint32(linked));
+                    else
                     {
-                        if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
-                            || !frame.mScripts->spaceOfReference(
-                                target.toUint32(), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
-                            return false;
-                        goal.mBehaviour = ESM4::PackageBehaviour::Stay;
-                        goal.mThrough = target;
-                        goal.mRadius = falloutGoalRadius(package.mLocation.radius, goal.mBehaviour);
+                        // 0x675F95: an error (string 0x10686D0), and its stored place; the done test has no target
+                        // and takes iAIDistanceRadiusMinLocation (0x676D06)
+                        if (mind.mSkipTold.insert(&package).second)
+                            Log(Debug::Warning)
+                                << "Package " << package.mEditorId << " of " << mind.mPtr.getCellRef().getRefId()
+                                << ": its place is its linked reference, and it has none";
+                        goal.mCenter = stored;
+                        stayDone(frame, package, goal, std::nullopt, package.mLocation.radius);
                         return true;
                     }
-                    goal.mCenter = reference.getRefData().getPosition().asVec3();
-                    if (goal.mBehaviour == ESM4::PackageBehaviour::Stay)
-                    {
-                        // NV 0x6768D0 for the done test, and the same chain for the request's goal radius (0x678670,
-                        // 0x8E76B9); a request to furniture has fAIFurnitureDestinationRadius (0x11CDD0C, 0x8E65C2)
-                        const FalloutTravelTarget target = travelTargetOf(frame, reference);
-                        const double minimum = frame.mScripts != nullptr
-                            ? frame.mScripts->gameSetting("iAIDistanceRadiusMinLocation").value_or(100.0)
-                            : 100.0;
-                        goal.mTravel = true;
-                        goal.mFurnitureTarget = target.mKind == FalloutTravelTarget::Kind::Furniture;
-                        goal.mDoneRadius = falloutTravelRadius(
-                            package.mLocation.radius, target, static_cast<std::int32_t>(minimum), goal.mPlain);
-                        goal.mRadius = goal.mFurnitureTarget
-                            ? static_cast<float>(frame.mScripts != nullptr
-                                    ? frame.mScripts->gameSetting("fAIFurnitureDestinationRadius").value_or(5.0)
-                                    : 5.0)
-                            : static_cast<float>(goal.mDoneRadius);
-                    }
-                    // A character that goes to a piece of furniture goes to the place of its marker where it sits down,
-                    // which is beside the furniture, not to the middle of it
-                    if (frame.mScripts != nullptr && reference.getType() == ESM4::Furniture::sRecordId)
-                    {
-                        float heading = 0.f;
-                        frame.mScripts->furnitureSeat(mind.mPtr, reference, goal.mCenter, heading);
-                    }
-                    if (!isLoaded(frame, mind.mPtr, goal.mCenter))
-                        return false;
-                    hasFacing = goal.mBehaviour == ESM4::PackageBehaviour::Stay;
-                    facing = reference.getRefData().getPosition().rot[2];
                     break;
                 }
+                case ESM4::Location_InCell:
+                    return cellPlace(frame, mind, package, goal);
+                case ESM4::Location_NearEditorLocation: // 0x675FF2: the stored place; 0x6761D5: the actor itself
+                    goal.mCenter = stored;
+                    self = true;
+                    break;
+                case ESM4::Location_ObjectId:
+                case ESM4::Location_ObjectType:
+                {
+                    // 0x675DE0 / 0x676140 kinds 4 and 5: the reference the search found ([proc+0x44]); none, the actor
+                    const OFWorld::Ptr found = searchObject(frame, mind, package);
+                    if (found.isEmpty())
+                    {
+                        goal.mCenter = mind.position();
+                        self = true;
+                    }
+                    else
+                        named = found.getCellRef().getRefNum();
+                    break;
+                }
+                case ESM4::Location_None: // 0x675E0E: no place, the start position; 0x676249: the actor itself
                 case ESM4::Location_NearCurrent:
-                    goal.mCenter = mind.position();
+                    goal.mCenter = startPosition();
+                    self = true;
                     break;
-                default:
-                    break;
+                default: // 0x675DF4: a kind past 6 has the zero vector and no reference (0x6768D0 is never done)
+                    goal.mCenter = osg::Vec3f();
+                    return true;
+            }
+            if (self)
+            {
+                stayDone(frame, package, goal, mind.mPtr, package.mLocation.radius);
+                return true;
+            }
+            {
+                const ESM::RefNum place = *named;
+                const OFWorld::Ptr reference = OFBase::Environment::get().getWorldModel()->getPtr(place);
+                if (!reference.isEmpty() && !reference.getRefData().isEnabled())
+                    return false;
+                // A place in another space (a building and the world outside it, the place may be in a cell that
+                // is not loaded) is gone to on a path through the doors that lead there (NV 0x6C9B20), by the
+                // TRAVEL step that the package's row begins with (0x8F4375). Once there the goal of its own
+                // procedure is made (the review takes it when the space changes).
+                if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
+                {
+                    if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
+                        || !frame.mScripts->spaceOfReference(
+                            place.toUint32(), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
+                        return false;
+                    goal.mBehaviour = ESM4::PackageBehaviour::Stay;
+                    goal.mThrough = place;
+                    goal.mRadius = falloutGoalRadius(package.mLocation.radius, goal.mBehaviour);
+                    return true;
+                }
+                goal.mCenter = reference.getRefData().getPosition().asVec3();
+                if (goal.mBehaviour == ESM4::PackageBehaviour::Stay)
+                {
+                    // NV 0x6768D0 for the done test, and the same chain for the request's goal radius (0x678670,
+                    // 0x8E76B9); a request to furniture has fAIFurnitureDestinationRadius (0x11CDD0C, 0x8E65C2)
+                    const FalloutTravelTarget target = travelTargetOf(frame, reference);
+                    const double minimum = frame.mScripts != nullptr
+                        ? frame.mScripts->gameSetting("iAIDistanceRadiusMinLocation").value_or(100.0)
+                        : 100.0;
+                    goal.mTravel = true;
+                    goal.mFurnitureTarget = target.mKind == FalloutTravelTarget::Kind::Furniture;
+                    goal.mDoneRadius = falloutTravelRadius(
+                        package.mLocation.radius, target, static_cast<std::int32_t>(minimum), goal.mPlain);
+                    goal.mRadius = goal.mFurnitureTarget ? static_cast<float>(frame.mScripts != nullptr
+                                           ? frame.mScripts->gameSetting("fAIFurnitureDestinationRadius").value_or(5.0)
+                                           : 5.0)
+                                                         : static_cast<float>(goal.mDoneRadius);
+                }
+                // A character that goes to a piece of furniture goes to the place of its marker where it sits down,
+                // which is beside the furniture, not to the middle of it
+                if (frame.mScripts != nullptr && reference.getType() == ESM4::Furniture::sRecordId)
+                {
+                    float heading = 0.f;
+                    frame.mScripts->furnitureSeat(mind.mPtr, reference, goal.mCenter, heading);
+                }
+                if (!isLoaded(frame, mind.mPtr, goal.mCenter))
+                    return false;
+                hasFacing = goal.mBehaviour == ESM4::PackageBehaviour::Stay;
+                facing = reference.getRefData().getPosition().rot[2];
             }
             return true;
         }
@@ -2114,6 +2457,143 @@ namespace OFMechanics
                 animation->setAlpha(mind.mAlpha, 1.f);
         }
 
+        /// The water of a point is over it (NV 0x9DE6D8, 0x9DEB14: z at or below the height of 0x45CBC0); never with
+        /// no cell
+        bool underWater(const Frame& frame, const OFWorld::Ptr& ptr, const osg::Vec3f& point)
+        {
+            const NavMeshPather::Spot spot = spotOf(frame, ptr, point);
+            return spot.mCell != 0
+                && point.z() <= frame.mNavMeshes->waterAt(ESM::FormId::fromUint32(spot.mCell), toPoint(point));
+        }
+
+        /// NV 0x9DEDB4 to 0x9DEF11: where the nudge puts it on the path of the new search. A search that found its way
+        /// gives the point a margin short of its end by the length of the curve (0x6E8790 from 0 at L - margin, L the
+        /// straight length 0x6E78D0; the margin 128, or 256 when half its width is above 100; half of L when L is
+        /// shorter); a search that failed gives the last point it made, none when it made none
+        std::optional<osg::Vec3f> nudgePoint(const PathFollower::Path& points, bool complete, float width)
+        {
+            if (!complete)
+                return points.empty() ? std::nullopt : std::optional<osg::Vec3f>(toVec(points.back().mLocation.mPoint));
+            if (points.size() < 2) // 0x9DEDC5
+                return std::nullopt;
+            const float length = PathFollower::lengthOf(points);
+            const float margin = 0.5f * width > 100.f ? 256.f : 128.f; // 0x9DEDE3: 0x1032ADC, else 0x101E704
+            float distance = length - margin;
+            if (distance < 0.f) // 0x9DEE2A
+                distance = 0.5f * length;
+            return toVec(PathFollower::alongArc(points, 0.f, distance));
+        }
+
+        /// NV 0x9DE8B0: a mover that keeps failing moves its actor, when it follows the player and is far from it, or
+        /// its way crosses the surface of water, or it stands off the navmesh
+        void nudge(const Frame& frame, FalloutActors::Mind& mind, const NavMeshSearch::Request& failed,
+            const osg::Vec3f& start, const osg::Vec3f& goal)
+        {
+            // 0x9DE8E5: a handler that still has its path puts the actor on its waypoint itself when it may (0x9E8800;
+            // 0x8BE350 is the second figure of the same bound as 0x8BE280's width, 0x6B05D0 the partial byte)
+            {
+                const NavMeshPather::World world = patherWorld(frame, mind.mPtr);
+                const NavMeshPather::Spot here = spotOf(frame, mind.mPtr, mind.position());
+                const float margin = mind.mPartial ? 0.6f * 2.f * frame.mWorld.getHalfExtents(mind.mPtr).y() : 0.f;
+                if (const std::optional<NavMeshSearch::Point> waypoint
+                    = mind.mFollower.jumpPoint(toPoint(mind.position()), margin,
+                        [&](const NavMeshSearch::Point& to) { return NavMeshPather::crossesDoor(world, here, to, 0); }))
+                {
+                    Log(Debug::Info) << mind.mPtr.getCellRef().getRefId()
+                                     << " cannot get on: its path handler puts it on its waypoint";
+                    frame.mWorld.moveObject(mind.mPtr, toVec(*waypoint)); // 0x9DF010
+                    return;
+                }
+            }
+            const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
+            // 0x8BC7F0: its package is a Follow or Accompany (type 1 or 7) of the player ([process+0x40])
+            const ESM4::AIPackage* package = mind.mPackage;
+            const bool follower = package != nullptr && mind.mFollowing.mPlayer
+                && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany);
+            bool move = false;
+            // 0x9DE96B: the branch to 0x8985D0 needs a Virtual handler (vfunc 0x34 false); a walker here has the
+            // Detailed one (level 0, 0x9DBDC0), so a follower moves when it is at least twice its goal radius from the
+            // player on the map (0x9DEA16 to 0x9DEA4A)
+            if (follower && !player.isEmpty())
+            {
+                const osg::Vec3f across = player.getRefData().getPosition().asVec3() - mind.position();
+                move = 2.f * failed.mGoalRadius <= std::hypot(across.x(), across.y());
+            }
+            // 0x9DEA59: a High process (every walker here): the start and goal on either side of the water
+            // (0x9DEA66 to 0x9DEBDA), or no triangle under it on a loaded navmesh (0x6DD6A0, 0x9DEC04)
+            if (!move)
+                move = underWater(frame, mind.mPtr, start) != underWater(frame, mind.mPtr, goal);
+            if (!move)
+            {
+                NavMeshPather::Spot here = spotOf(frame, mind.mPtr, mind.position());
+                move = !NavMeshPather::resolve(patherWorld(frame, mind.mPtr), here) || !here.mTriangle;
+            }
+            if (!move)
+                return;
+            // 0x9DEC30: a search from the failed request's goal to where it stands, goal radius 10 (0x1017B78), its
+            // radius 0.6 of its width (0x10290B8), run at once (0x6D0900, 0x9DEDA7)
+            NavMeshSearch::Request request = requestOf(frame, mind.mPtr, 10.f);
+            request.mHasStartHeading = false;
+            const NavMeshPather::Spot standing = spotOf(frame, mind.mPtr, mind.position());
+            bool complete = false;
+            const std::optional<NavMeshPather::Path> path = NavMeshPather::findPath(
+                patherWorld(frame, mind.mPtr), request, spotAt(frame, toPoint(goal), standing), standing, &complete);
+            const float width = 2.f * frame.mWorld.getHalfExtents(mind.mPtr).x(); // 0x8BE280 (0x885140)
+            const std::optional<osg::Vec3f> point = path ? nudgePoint(path->mPoints, complete, width) : std::nullopt;
+            if (!point)
+                return;
+            Log(Debug::Info) << mind.mPtr.getCellRef().getRefId() << " cannot get on: its mover moves it to "
+                             << static_cast<int>(point->x()) << "," << static_cast<int>(point->y()) << ","
+                             << static_cast<int>(point->z()) << (follower ? " (it follows the player)" : "");
+            // 0x9DEF14 to 0x9DEFAF: a follower in another cell than the player's is put in the player's cell first
+            if (follower && !player.isEmpty() && player.getCell() != mind.mPtr.getCell())
+                frame.mWorld.moveObject(mind.mPtr, player.getCell(), *point);
+            else
+                frame.mWorld.moveObject(mind.mPtr, *point); // 0x9DF010: its position, then the cell under it
+            stopWalking(mind);
+        }
+
+        /// NV 0x9DE490(1), on every failed search (the mover's state 7, 0x9DC60C): failures less than a window apart
+        /// are counted, and the fourth or later of a run that has lasted the window nudges the actor
+        void moverFailed(const Frame& frame, FalloutActors::Mind& mind, const NavMeshSearch::Request& request,
+            const osg::Vec3f& goal)
+        {
+            // (0x9DE4CA to 0x9DE5F6 is for an actor of process level 3, which does not walk here)
+            const osg::Vec3f start = mind.position(); // the request starts where it stands (+0xC)
+            // 0x9DE5FB: 3 s while it is drawn ([actor+0x11C] & 7, 0x4939D0: not hidden by its occlusion query and not
+            // faded out; here the renderer's cull of the last frame and the fade of a door), else 1.5 s; 1 s when the
+            // start and the goal are on either side of the water (0x9DE774)
+            const OFRender::Animation* animation = frame.mWorld.getAnimation(mind.mPtr);
+            const bool drawn
+                = animation != nullptr && !animation->wasCulled() && (mind.mFade == 0 || mind.mAlpha > 1e-5f);
+            float window = drawn ? 3.f : 1.5f;
+            if (underWater(frame, mind.mPtr, start) != underWater(frame, mind.mPtr, goal))
+                window = 1.f;
+            const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                                         .count();
+            const float sinceLast = static_cast<float>(static_cast<double>(now - mind.mMoverLast) * 0.001);
+            const float sinceStart = static_cast<float>(static_cast<double>(now - mind.mMoverStart) * 0.001);
+            if (!(window > sinceLast)) // 0x9DE7DB: not consecutive, a new run
+            {
+                mind.mMoverFailures = 0;
+                mind.mMoverLast = now;
+                mind.mMoverStart = now;
+            }
+            else if (!(window > sinceStart) && mind.mMoverFailures >= 2) // 0x9DE81C, 0x9DE82E
+            {
+                nudge(frame, mind, request, start, goal);
+                mind.mMoverFailures = 0;
+                mind.mMoverLast = now;
+                mind.mMoverStart = now;
+            }
+            else
+            {
+                ++mind.mMoverFailures;
+                mind.mMoverLast = now;
+            }
+        }
+
         /// One frame of walking to the place, as the path handler of the executables walks it (NV 0x9E0470, 0x9E0A00).
         /// The actor is there within `arrival` units of the place (0: the request's goal radius) and may run.
         Walk walkTo(const Frame& frame, FalloutActors::Mind& mind, const osg::Vec3f& destination, float duration,
@@ -2163,18 +2643,13 @@ namespace OFMechanics
             othersOf(frame, mind, actor);
             if (!mind.mFollower.active())
             {
-                if (mind.mPathRetry > 0.f)
-                {
-                    mind.mPathRetry -= duration;
-                    return Walk::Waiting;
-                }
                 NavMeshSearch::Request request = requestOf(frame, mind.mPtr, arrival);
                 // 0x9DB740 / 0x9DB793: the actors around it go in the request as circles (0x9E71B0)
                 request.mAvoidObjects = mind.mFollower.avoidAround(actor, duration, request.mRadius);
                 std::optional<PathFollower::Path> path = findPath(frame, mind, request, destination, space);
                 if (!path)
                 {
-                    mind.mPathRetry = pathRetryTime;
+                    moverFailed(frame, mind, request, destination);
                     return Walk::Failed;
                 }
                 PathFollower::Start start;
@@ -2211,8 +2686,9 @@ namespace OFMechanics
                 std::optional<PathFollower::Path> path = findPath(frame, mind, request, end, space);
                 if (!path)
                 {
+                    // 0x9DC3F6 before 0x9DC47C: the failure is counted while the old handler still has its path
+                    moverFailed(frame, mind, request, end);
                     mind.mFollower.stop();
-                    mind.mPathRetry = pathRetryTime;
                     return Walk::Failed;
                 }
                 PathFollower::Start start;
@@ -2467,10 +2943,14 @@ namespace OFMechanics
                     mind.mFacing = chosen.mFacing;
                 }
                 mind.mNeedsGoal = false;
-                // A place that the package names by a reference goes with it when something moves the reference, and
-                // a package that looks for furniture follows its choice
+                // A place that is a reference (kinds 0, 4, 5, 6) or a cell's newest one (kind 1) goes with it when
+                // something moves it (0x675DE0 reads it at every update), and a package that looks for furniture
+                // follows its choice
+                const int kind = chosen.mPackage != nullptr ? chosen.mPackage->mLocation.type : -1;
                 if (chosen.mPackage != nullptr
-                    && (chosen.mPackage->mLocation.type == ESM4::Location_NearReference
+                    && (kind == ESM4::Location_NearReference || kind == ESM4::Location_InCell
+                        || kind == ESM4::Location_ObjectId || kind == ESM4::Location_ObjectType
+                        || kind == ESM4::Location_NearLinkedReference
                         || chosen.mGoal.mBehaviour == ESM4::PackageBehaviour::Use))
                 {
                     mind.mHasFacing = chosen.mHasFacing;
@@ -2483,7 +2963,6 @@ namespace OFMechanics
                         mind.mGoal = chosen.mGoal;
                         mind.mFollowing = chosen.mFollowing;
                         mind.mAtGoal = false;
-                        mind.mPathRetry = 0.f;
                         stopWalking(mind);
                     }
                     else if (!(chosen.mGoal.mTarget == mind.mGoal.mTarget)
@@ -2497,7 +2976,6 @@ namespace OFMechanics
                         mind.mGoal.mCenter = chosen.mGoal.mCenter;
                         mind.mGoal.mRadius = chosen.mGoal.mRadius;
                         mind.mAtGoal = false;
-                        mind.mPathRetry = 0.f;
                         stopWalking(mind);
                     }
                 }
@@ -2541,6 +3019,7 @@ namespace OFMechanics
             }
 
             mind.mPackage = chosen.mPackage;
+            mind.mPackageStart = mind.position();
             mind.mStep = 0;
             // (a duration that a script set belongs to the package that was followed)
             mind.mDurationHundredths = 0;
@@ -2554,9 +3033,7 @@ namespace OFMechanics
             mind.mSpoke = false;
             mind.mChangeTold = false;
             mind.mWaitingFor = 0;
-            mind.mFailures = 0;
             mind.mWait = 0.f;
-            mind.mPathRetry = 0.f;
             mind.mNeedsGoal = false;
             stopWalking(mind);
             keepState(mind);
@@ -2669,62 +3146,39 @@ namespace OFMechanics
 
     namespace
     {
-        /// Whether a package that cannot be walked is done by putting the character at its place: those that a quest
-        /// waits for the character to be at
-        bool jumpsToPlace(const ESM4::AIPackage& package)
+        /// NV 0x8E5E90 at 0x8E6B49 to 0x8E6F1C: the TRAVEL step of a package whose mover failed ([mover+0x70],
+        /// 0x915EF0) stops the mover and goes on to the next step of its row (0x288 = 0x91ECF0 adds 1), unless the
+        /// package has the PKDT flag 0x2, or 0x4 with the type Travel ([pkg+0x1C] 0x8B1FF0, 0x67EFD0; [pkg+0x20] 6):
+        /// then it keeps the step and asks again. Travel's row 0 has only TRAVEL, so the next step is its end (DONE);
+        /// every other row goes on with its next step where the actor stands. True when it goes on.
+        /// shortcut: a Find package's row (0 to 3) hangs on its data (0x6777B0 type 0, not read); it is taken to have a
+        /// step after TRAVEL, as rows 1 to 3 do
+        bool travelFailed(const Frame& frame, FalloutActors::Mind& mind)
         {
-            switch (ESM4::packageBehaviour(package.mData.type))
+            const ESM4::AIPackage* package = mind.mPackage;
+            if (package == nullptr)
+                return false;
+            const bool travel = package->mData.type == ESM4::Package_Travel;
+            const bool keeps = (package->mData.flags & 0x2u) != 0 || ((package->mData.flags & 0x4u) != 0 && travel);
+            Log(hasEvents(*package) ? Debug::Info : Debug::Verbose)
+                << "Package " << package->mEditorId << " of " << mind.mPtr.getCellRef().getRefId()
+                << ": no way to get there ("
+                << (walker(frame.mWorld, mind.mPtr) == nullptr ? "it cannot walk" : "the navigator has no path")
+                << (mind.mPathStatus.empty() ? "" : ": " + mind.mPathStatus) << "; from "
+                << static_cast<int>(mind.position().x()) << "," << static_cast<int>(mind.position().y()) << ","
+                << static_cast<int>(mind.position().z()) << " to " << static_cast<int>(mind.mGoal.mCenter.x()) << ","
+                << static_cast<int>(mind.mGoal.mCenter.y()) << "," << static_cast<int>(mind.mGoal.mCenter.z()) << ")"
+                << (keeps           ? ", it asks again"
+                           : travel ? ", the package is done"
+                                    : ", it goes on from here");
+            if (keeps)
+                return false;
+            if (travel)
             {
-                case ESM4::PackageBehaviour::Use:
-                case ESM4::PackageBehaviour::Escort:
-                    return true;
-                case ESM4::PackageBehaviour::Talk:
-                    return package.mLocation.type == ESM4::Location_NearReference;
-                default:
-                    return package.mData.type == ESM4::Package_Travel;
+                markDone(frame, mind, *package);
+                return false;
             }
-        }
-
-        /// A character that has a package that tells scripts what happens to it cannot get to its place: that is
-        /// logged, and a Travel package that it has failed twice is done by putting the character at the place, since a
-        /// quest waits for it (the way may be one that the navigator does not know, or the character cannot walk)
-        // shortcut: the exe puts no one at its place. A package whose mover failed ([mover+0x70]) and that has neither
-        // PKDT bit 2 nor 4 goes to the last step of its row (0x8E7769 to 0x8E77BC); the mover, after 3 failures within
-        // 3 s (1.5 s or 1 s in cases), moves a far follower of the player, an actor across water from its goal or one
-        // off the navmesh 128 (256 large) units along a path from its goal (0x9DE490, 0x9DE8B0; R46 Q4)
-        void failToGetThere(const Frame& frame, FalloutActors::Mind& mind)
-        {
-            const ESM4::AIPackage& package = *mind.mPackage;
-            ++mind.mFailures;
-            // The way to a door is the one that is not known: the character goes through it as well
-            const bool jump = mind.mFailures >= failuresBeforeJump
-                && (jumpsToPlace(package) || !mind.mGoal.mThrough.isZeroOrUnset());
-            Log(Debug::Info) << "Package " << package.mEditorId << " of " << mind.mPtr.getCellRef().getRefId()
-                             << ": no way to get there ("
-                             << (walker(frame.mWorld, mind.mPtr) == nullptr ? "it cannot walk"
-                                                                            : "the navigator has no path")
-                             << (mind.mPathStatus.empty() ? "" : ": " + mind.mPathStatus) << "; from "
-                             << static_cast<int>(mind.position().x()) << "," << static_cast<int>(mind.position().y())
-                             << "," << static_cast<int>(mind.position().z()) << " to "
-                             << static_cast<int>(mind.mGoal.mCenter.x()) << ","
-                             << static_cast<int>(mind.mGoal.mCenter.y()) << ","
-                             << static_cast<int>(mind.mGoal.mCenter.z()) << ")" << (jump ? ", put there" : "");
-            if (!jump)
-                return;
-            // a place in another space: it is put at the place's reference, in its cell
-            if (!mind.mGoal.mThrough.isZeroOrUnset() && frame.mScripts != nullptr)
-            {
-                frame.mScripts->goThrough(mind.mPtr, mind.mGoal.mThrough.toUint32());
-                mind.mWait = 0.f;
-                return;
-            }
-            osg::Vec3f place = mind.mGoal.mCenter;
-            place.z() = groundHeight(frame.mWorld, place);
-            frame.mWorld.moveObject(mind.mPtr, place);
-            mind.mAtGoal = true;
-            mind.mRestPlace = mind.position();
-            mind.mWait = 0.f;
-            finishTravel(frame, mind);
+            return true;
         }
 
         /// NV 0x6768D0, the done test of a TRAVEL package, for a Stay goal near a reference (the dispatcher 0x90B029
@@ -2761,7 +3215,6 @@ namespace OFMechanics
             const auto arrive = [&] {
                 mind.mAtGoal = true;
                 mind.mRestPlace = mind.position();
-                mind.mFailures = 0;
                 stopWalking(mind);
                 return true;
             };
@@ -2785,21 +3238,12 @@ namespace OFMechanics
                     }
                     mind.mAtGoal = true;
                     mind.mRestPlace = mind.position();
-                    mind.mFailures = 0;
                     stopWalking(mind);
                     return true;
                 case Walk::Failed:
-                    // It cannot get there; it tries again after a while
                     stopWalking(mind);
-                    mind.mWait = giveUpTime;
-                    // A character that cannot walk to a piece of furniture is put on it whatever the package tells
-                    // scripts: they read whether it sits
-                    if (mind.mPackage != nullptr
-                        && (hasEvents(*mind.mPackage) || mind.mGoal.mBehaviour == ESM4::PackageBehaviour::Use
-                            || !mind.mGoal.mThrough.isZeroOrUnset()))
-                        failToGetThere(frame, mind);
-                    else
-                        ++mind.mFailures;
+                    if (travelFailed(frame, mind))
+                        return arrive();
                     return false;
                 case Walk::Waiting:
                     mind.mPathWaiting += duration;
@@ -2848,19 +3292,10 @@ namespace OFMechanics
 
             if (!mind.mAtGoal)
             {
-                // Only a place that a reference names is gone to; otherwise the character is where it talks from. One
-                // that cannot get to the place talks from where it is, as a Travel package is done by putting the
-                // character there: a quest waits for it
-                if (package->mLocation.type != ESM4::Location_NearReference)
-                    mind.mAtGoal = true;
-                else if (!goToPlace(frame, mind, duration))
-                {
-                    if (mind.mFailures < failuresBeforeJump)
-                        return;
-                    mind.mAtGoal = true;
-                    mind.mFailures = 0;
-                    mind.mWait = 0.f;
-                }
+                // Its row begins with TRAVEL to its place of any kind (0xa: TRAVEL, DIALOGUE_ACTIVATE, WAIT, DIALOGUE);
+                // when that fails it talks from where it stands (travelFailed)
+                if (!goToPlace(frame, mind, duration))
+                    return;
             }
 
             if (mind.mSpoke)
@@ -2887,9 +3322,9 @@ namespace OFMechanics
             const float distance = mind.mFollowing.mDistance;
             const float away = distanceByFloor(mind.position(), target);
             // The games walk a Say To package up to the player; any other talk starts where the character is once it
-            // has been to its place. One that cannot get to the player says what it came to say from where it is.
-            const bool approach = package->mDialogue.mType == ESM4::AIPackage::DialogueData::SayTo
-                && mind.mFollowing.mPlayer && mind.mFailures < failuresBeforeJump;
+            // has been to its place
+            const bool approach
+                = package->mDialogue.mType == ESM4::AIPackage::DialogueData::SayTo && mind.mFollowing.mPlayer;
             if (approach && falloutFollowMoves(away, distance, mind.mWalking))
             {
                 // The one it talks to has gone on: the path is made again
@@ -2901,16 +3336,8 @@ namespace OFMechanics
                 switch (walkTo(frame, mind, mind.mDestination, duration, distance, falloutFollowRuns(away, distance)))
                 {
                     case Walk::Arrived:
-                        stopWalking(mind);
-                        mind.mFailures = 0;
-                        break;
                     case Walk::Failed:
                         stopWalking(mind);
-                        mind.mWait = pathRetryTime;
-                        if (hasEvents(*package))
-                            failToGetThere(frame, mind);
-                        else
-                            ++mind.mFailures;
                         break;
                     default:
                         break;

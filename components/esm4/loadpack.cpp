@@ -111,7 +111,13 @@ void ESM4::AIPackage::load(ESM4::Reader& reader)
                 else
                 {
                     reader.get(mTarget); // TES4
-                    reader.skipSubRecordData(subHdr.dataSize - sizeof(mTarget));
+                    std::uint32_t rest = subHdr.dataSize - sizeof(mTarget);
+                    if (rest >= sizeof(mTargetRadius))
+                    {
+                        reader.get(mTargetRadius);
+                        rest -= sizeof(mTargetRadius);
+                    }
+                    reader.skipSubRecordData(rest);
                     // Only a reference (0) and an object ID (1) are form IDs; 2 is an object type.
                     if (mTarget.type == 0 || mTarget.type == 1)
                         reader.adjustFormId(mTarget.target);
