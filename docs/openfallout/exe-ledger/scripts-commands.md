@@ -31,11 +31,11 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1010 | ModActorValue | `actorvalues.cpp:328` | `0x5BDE40` |  | `0x521C00` |  | 126 | open (partly fixed in ba454b84ea) | whole number; Karma/XP refused; AI values left (0x880ca1) fixed; Fatigue below fMinFatigue (0x881139) not modelled |
 | 0x1011 | SetAtStart | `worldcommands.cpp:346` | `0x5C0BF0` |  | `0x522C30` |  | 0 | confirmed | G8: non-actors: start := current pose; actors UNREAD |
 | 0x1012 | GetCurrentTime | `objectcommands.cpp:152` | `0x5C0DB0` | `0x59C8E0` | `0x522E90` | `0x50F250` | 431 | confirmed | G1: GameHour global value, 12.0 if the global is missing |
-| 0x1013 | PlayGroup | `animationcommands.cpp:83` | `0x5C0DF0` |  | `0x532690` |  | 1951 | unread | G3: big function (0x5c0df0), table 0x11977d8 stride 0x24 |
+| 0x1013 | PlayGroup | `animationcommands.cpp:83` | `0x5C0DF0` |  | `0x532690` |  | 1951 | differs (open) | G12: the flag is an ease-in of flag/10 s (0x5C10AA, 0x101FFA0); an actor gets action 0xE (0x8A73E0) and its anim system picks the group; a non-actor stops same-named sequences then activates (0x47AAB0); OPEN: 0x897910, 0xA34F20 |
 | 0x1014 | LoopGroup | `switches.cpp:33` | `0x5C11F0` |  | `0x522ED0` |  | 0 | missing feature | G7: exe sets an animation loop count; engine ignores |
 | 0x1015 | SkipAnim | `switches.cpp:34` | `0x5C1710` |  | `0x522F80` |  | 0 | missing feature | G7: exe forces the animation to its end; engine ignores |
 | 0x1016 | StartCombat | `combatcommands.cpp:151` | `0x5C1750` |  | `0x522FC0` |  | 1329 | differs (open) | G4: exe has "in conversation" refusal and ends player dialogue; engine rejects actor==target and unconscious, which the exe does not at this layer (C+H) |
-| 0x1017 | StopCombat | `combatcommands.cpp:155` | `0x5C1A50` |  | `0x5231D0` |  | 461 | unread | G4: exe sets byte [target+0x125]=1 and removes extra-data 0x35; no immediate target clear seen. Consumers of +0x125 / extra 0x35 not read |
+| 0x1017 | StopCombat | `combatcommands.cpp:155` | `0x5C1A50` |  | `0x5231D0` |  | 461 | differs (open) | G12: sets [target+0x125] = 1 and drops extra 0x35 only; combat ends through the AI, not at once (0x5C1A50); FightAI is #290's |
 | 0x1018 | GetScale | `placementcommands.cpp:125` | `0x5C1B60` | `0x59C930` | `0x523270` | `0x50F2A0` | 7 | confirmed | G5: raw `[ref+0x3C]` |
 | 0x1019 | IsMoving | `actorstatus.cpp:388` | `0x5D7940` | `0x5A40D0` | `0x52D860` | `0x513100` | 1 | confirmed | G9: flags&0xF -> 1,2,3,4 |
 | 0x101A | IsTurning | `actorstatus.cpp:392` | `0x5D7990` | `0x5A4160` | `0x52D8B0` | `0x513170` | 0 | confirmed | G9: flags&0x30 -> 1,2 |
@@ -49,7 +49,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1022 | Disable | `objectcommands.cpp:49` | `0x5C45E0` |  | `0x523D40` |  | 5218 | differs (open) | G1: same refusal; also skips an already-disabled or flag-0x4000 ref |
 | 0x1023 | GetDisabled | `objectcommands.cpp:61` | `0x5C48C0` | `0x59CF50` | `0x523EB0` | `0x50F2F0` | 1341 | confirmed | G1: (disabled flag and not pending-enable) or pending-disable; engine applies at once |
 | 0x1024 | MenuMode | `messagecommands.cpp:69` | `0x5C4240` | `0x59C380` | `0x523A90` | `0x50EE80` | 19 | unread | G5: eval calls 0x702360/0x702450/0x702680, not read |
-| 0x1025 | PlaceAtMe | `objectcommands.cpp:94` | `0x5C4A70` |  | `0x53CA20` |  | 1270 | unread | G1: exec reads count/distance/direction/scale, builds in 0x5C4B30; rules not fully read |
+| 0x1025 | PlaceAtMe | `objectcommands.cpp:94` | `0x5C4A70` |  | `0x53CA20` |  | 1270 | differs (open) | G12: result is the last reference placed (engine: first); objects after the first go on a 100-unit 8-point ring; count <= 0 places nothing, no cap; leveled lists 0x2C/0x2D at the placer's level; direction 0 front, 1 back, 2 and 3 sides, only with 3D (0x5C4A70/0x5C4B30) |
 | 0x1026 | PlaySound | `presentation.cpp:71` | `0x5C21E0` |  | `0x523590` |  | 689 | confirmed | G6: non-positional play, reference ignored; second optional int changes the flag word (0x5C2257-0x5C2273), meaning UNREAD |
 | 0x1027 | GetDisease | `actorstatus.cpp:622` | `0x5C67E0` | `0x59D250` | `0x5246F0` | `0x50F530` | 0 | confirmed | G9: eval only clears result (0) |
 | 0x1028 | GetVampire | `switches.cpp:141` | `0x5C6800` | `0x59D2A0` | `0x524710` | `0x50F570` | 0 | confirmed | G7: always 0 (0x47C850 returns 0) |
@@ -57,7 +57,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x102A | SameFaction | `standing.cpp:384` | `0x5C6840` | `0x59D400` | `0x524750` | `0x514490` | 0 | unread | G10: not individually verified; exec 0x5C6840 eval 0x59D400; engine components/falloutscript/standing.cpp:384 |
 | 0x102B | SameRace | `standing.cpp:406` | `0x5C68A0` | `0x59D540` | `0x5247B0` | `0x50F630` | 0 | unread | G10: not individually verified; exec 0x5C68A0 eval 0x59D540; engine components/falloutscript/standing.cpp:406 |
 | 0x102C | SameSex | `standing.cpp:409` | `0x5C6900` | `0x59D610` | `0x524810` | `0x50F6B0` | 0 | unread | G10: not individually verified; exec 0x5C6900 eval 0x59D610; engine components/falloutscript/standing.cpp:409 |
-| 0x102D | GetDetected | `combatcommands.cpp:177` | `0x5C69F0` | `0x59D6E0` | `0x5248D0` | `0x50F740` | 171 | unread | G4: exe result = (0x8A0D10 detection value > 0); 670-line function not read; engine rule lives in falloutscripts.cpp (H) |
+| 0x102D | GetDetected | `combatcommands.cpp:177` | `0x5C69F0` | `0x59D6E0` | `0x5248D0` | `0x50F740` | 171 | differs (open) | G12: the AI's cached detection level of B in A's process (vfunc 0x504) > 0; -100 when A or B is 8192 or more from the player (0x8A0D10); no roll by the command |
 | 0x102E | GetDead | `actors.cpp:654` | `0x5C6A50` | `0x59D840` | `0x524930` | `0x50F840` | 3438 | confirmed | G2: life state 1 (dying) or 2 (dead) via 0x8844F0(true); only for actors |
 | 0x102F | GetItemCount | `actors.cpp:620` | `0x5C6A70` | `0x59D8E0` | `0x524950` | `0x514560` | 3534 | differs (open) | G2: exe: form-list argument sums members, result is abs(), negative base counts count as positive, works on CONT refs too; engine has no form-list sum |
 | 0x1030 | GetGold | none | `0x5C6DF0` | `0x59DBE0` | `0x524C30` | `0x50F8B0` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
@@ -74,10 +74,10 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x103C | GetFactionRankDifference | `standing.cpp:345` | `0x5C72E0` | `0x59E510` | `0x5250F0` | `0x50FD40` | 6 | unread | G10: not individually verified; exec 0x5C72E0 eval 0x59E510; engine components/falloutscript/standing.cpp:345 |
 | 0x103D | GetAlarmed | `crime.cpp:999` | `0x5C7350` | `0x59E650` | `0x525160` | `0x50FE20` | 1 | unread | G10: not individually verified; exec 0x5C7350 eval 0x59E650; engine components/falloutscript/crime.cpp:999 |
 | 0x103E | IsRaining | `queries.cpp:38` | `0x5C73B0` | `0x59E8E0` | `0x5251C0` | `0x514980` | 26 | confirmed | G7: both weather branches, constants and directions match |
-| 0x103F | GetAttacked | `combatcommands.cpp:188` | `0x5C7490` | `0x59EC30` | `0x5252A0` | `0x50FEA0` | 0 | unread | G4: exe: process byte +0x1DA (vfunc 0x470 -> 0x4F0); writers at 0x91430E, 0x91509F, 0x922B6D, 0x9261EB, 0x92823E, 0x76566D, 0x765ED7 not read |
+| 0x103F | GetAttacked | `combatcommands.cpp:188` | `0x5C7490` | `0x59EC30` | `0x5252A0` | `0x50FEA0` | 0 | confirmed | G12: process byte +0x1DA, set on hits (0x898EA4/0x898EC7), cleared by StopCombat and reset (0x59EC30) |
 | 0x1040 | GetIsCreature | `actortraits.cpp:57` | `0x5C74B0` | `0x59ECC0` | `0x5252C0` | `0x50FF10` | 153 | confirmed | G2: base form type == 0x2B; (template follow is OPEN) |
 | 0x1041 | GetLockLevel | `referencestate.cpp:121` | `0x5C4900` | `0x59D100` | `0x523EF0` | `0x50F430` | 11 | differs (open) | G6: exe adds a leveled-lock term and caps at 99; terminals use a different formula and -1 when unlocked |
-| 0x1042 | GetShouldAttack | `combatcommands.cpp:191` | `0x5C74D0` | `0x59ED30` | `0x5252E0` | `0x50FF60` | 11 | open (partly fixed in 44f4059049) | answers 100 (0x59ee39) fixed; the decision 0x8b06d0 is unread and the engine's rule stays until it is read |
+| 0x1042 | GetShouldAttack | `combatcommands.cpp:191` | `0x5C74D0` | `0x59ED30` | `0x5252E0` | `0x50FF60` | 11 | differs (open) | G12: 100 or 0 by aggression x faction relation (0 never, 1 enemy, 2 enemy+neutral, 3 all), follower and player rules; already fighting (0x992640) gives 0 (0x8B06D0) |
 | 0x1043 | GetInCell | `objectcommands.cpp:71` | `0x5C7530` | `0x59EF60` | `0x525340` | `0x5100C0` | 2853 | differs (open) | G1: exe compares the cell FULL name prefix (case-insensitive), engine uses editor id |
 | 0x1044 | GetIsClass | `actortraits.cpp:48` | `0x5C7730` | `0x59F180` | `0x525540` | `0x510230` | 4 | confirmed | G2: base must be NPC_ (0x2A), param type 7, compares `[base+0x130]` |
 | 0x1045 | GetIsRace | `actortraits.cpp:43` | `0x5C7890` | `0x59F240` | `0x525600` | `0x5102B0` | 50 | confirmed | G2: base must be NPC_, param type 0xC, compares race `[base+0x110]` |
@@ -149,8 +149,8 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1088 | GetIsReference | `objectcommands.cpp:115` | `0x5C7DA0` | `0x59FBB0` | `0x525B00` | `0x510810` | 832 | confirmed | G1: thisObj and param non-null and equal |
 | 0x1089 | SetFactionRank | `actors.cpp:677` | `0x5C7E60` |  | `0x525BC0` |  | 189 | differs (fixed in 5f55ee5b3d) | rank is a signed byte; below -1 the record decides membership (0x436F20; 0x436F80; 0x8B8E90) |
 | 0x108A | ModFactionRank | `standing.cpp:359` | `0x5C7F10` |  | `0x525C60` |  | 0 | unread | G10: not individually verified; exec 0x5C7F10; engine components/falloutscript/standing.cpp:359 |
-| 0x108B | KillActor | `actors.cpp:660` | `0x5BE2A0` |  | `0x522030` |  | 1284 | differs (open) | G2: exe refuses when 0x8BD700 says protected (flag 0x80000000, 0x8ACE90, or child); essential flag is not tested; kill may be queued; engine rule "essential does not die" is not in the exe gate |
-| 0x108C | ResurrectActor | `actorvalues.cpp:407` | `0x5BE5E0` |  | `0x531AA0` |  | 545 | open (partly fixed in ba454b84ea) | health back only when the argument is 1 (0x5be660) fixed; the rest of 0x89f780 not read |
+| 0x108B | KillActor | `actors.cpp:660` | `0x5BE2A0` |  | `0x522030` |  | 1284 | differs (open) | G12: gate 0x8BD700 = base flag bit 31 OR ghost (process flag 0x10000000 / extra 0x1F) OR child; an essential actor is handled in 0x89D900 (bEssentialTakeNoDamage: healed to 0.3 x base, never dies) |
+| 0x108C | ResurrectActor | `actorvalues.cpp:407` | `0x5BE5E0` |  | `0x531AA0` |  | 545 | open (partly fixed in ba454b84ea) | argument == 1 restores health and skips the rest (confirmed); with any other argument 0x89F780 clears the +0xD0/+0xE0 lists, rebuilds the process and runs a placement switch (0x9334B0); 0x906DC0, 0x43FCD0 unread |
 | 0x108D | IsTalking | `dialogue.cpp:656` | `0x5CC3A0` | `0x5A1150` | `0x5281E0` | `0x511490` | 35 | differs (open) | G9: exe = actor speaking flag / process voice state, engine = dialogue UI speaker |
 | 0x108E | GetWalkSpeed | `actorstatus.cpp:423` | `0x5CC3D0` | `0x59C860` | `0x528200` | `0x50F1F0` | 0 | unread | G9: value comes from 0x884DC0/0x884E30 cached-values path; host gait value not proven |
 | 0x108F | GetCurrentAIProcedure | `actorstatus.cpp:452` | `0x5CC400` | `0x5A1210` | `0x528220` | `0x511510` | 47 | differs (open) | G9: package type 37 stage 1 depends on process vfunc 0x274; engine fixed 45 |
@@ -161,8 +161,8 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1094 | GetCurrentWeatherPercent | `worldcommands.cpp:424` | `0x5C7410` | `0x59EB60` | `0x525220` | `0x514A40` | 0 | differs (open) | G8: exe returns sky+0xF4 even with no weather; engine 0 |
 | 0x1095 | GetIsCurrentWeather | `worldcommands.cpp:421` | `0x5C7430` | `0x59EBB0` | `0x525240` | `0x514A90` | 2 | confirmed | G8: edge: a non-weather argument equals 'no weather' |
 | 0x1096 | IsContinuingPackagePCNear | `switches.cpp:37` | `0x5CC4C0` | `0x5A1A40` | `0x5282A0` | `0x511AD0` | 0 | missing feature | G7: exe returns process vfunc 0x4E0 result; engine always 0 |
-| 0x1097 | AddScriptPackage | `packagecommands.cpp:17` | `0x5CC4F0` |  | `0x5282C0` |  | 1483 | unread | G3: needs process; list order/priority rules not decoded |
-| 0x1098 | RemoveScriptPackage | `packagecommands.cpp:23` | `0x5CC7C0` |  | `0x528490` |  | 310 | unread | G3: exe works on the CURRENT package, not a "last added" stack (partly read) |
+| 0x1097 | AddScriptPackage | `packagecommands.cpp:17` | `0x5CC4F0` |  | `0x5282C0` |  | 1483 | differs (open) | G12: needs an actor with a process; the old package is kept with flag 0x800 and the new one is made current at once (0x5CC4F0) |
+| 0x1098 | RemoveScriptPackage | `packagecommands.cpp:23` | `0x5CC7C0` |  | `0x528490` |  | 310 | unread | G12: removes the current package after stopping combat; which package is removed needs 0x5AC750 |
 | 0x1099 | CanHaveFlames | none | `0x5CC910` | `0x5A1AD0` | `0x528570` | `0x514F30` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x109A | HasFlames | none | `0x5CC940` | `0x5A1B80` | `0x528590` | `0x511B40` | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x109B | AddFlames | none | `0x5CC970` |  | `0x5285B0` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
@@ -183,7 +183,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x10AA | GetDayOfWeek | `objectcommands.cpp:154` | `0x5CD570` | `0x5A1D80` | `0x528D00` | `0x511CE0` | 83 | differs (fixed in a572ae4dbb) | days passed truncated to a whole number then mod 7 (0x867EF0) |
 | 0x10AB | IgnoreCrime | `objectstate.cpp:338` | `0x5DB3F0` |  | `0x52FA80` |  | 244 | confirmed | G6: Actor only, arg > 0, Character byte +0x144 (0x87D630) |
 | 0x10AC | GetTalkedToPCParam | `dialogue.cpp:654` | `0x5C6F50` | `0x59E0F0` | `0x524D90` | `0x50FB60` | 0 | differs (open) | G9: eval ignores param1 when a subject exists; exec passes param with subject 0 |
-| 0x10AD | RemoveAllItems | `actors.cpp:625` | `0x5B5690` |  | `0x51E520` |  | 98 | unread | G2: exe: needs a container-changes object, then 0x4CE380(changes, thisObj, dest, ...) (1683 lines) and a player notify; inner rules not read |
+| 0x10AD | RemoveAllItems | `actors.cpp:625` | `0x5B5690` |  | `0x51E520` |  | 98 | differs (open) | G12: the player's quest items (form flag 0x400) never move (unequipped if worn); non-playable biped items stay; arg 2 keeps the owner, arg 3 hides the message (0x4CE380) |
 | 0x10AE | WakeUpPC | `queries.cpp:43` | `0x5CD5B0` |  | `0x528D40` |  | 3 | confirmed | G7: only while the sleeping flag is set |
 | 0x10AF | IsPCSleeping | `queries.cpp:40` | `0x5CD590` | `0x5A1DE0` | `0x528D20` | `0x511D40` | 4 | confirmed | G7: byte player+0x658; writers OPEN |
 | 0x10B0 | IsPCAMurderer | `crime.cpp:984` | `0x5CD630` | `0x5A1E70` | `0x528DC0` | `0x511DA0` | 0 | unread | G10: not individually verified; exec 0x5CD630 eval 0x5A1E70; engine components/falloutscript/crime.cpp:984 |
@@ -311,7 +311,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1134 | ResetFallDamageTimer | `mwscript/falloutdamage.cpp:225` | `0x5D10A0` |  | `0x52ADB0` |  | 0 | unread | G10: not individually verified; exec 0x5D10A0; engine apps/openfallout/mwscript/falloutdamage.cpp:225 |
 | 0x1135 | IsXBox | `switches.cpp:139` | `0x5D1110` | `0x5A37B0` | `0x52ADF0` | `0x512AA0` | 7 | differs (open) | G7: exe: 1 when an XInput pad is connected at slot 0; engine always 0 |
 | 0x1136 | GetInWorldspace | `objectcommands.cpp:82` | `0x5C7600` | `0x59F0C0` | `0x525410` | `0x5101B0` | 695 | confirmed | G1: worldspace of the ref's cell == param |
-| 0x1137 | ModPCMiscStat | `playerprogress.cpp:403` | `0x5D2520` |  | `0x52B6A0` |  | 52 | differs (fixed in 44f4059049) | no floor; nothing past 43 or for 0 (0x4d5e10) |
+| 0x1137 | ModPCMiscStat | `playerprogress.cpp:403` | `0x5D2520` |  | `0x52B6A0` |  | 52 | differs (fixed in 44f4059049) | no floor; nothing past 43 or for 0 (0x4d5e10); Fallout 3 has 26 (0x48C3AD), fixed in c954aaa2a4 |
 | 0x1138 | GetPCMiscStat | `playerprogress.cpp` | `0x5D2590` | `0x5A3310` | `0x52B700` | `0x5127A0` | 17 | confirmed | G4: returns stat table value, no bounds check (engine 0 for unknown) |
 | 0x1139 | IsActorEvil | `standing.cpp:425` | `0x5D25F0` | `0x5A3390` | `0x52B760` | `0x5127F0` | 0 | unread | G10: not individually verified; exec 0x5D25F0 eval 0x5A3390; engine components/falloutscript/standing.cpp:425 |
 | 0x113A | IsActorAVictim | `crime.cpp:1081` | `0x5D2610` | `0x5A3460` | `0x52B780` | `0x512890` | 0 | unread | G10: not individually verified; exec 0x5D2610 eval 0x5A3460; engine components/falloutscript/crime.cpp:1081 |
@@ -329,7 +329,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1147 | IsRidingHorse | `actorstatus.cpp:615` | `0x5D28B0` | `0x5A3670` | `0x52B9A0` | `0x512A00` | 0 | confirmed | G9: 0 |
 | 0x1148 | DispelAllSpells | `magic.cpp:763` | `0x5C2190` |  | `0x523550` |  | 11 | confirmed | G7: types 0,2,3,7,8 ended; enchantment branch OPEN |
 | 0x114A | AddAchievement | `presentation.cpp:135` | `0x5D3B20` |  | `0x52BB30` |  | 319 | missing feature | G6: engine only logs; exe calls 0xAF22D0/0xAF2420 unless byte 0x11D8CE4 is set |
-| 0x114B | DuplicateAllItems | `actors.cpp:644` | `0x5B5500` |  | `0x51E4A0` |  | 0 | unread | G2: exe: same gate, then 0x4CD9C0(changes, dest, flag) copies; inner rules not read |
+| 0x114B | DuplicateAllItems | `actors.cpp:644` | `0x5B5500` |  | `0x51E4A0` |  | 0 | differs (open) | G12: copies all items including equipped and quest ones; scriptable forms are cloned; extra type 0xD dropped (0x4CD9C0) |
 | 0x114C | IsInDangerousWater | `worldcommands.cpp:291` | `0x5D2970` | `0x5A36B0` | `0x52BA40` | `0x512A20` | 0 | differs (open) | G8: engine tests depth under water; exe tests actor+0x14C and a water lookup with remap/default |
 | 0x114D | EssentialDeathReload | `mwscript/falloutvatscommands.cpp:292` | `0x5B4550` |  | `0x51E190` |  | 0 | unread | G10: not individually verified; exec 0x5B4550; engine apps/openfallout/mwscript/falloutvatscommands.cpp:292 |
 | 0x114E | SetShowQuestItems | `quests.cpp:481` | `0x5C6AD0` |  | `0x5249B0` |  | 0 | confirmed | G1: player byte +0x240 = (int arg > 0) |
@@ -352,7 +352,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x115F | StartMasterFileSeekData | `worldcommands.cpp:656` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
 | 0x1160 | DumpMasterFileSeekData | `worldcommands.cpp:655` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G8: stub |
 | 0x1161 | IsActor | `actorstatus.cpp:546` | `0x5D4AA0` | `0x5A39D0` | `0x52C520` | `0x512C40` | 8 | confirmed | G9: vfunc 0x100 |
-| 0x1162 | IsEssential | `combatcommands.cpp:241` | `0x5D4A50` | `0x5A3980` | `0x52C4D0` | `0x512C00` | 8 | differs (fixed in 44f4059049) | companion rule or base flag or reference bit |
+| 0x1162 | IsEssential | `combatcommands.cpp:241` | `0x5D4A50` | `0x5A3980` | `0x52C4D0` | `0x512C00` | 8 | differs (fixed in 44f4059049) | companion rule or base flag or reference bit; Fallout 3 base flag only (0x6F4A10): the companion rule is NV-only in the host and FO3 has no reference bit command |
 | 0x1163 | PreloadMagicEffect | `switches.cpp:29` | `0x5D22D0` |  | `0x5356C0` |  | 1 | missing feature | G7: exe preloads effect art; no game-state effect |
 | 0x1164 | ShowDialogSubtitles | `worldcommands.cpp:503` | `0x5B5D40` |  | `0x51E9D0` |  | 0 | missing feature | G8: state kept, never read by the engine |
 | 0x1166 | IsPlayerMovingIntoNewSpace | `queries.cpp:83` | `0x5D4AF0` | `0x5A3A00` | `0x52C570` | `0x512C70` | 31 | confirmed | G7: result = byte player+0x20C; writers not re-read |
@@ -360,7 +360,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x116A | GetPlayerHasLastRiddenHorse | `actorstatus.cpp:616` | `0x5D1870` | `0x5A2A50` | `0x52B360` | `0x512350` | 0 | confirmed | G9: 0 |
 | 0x116B | GetLinkedRef | `objectcommands.cpp:89` | `0x5CE6B0` |  | `0x529B50` |  | 893 | confirmed | G1: ExtraLinkedRef id, no keyword in NV |
 | 0x116C | DamageObject | `destruction.cpp:392` | `0x5D4B90` |  | `0x536AA0` |  | 201 | confirmed | G10: engine mirrors exe (exec 0x5D4B90) |
-| 0x116D | IsChild | `actortraits.cpp:53` | `0x5C7C70` | `0x59F940` | `0x5259E0` | `0x5106B0` | 249 | differs (open) | G2: exe: race child flag OR a part-loop test OR a height/scale ratio < 110.0; engine only the race flag |
+| 0x116D | IsChild | `actortraits.cpp:53` | `0x5C7C70` | `0x59F940` | `0x5259E0` | `0x5106B0` | 249 | differs (open) | G12: race flag 4, OR 'child' in a race body-model path (3 per sex), OR with 3D an unscaled box height < 110.0 (0x8853A0, 0x567400, 0x8D4121); the engine reads only the race flag |
 | 0x116F | GetLastPlayerAction | `worldcommands.cpp` | `0x5D4C40` | `0x5A3AF0` | `0x52C630` | `0x512D10` | 1 | missing feature | G8: no producer of player actions (see IsPlayerActionActive) |
 | 0x1170 | IsPlayerActionActive | `worldcommands.cpp:476` | `0x5D4C60` | `0x5A3B20` | `0x52C650` | `0x512D40` | 3 | missing feature | G8: list exists but the game never raises actions |
 | 0x1171 | SetTalkingActivatorActor | `mwscript/falloutscripts.cpp:487` | `0x5D4CC0` |  | `0x52C6B0` |  | 42 | differs (open) | G5: stored on the base form (type 0x16 only); engine per reference, no type check |
@@ -377,8 +377,8 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x117E | GetHasNote | `playerprogress.cpp:409` | `0x5D5330` | `0x5A3BF0` | `0x52CAA0` | `0x512DE0` | 689 | confirmed | G4: player note list contains note: 1 else 0 (0x966C10) |
 | 0x117F | AddToFaction | `actors.cpp:665` | `0x5D5390` |  | `0x52CB00` |  | 746 | differs (fixed in a572ae4dbb) | the rank is a signed byte |
 | 0x1180 | RemoveFromFaction | `actors.cpp:671` | `0x5D5420` |  | `0x52CB90` |  | 970 | confirmed | G2: writes a rank -1 marker in the extra data (0x436E10) |
-| 0x1181 | DamageActorValue | `actorvalues.cpp` | `0x5BDF20` |  | `0x521CE0` |  | 250 | open (partly fixed in ba454b84ea) | size of the amount (0x5be015) and Karma/XP/AI values fixed; flag-0x200 values (rads; needs) keep the amount: their damage list (process vfunc 0x3a8) is not read; health path vfunc 0x1a0/0x4b8 not read |
-| 0x1182 | RestoreActorValue | `actorvalues.cpp:377` | `0x5BE080` |  | `0x521E30` |  | 524 | open (partly fixed in ba454b84ea) | size of the amount (0x5be121) and Karma/XP fixed; flag-0x200 values not read (as DamageActorValue) |
+| 0x1181 | DamageActorValue | `actorvalues.cpp` | `0x5BDF20` |  | `0x521CE0` |  | 250 | open (partly fixed in 690bdd7b66) | flag-0x200 values (rads, needs) rise with damage, mode 1 of 0x937810 (0x92CF88), fixed; open: the child health shortcut (vfunc 0x1A0, 0x5BDFAF), 0x898650 teammate/ally rules, the AV flag 0x20 floor (0x66EEA0), and the Fatigue floor fMinFatigue -30 (0x8811F6-0x881243; knockdown, reported to #290) |
+| 0x1182 | RestoreActorValue | `actorvalues.cpp:377` | `0x5BE080` |  | `0x521E30` |  | 524 | differs (fixed in 690bdd7b66) | a value that grows with damage loses a positive amount down to none, a negative amount does nothing (0x88B740) |
 | 0x1183 | TriggerHUDShudder | `worldcommands.cpp:587` | `0x5BB770` |  | `0x5207E0` |  | 0 | missing feature | G8: state kept, not drawn |
 | 0x1184 | SetDisposition | `standing.cpp:291` | `0x5D54A0` |  | `0x52CC00` |  | 2 | unread | G10: not re-read |
 | 0x1185 | ShowComputersInterface | `worldcommands.cpp:528` | `0x5CFD20` |  | `0x52A3F0` |  | 0 | differs (open) | G8: null/non-terminal ref still opens the computer menu in the exe |
@@ -391,8 +391,8 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x118C | ClearOwnership | `crime.cpp:1088` | `0x5D6D10` |  | `0x52D140` |  | 34 | unread | G10: not individually verified; exec 0x5D6D10; engine components/falloutscript/crime.cpp:1088 |
 | 0x118D | GetCauseofDeath | `dismember.cpp:469` | `0x5BE740` | `0x5A3D30` | `0x522220` | `0x512EE0` | 2 | unread | G10: not individually verified; exec 0x5BE740 eval 0x5A3D30; engine components/falloutscript/dismember.cpp:469 |
 | 0x118E | IsLimbGone | `dismember.cpp:464` | `0x5BE760` | `0x5A3DB0` | `0x522240` | `0x512F50` | 67 | differs (open) | G10: eval 0x5A3DB0 limb index range check differs; engine dismember.cpp:460-490 accepts a wider range. Mask word at ExtraDismemberedLimbs +0xC. |
-| 0x118F | IsWeaponInList | `mwscript/falloutdamage.cpp:166` | `0x5CB690` | `0x5A05E0` | `0x527CA0` | `0x514D30` | 23 | differs (fixed in cc8ce5e99f) | the actor's weapon or the fists; 0 for a non-actor (0x5A0608; 0x5A0654; 0x11CA278) |
-| 0x1190 | PlayIdle | `animationcommands.cpp:107` | `0x5CB2D0` |  | `0x534C40` |  | 423 | unread | G3: 0x5cb2d0 not read |
+| 0x118F | IsWeaponInList | `mwscript/falloutdamage.cpp:166` | `0x5CB690` | `0x5A05E0` | `0x527CA0` | `0x514D30` | 23 | differs (fixed in cc8ce5e99f) | the actor's weapon, else the fists (0x5A0608; 0x5A0654; 0x11CA278); Fallout 3 has no fists fallback (0x514D6D-0x514D7A), fixed in c954aaa2a4 |
+| 0x1190 | PlayIdle | `animationcommands.cpp:107` | `0x5CB2D0` |  | `0x534C40` |  | 423 | differs (open) | G12: an actor with a process only; skipped while another idle plays; nothing when it is the same idle (0x5CB2D0) |
 | 0x1191 | ApplyImageSpaceModifier | `presentation.cpp:108` | `0x5B76F0` |  | `0x51EF90` |  | 520 | differs (open) | G6: optional float strength (default 1.0, stored at instance +0xC) is ignored by engine; new instance each call |
 | 0x1192 | RemoveImageSpaceModifier | `presentation.cpp:113` | `0x5B7760` |  | `0x51F000` |  | 115 | confirmed | G6: removes active instances of that modifier; second arg unused (0x529C90) |
 | 0x1193 | HasFriendDisposition | `standing.cpp:300` | `0x5BE850` | `0x5A3E90` | `0x5222C0` | `0x513000` | 8 | unread | G10: uses same disposition path (0x87fd90); not separately re-read |
@@ -403,7 +403,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1199 | IsKiller | `combatcommands.cpp:287` | `0x5D74E0` | `0x5A3F00` | `0x52D4E0` | `0x513050` | 111 | confirmed | G4: eval: this is actor, dead(0) state set, param == [this+0xC0]; null-param corner OPEN |
 | 0x119A | IsKillerObject | `mwscript/falloutdamage.cpp:201` | `0x5D7540` | `0x5A3FA0` | `0x52D540` | `0x515680` | 0 | unread | G10: not individually verified; exec 0x5D7540 eval 0x5A3FA0; engine apps/openfallout/mwscript/falloutdamage.cpp:201 |
 | 0x119B | GetFactionCombatReaction | `combatcommands.cpp:265` | `0x5D75A0` | `0x5A4090` | `0x52D5A0` | `0x5130D0` | 2 | confirmed | G4: first faction's relation entry for the second, 0 if none; values 0-3 |
-| 0x119C | UseWeapon | `packagecommands.cpp:51` | `0x5D7A30` |  | `0x52D950` |  | 62 | unread | G3: arg layout/defaults confirmed; behaviour (0x8bbf40) not read |
+| 0x119C | UseWeapon | `packagecommands.cpp:51` | `0x5D7A30` |  | `0x52D950` |  | 62 | unread | G12: arguments confirmed (type 0x2C package via vfunc 0x2F4, weapon 0 allowed); the package run 0x8BBF40 unread |
 | 0x119D | EvaluateSpellConditions | `magic.cpp:768` | `0x5D7B50` |  | `0x52DA50` |  | 0 | unread | G7: exe re-evaluates conditions of flagged effects (0x8255A0); selection test not identified |
 | 0x119E | ToggleMotionBlur | none | `0x5B9FA0` |  | `0x51FF10` |  | 0 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x119F | Exists | `spawncommands.cpp:201` | `0x5D7B80` | `0x5A4210` | `0x52DA70` | `0x513200` | 143 | confirmed | G7: 1 when thisObj non-null and not equal to the argument |
@@ -468,7 +468,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11DB | ResetQuest | `quests.cpp:476` | `0x5DA180` |  | `0x52F030` |  | 9 | confirmed | G1: clears stage/objectives/flags (script variables OPEN) |
 | 0x11DC | SetQuestDelay | `quests.cpp:449` | `0x5DA1E0` |  | `0x52F080` |  | 237 | confirmed | G1: quest+0x40 float |
 | 0x11DD | ForceActiveQuest | `quests.cpp:472` | `0x5D9AC0` |  | `0x52EEB0` |  | 82 | confirmed | G1: player+0x6B8 = quest |
-| 0x11DE | GetThreatRatio | `mwscript/falloutvatscommands.cpp:219` | `0x5DA0C0` | `0x5A4CD0` | `0x52EF70` | `0x5138D0` | 0 | differs (fixed in aaa9a0d522) | the actor's threat over the target's with no guard (0x5A4D3F) |
+| 0x11DE | GetThreatRatio | `mwscript/falloutvatscommands.cpp:219` | `0x5DA0C0` | `0x5A4CD0` | `0x52EF70` | `0x5138D0` | 0 | differs (fixed in aaa9a0d522) | the actor's threat over the target's with no guard (0x5A4D3F); open (area 5): Fallout 3's threat term is armour (vfunc 0x430) / 100 (0x70102E), New Vegas DT / 30 (0x8ACC36); the engine uses NV's for both |
 | 0x11DF | MatchFaceGeometry | `switches.cpp:19` | `0x5D9B20` |  | `0x53FF90` |  | 5 | missing feature | G7: exe copies face geometry; engine ignores |
 | 0x11E0 | GetIsUsedItemEquipType | none | `0x5DA060` | `0x5A4EA0` | `0x52EF10` | `0x513A60` | 1 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x11E1 | GetPlayerName | `chargen.cpp:695` | `0x5DA540` |  | `0x53E240` |  | 5 | unread | G10: not individually verified; exec 0x5DA540; engine components/falloutscript/chargen.cpp:695 |
@@ -496,7 +496,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x11F7 | GetRadiationLevel | none | `0x5DAAA0` | `0x5A50F0` | `0x52F6C0` | `0x513C30` | 3 | missing feature | no handler in the engine; the exe exec is named in the exec column |
 | 0x11F8 | ShowAllMapMarkers | `worldcommands.cpp:520` | `0x5B6D40` |  | `0x538EB0` |  | 3 | confirmed | G8: show/hide + travel flag + keep-hidden flag; per-flag meaning partly UNREAD |
 | 0x11F9 | ShowChargenMenuModValues | `chargen.cpp:747` | `0x5D71F0` |  | `0x52D200` |  | 0 | differs (open) | G10: exec 0x5D71F0 sets the add flag differently from engine chargen.cpp. Fix: pass add=true as the exe does. |
-| 0x11FA | ResetAI | `packagecommands.cpp:71` | `0x5C9530` |  | `0x5265A0` |  | 760 | unread | G3: flag path read (+0x146=1); reset branch 0x8a6d88..0x8a72e4 not decoded |
+| 0x11FA | ResetAI | `packagecommands.cpp:71` | `0x5C9530` |  | `0x5265A0` |  | 760 | unread | G12: flag path (+0x145/+0x146 = 1) read; the reset body 0x88D640 / 0x881680 unread |
 | 0x11FB | SetRumble | `presentation.cpp:131` | `0x5DB110` |  | `0x52F990` |  | 34 | confirmed | G6: motors 0xFFFF when int(s) > 1 else s * 65535, ms = ftol(seconds * 1000) |
 | 0x11FC | SetNoActivationSound | `switches.cpp:21` | `0x5DB1B0` |  | `0x538320` |  | 7 | missing feature | G7: exe sets the no-activation-sound flag on the ref's base forms; engine ignores |
 | 0x11FD | ClearNoActivationSound | `switches.cpp:22` | `0x5DB270` |  | `0x52FA30` |  | 3 | missing feature | G7: exe clears the flag; engine ignores |
@@ -605,7 +605,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1266 | GetChallengeCompleted | `challenges.cpp:452` | `0x5DEEF0` | `0x5A60F0` | not in FO3 |  | 23 | confirmed | G10: engine mirrors exe (exec 0x5DEEF0, eval 0x5A60F0) |
 | 0x1267 | RevokeCode | `worldcommands.cpp:646` | `0x5DDA00` |  | not in FO3 |  | 0 | differs (fixed in 17547fe885) | only the four codes; no result (0x5DDA00) |
 | 0x1268 | ShowTraitMenu | `chargen.cpp:748` | `0x5CF660` |  | not in FO3 |  | 5 | unread | G10: not individually verified; exec 0x5CF660; engine components/falloutscript/chargen.cpp:748 |
-| 0x1269 | SwapTextureOnRef | `animationcommands.cpp:119` | `0x5CF860` |  | not in FO3 |  | 383 | unread | G3: 0x5cf860 not read |
+| 0x1269 | SwapTextureOnRef | `animationcommands.cpp:119` | `0x5CF860` |  | not in FO3 |  | 383 | differs (open) | G12: exec returns false when either string is empty; applied once to the loaded 3D only (0x5CF860) |
 | 0x126A | DisableHardcoreTracking | `hardcore.cpp:252` | `0x5DE9D0` |  | not in FO3 |  | 0 | confirmed | G10: engine mirrors exe (exec 0x5DE9D0) |
 | 0x126B | IsAlwaysHardcore | `hardcore.cpp:251` | `0x5DEA80` | `0x5A5FF0` | not in FO3 |  | 4 | confirmed | G10: engine mirrors exe (exec 0x5DEA80, eval 0x5A5FF0) |
 | 0x126C | RemoveRecurringFromChallenge | `challenges.cpp:444` | `0x5DEF90` |  | not in FO3 |  | 5 | confirmed | G10: engine mirrors exe (exec 0x5DEF90) |
@@ -629,4 +629,4 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x127E | EnableCellTracking | `worldcommands.cpp:658` | `0x5D4A40` |  | not in FO3 |  | 0 | confirmed | G8: stub |
 | 0x127F | GetInCharGen | `chargen.cpp:770` | `0x5C7800` |  | not in FO3 |  | 3 | unread | G10: not individually verified; exec 0x5C7800; engine components/falloutscript/chargen.cpp:770 |
 
-Totals: confirmed 239, differs 136, missing feature 100, open 16, unread 124.
+Totals: confirmed 240, differs 147, missing feature 100, open 14, unread 114.

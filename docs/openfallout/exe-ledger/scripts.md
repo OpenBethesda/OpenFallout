@@ -41,12 +41,12 @@ the exe: +0x00 flags and operator, +0x04 comparison value (a float, or a global)
 
 The engine's runner is `Interpreter` in `components/falloutscript/interpreter.cpp`. The exe's are the runner 0x5E0D20
 (`Run` loop from 0x5E0F5C), the statements Set 0x5E1789 and If/ElseIf 0x5E1D36/0x5E1D78, and the postfix evaluator
-0x593DB0 (operators by the jump table 0x594B20; tokens at 0x118CAD0). Fallout3.exe has the same evaluator (13 operator
-cases, the same divide error).
+0x593DB0 (operators by the jump table 0x594B20; tokens at 0x118CAD0). Fallout3.exe has the same evaluator (0x50DB30: the
+same operator cases, integer typing and error codes; the conditions 0x5AE510/0x5ADE90 match rules C5-C16).
 
 | # | Rule | Engine | Exe | Status |
 |---|---|---|---|---|
-| I1 | `+ - *` on doubles; an int operand is loaded with `fild`. | `apply` | `-` 0x5945F5, `+` 0x59464C, `*` 0x5946A3 (jump table 0x594B20) | confirmed |
+| I1 | `+ - * / %` of two integers stay 32-bit integers (wrapping; `/` is `idiv`, truncating); with a double on either side they are double operations. | `applyIntegers`, `apply` | `-` 0x5945F5, `+` 0x59464C, `*` 0x5946A3, `/ %` 0x5946FB (`idiv` 0x594749); jump table 0x594B20 | differs (fixed in 548571be3c: the engine had only doubles, so `5 / 2` gave 2.5) |
 | I2 | Division by zero is the error DIVIDEBYZERO: the expression gives 0, the run stops and the script is disabled. | `apply` (error), `runBlock` `stopped()` | 0x594830 (error 4), Set error 0x5E1A2B (data size zeroed) | differs (fixed in ae6cc01816) |
 | I3 | `%` truncates both operands toward zero, the sign of the dividend; a zero divisor is the error above. | `apply` | 0x5946FB (shared with `/`) | differs (fixed in ae6cc01816: the operands are coerced as integers). The exe's zero test is on the untruncated divisor, and a divisor in (-1, 1) faults the CPU: not copied (a crash) |
 | I4 | `&&` and `||` run both sides (postfix: no short circuit) and give 0 or 1; NaN counts as non-zero. | `evaluate` | 0x593FC9, 0x5940B4; 0x594082-0x594090 | confirmed |
@@ -64,4 +64,5 @@ cases, the same divide error).
 | I16 | A command that succeeds without writing its result leaves the evaluator's previous value in the cell. | `callCommand` returns the handler's value | 0x5ACBB5 | open: an edge the engine answers 0 for; no command found that relies on it |
 | I17 | `ref.var` on an object without a script, or a slot that is not found, is the error SYNTAX (run stops, script disabled); an empty ref-variable slot reads 0; a variable index that does not exist reads 0 with a log. | `readVariable`, `isVariableSlot` | 0x5AC8C9-0x5ACC05, 0x5ACA0C, 0x5A9284 | differs (fixed in ae6cc01816). The extra-data 0x1C path 0x576260 is unread |
 | I18 | A script whose data is 4 bytes or less does not run. | `Script::run` | 0x5AC1F9 | confirmed |
+| I20 | A value's type: a literal written as an optional `-` and digits is an integer (0x4B1230; `strtol` 0xECA6BD, which saturates), another literal a double (`atof`); variables, globals, references and command results are doubles; the 0 or 1 of a comparison, `&&` and `\|\|` is an integer; `~` keeps the type. The result is loaded with `fild` or `fld` by its type (0x594AE0). | `Operand`, `Token::mInteger` | 0x594923-0x5949D4, 0x594AD8-0x594AE7 | differs (fixed in 548571be3c) |
 | I19 | x87 precision control during evaluation (whether the mantissa is cut to 53 or 24 bits). | doubles | not read | unread |
