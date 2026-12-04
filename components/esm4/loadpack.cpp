@@ -218,8 +218,21 @@ void ESM4::AIPackage::load(ESM4::Reader& reader)
             case ESM::fourCC("PKAM"): // FO3
             case ESM::fourCC("PUID"): // FO3
             case ESM::fourCC("PKW3"): // FO3
+            case ESM::fourCC("PLD2"):
+            {
+                if (subHdr.dataSize != sizeof(PLDT))
+                {
+                    reader.skipSubRecordData();
+                    break;
+                }
+                PLDT location;
+                reader.get(location);
+                if (location.type != 5)
+                    reader.adjustFormId(location.location);
+                mLocation2 = location;
+                break;
+            }
             case ESM::fourCC("PTD2"): // FO3
-            case ESM::fourCC("PLD2"): // FO3
             case ESM::fourCC("PKFD"): // FO3
             case ESM::fourCC("SLSD"): // FO3
             case ESM::fourCC("SCVR"): // FO3

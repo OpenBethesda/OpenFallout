@@ -28,6 +28,7 @@
 #define ESM4_PACK_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -122,6 +123,9 @@ namespace ESM4
         PKDT mData;
         PSDT mSchedule;
         PLDT mLocation;
+        /// PLD2, the second location (Fallout 3 and New Vegas): for a Follow package the place of its row of steps
+        /// (FalloutNV.exe stores it at +4 of the Follow data, 0x671E10, which the row chooser reads, 0x6777B0)
+        std::optional<PLDT> mLocation2;
         PTDT mTarget;
         DialogueData mDialogue;
         std::vector<CTDA> mConditions;

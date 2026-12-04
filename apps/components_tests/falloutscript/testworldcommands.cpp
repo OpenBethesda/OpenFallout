@@ -763,14 +763,17 @@ namespace
         runner.mWorld.mTypes[door] = signature("DOOR");
         runner.mWorld.mBases[door] = doorBase;
         runner.call("SetMinimalUse", door, { number(1) });
-        EXPECT_TRUE(runner.mState.minimalUse(doorBase));
+        EXPECT_TRUE(runner.mState.minimalUse(doorBase, false));
         runner.call("SetMinimalUse", door, { number(0) });
-        EXPECT_FALSE(runner.mState.minimalUse(doorBase));
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, false));
+        // 0 clears the flag of the record too (the record itself is changed, 0x5DC5E0)
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, true));
+        EXPECT_TRUE(runner.mState.minimalUse(0x77, true));
         // Not for anything that is no door
         runner.mWorld.mTypes[guard] = signature("NPC_");
         runner.mWorld.mBases[guard] = 0x55;
         runner.call("SetMinimalUse", guard, { number(1) });
-        EXPECT_FALSE(runner.mState.minimalUse(0x55));
+        EXPECT_FALSE(runner.mState.minimalUse(0x55, false));
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_demigod_mode_toggles_the_state_and_the_world)

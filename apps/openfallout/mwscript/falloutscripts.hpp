@@ -53,6 +53,7 @@
 #include <components/falloutscript/equipment.hpp>
 #include <components/falloutscript/facecontrolfile.hpp>
 #include <components/falloutscript/facelook.hpp>
+#include <components/falloutscript/fightai.hpp>
 #include <components/falloutscript/footsteps.hpp>
 #include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/furniture.hpp>
@@ -71,6 +72,9 @@
 #include <components/falloutscript/messagecommands.hpp>
 #include <components/falloutscript/movement.hpp>
 #include <components/falloutscript/music.hpp>
+#include <components/falloutscript/navmeshdoors.hpp>
+#include <components/falloutscript/navmeshroute.hpp>
+#include <components/falloutscript/navmeshsearch.hpp>
 #include <components/falloutscript/objectcommands.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/objectstate.hpp>
@@ -127,7 +131,10 @@ namespace ESM4
 {
     struct AIPackage;
     struct Armor;
+    struct Cell;
     struct Creature;
+    struct EncounterZone;
+    struct Reference;
     struct IdleAnimation;
     struct Weapon;
 }
@@ -922,6 +929,18 @@ namespace OFScript
         /// opened and the activation goes on; else the screen of the lock opens (or the player is told that only a key
         /// opens it) and the activation stops: true.
         bool lockStops(const OFWorld::Ptr& object, const OFWorld::Ptr& actor);
+        /// What a door on the meshes is to an actor's path search (NV 0x6A71A8 to 0x6A7299): closed when its reference
+        /// has the flag 0x100 (0x57B460) or the actor does not pass its lock (0x502450), costly when its base has the
+        /// flag Minimal Use (0x518000), else open
+        /// `door` is the reference of the mesh's door (its script number, `formOfReference`)
+        FalloutScript::NavMeshSearch::Door doorRule(const OFWorld::Ptr& actor, FalloutScript::FormId door);
+        /// A teleport door of a mesh as the search over the meshes reads it for an actor (NV 0x6B88B9 to 0x6B8B31):
+        /// nothing when it is disabled or has no teleport, no linked door or no XNDP on the linked door
+        std::optional<FalloutScript::NavMeshRoute::Door> routeDoor(
+            const OFWorld::Ptr& actor, FalloutScript::FormId door);
+        /// The teleport doors of a space as TeleportDoorSearch reads them for an actor (NV 0x6F36D0 with 0x54DB50)
+        std::vector<FalloutScript::NavMeshRoute::SpaceDoor> spaceDoors(
+            const OFWorld::Ptr& actor, const FalloutScript::NavMeshRoute::Space& space);
         /// The lock the player has in front of it: what it is, how hard, and what the player has to open it
         struct LockScreen
         {
@@ -1607,11 +1626,24 @@ namespace OFScript
             bool mFlee = false; // the actor runs away: its health is below what its confidence allows
             bool mMelee = true; // the weapon it holds is a melee weapon or its hands
             double mEngage = 0; // how far from the target it attacks from
+            // Within how many degrees of where it faces a ranged weapon is fired (FightAI::withinFiringArc): the Max
+            // Targeting FOV of its combat style and the Aim Arc of the weapon in its hands (0 for no limit), and the
+            // share of the arc for a character that stands still (fCombatFiringArcStationaryTurnMult)
+            double mTargetingFov = 0;
+            double mAimArc = 0;
+            double mStationaryArcShare = FalloutScript::FightAI::stationaryFiringArcShare;
+            // How long a gunman goes on firing after it lost sight of its target, and how long after it was detected
+            // (fCombatLOSBufferTime and fCombatDetectionBufferTime, FightAI::keepsFiring)
+            double mLosBuffer = FalloutScript::FightAI::lineOfSightBuffer;
+            double mDetectionBuffer = FalloutScript::FightAI::detectionBuffer;
         };
         /// What the actor does in the fight it is in: the target is the one the actor fights, or empty when it fights
         /// no one, cannot fight (down, restrained, dead) or the target is gone (dead, down, disabled or not in a cell
         /// that is loaded), and the fight is stopped then.
         FightStance fightStance(const OFWorld::Ptr& actor);
+        /// The Max Targeting FOV (degrees) of the combat style the character fights by: the one a script gave it
+        /// (SetCombatStyle), else the one of its record (ZNAM, from the template it takes its AI data from); 0 for none
+        double targetingFov(const OFWorld::Ptr& actor);
         /// A character that is about to fight takes the weapon that does the most damage of those it can use (a
         /// character with no weapon and no melee weapon in its inventory fights with its hands), and draws it; with
         /// `say` the log tells what it took and what it has
@@ -1774,7 +1806,9 @@ namespace OFScript
         void wakeMind(FalloutScript::FormId actor) { evaluatePackage(actor); }
         /// The character attacks the target with the weapon it holds, as far as its skill allows it to hit. A
         /// weapon that has no ammunition left is put away and the character takes another.
-        FireResult attack(const OFWorld::Ptr& attacker, const OFWorld::Ptr& target);
+        /// `inSight` false: something is between them, and the shot misses the target (a gunman fires on for a while
+        /// after it loses sight of the target, FightAI::keepsFiring); the impact on what is between is not made
+        FireResult attack(const OFWorld::Ptr& attacker, const OFWorld::Ptr& target, bool inSight = true);
         /// UseWeapon: the character shoots at the target from the place, with the weapon the script names, which it
         /// need not carry and spends no round of. The order is a package that the games make at run time; it is kept
         /// for as long as the attacks are not made, in a cell that is loaded (it is not saved).
@@ -1819,6 +1853,12 @@ namespace OFScript
         /// Whether a script killed the character or creature (and none brought it back). Nothing else in the game kills
         /// yet.
         bool isDead(const OFWorld::Ptr& actor) const;
+        /// Whether the character or creature lies unconscious (an essential one whose health is gone)
+        bool isUnconscious(const OFWorld::Ptr& actor) const;
+        /// Whether a script's MoveTo put the character or creature somewhere since this was last asked (main thread)
+        bool takePlaced(const OFWorld::Ptr& actor);
+        /// Something else (a Lua teleport) put the character or creature somewhere, as a script's MoveTo does
+        void notePlaced(const OFWorld::Ptr& actor);
 
         /// A character or creature near the player heals by its heal rate for that many simulated seconds (the player
         /// heals in update())
@@ -1839,10 +1879,34 @@ namespace OFScript
         /// sound plays (the click of a switch, the swallowing at a sink) and the player drinks the water the activator
         /// holds (the consume spell of the water type: a sink or a toilet heals a little and, in hardcore, quenches)
         void activateActivator(const OFWorld::Ptr& activator, const OFWorld::Ptr& actor);
-        /// The place a character that cannot walk to the reference (it is in another cell, or outside while the
-        /// character is in a building) goes to first: the door of the cell of the actor that leads to the cell of the
-        /// reference (or to the same worldspace), the nearest one to the actor. False when no door does.
-        bool doorTowards(const OFWorld::Ptr& actor, FalloutScript::FormId reference, osg::Vec3f& position);
+        /// Where a reference is and its space, for a path to it (NV 0x6DD280: an interior's cell, else the world space
+        /// of its exterior cell); false when it is nowhere
+        bool spaceOfReference(
+            FalloutScript::FormId reference, osg::Vec3f& position, std::uint32_t& interior, std::uint32_t& world);
+        /// Whether the reference is disabled, loaded or not (a reference nobody knows is not)
+        bool referenceDisabled(FalloutScript::FormId reference) { return isDisabled(reference); }
+        /// The open state of a door (FalloutScript::OpenState, as NV 0x47B250 gives it): 0 for what is not a door
+        int doorOpenState(const OFWorld::Ptr& door);
+        /// The same of the door of a reference in a loaded cell, 0 for none
+        int doorOpenStateOf(FalloutScript::FormId door) { return doorOpenState(findReference(door)); }
+        /// What a door does when a character that is not the player activates it on its way (NV 0x573170 with
+        /// (actor, 0, 0, 1) and the door's 0x5180B0)
+        enum class NpcDoor
+        {
+            Refused,
+            Opened, // an in-cell door opens
+            Fading, // a load door: the character fades out first (0x8FE960), and activates it again at the end
+            Through, // a load door: the character is moved to the door's marker (0x51897B to 0x518AE1)
+        };
+        /// `followsPlayer`: its current package is a Follow package at the player (0x8842C0 with the process target,
+        /// 0x518E66 to 0x518EB2); `fades`: it is a High process whose fade is not the one of a door already
+        /// (0x51873E to 0x518761)
+        NpcDoor npcUsesDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door, bool followsPlayer, bool fades);
+        /// An in-cell door on the way: true when the door lets the character through, and then it opens
+        bool npcOpensDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door)
+        {
+            return npcUsesDoor(actor, door, false, false) != NpcDoor::Refused;
+        }
         /// The actor goes through a door to the reference: it is put at the place of the reference, in its cell (the
         /// cell may not be loaded; the character is there when it is)
         void goThrough(const OFWorld::Ptr& actor, FalloutScript::FormId reference);
@@ -2153,6 +2217,14 @@ namespace OFScript
         /// The size factor of the executables: the reference scale times the height of the race (or the scale of the
         /// record of a creature)
         double sizeOf(const OFWorld::Ptr& ptr);
+        /// Its life state is Unconscious (3, SetUnconscious, NV 0x8ACE10) or Restrained (5, SetRestrained, 0x8ACE50):
+        /// the path handler gives it no movement (NV 0x9E2AAF to 0x9E2ACD)
+        bool heldStill(const OFWorld::Ptr& actor) const;
+        /// Its life state is Restrained (5, SetRestrained, NV 0x8ACE50)
+        bool isRestrained(const OFWorld::Ptr& actor) const;
+        /// Where what a script's Look told it to face is (NV process +0x2AC, its position each frame, 0x8EF49A to
+        /// 0x8EF4E3); none when it faces nothing or that is not in the world
+        std::optional<osg::Vec3f> facingPoint(const OFWorld::Ptr& actor);
         /// The height of a jump of the actor (rule C.J1: fJumpHeightMin times its size, twice that swimming)
         double jumpHeight(const OFWorld::Ptr& ptr, bool swimming);
         /// Whether the actor is a teammate of the player (a follower: the third test of the tier rule, A.T2)
@@ -2230,6 +2302,27 @@ namespace OFScript
         bool setGlobal(FalloutScript::FormId global, double value) override;
 
     private:
+        // The lock context of a door (NV 0x501D20): its lock (its own, else its teleport partner's; `lockOf` gets the
+        // reference that has it), owners, ranks and global
+        FalloutScript::NavMeshDoors::DoorLock doorContext(const ESM4::Cell* cell, FalloutScript::FormId reference,
+            const ESM4::Reference& placed, const ESM4::Reference* partner, FalloutScript::FormId* lockOf);
+        /// What the search reads of the actor it searches for (NV 0x502670)
+        FalloutScript::NavMeshDoors::Searcher searcherOf(const OFWorld::Ptr& actor);
+        /// The actor passes the lock of a teleport door without picking it (0x502450 true with its flag clear,
+        /// 0x6B891B and 0x6F38AD)
+        bool passesTeleportDoor(
+            const OFWorld::Ptr& actor, FalloutScript::FormId reference, const ESM4::Reference& placed);
+        /// The placed teleport doors of each space, made the first time they are asked for
+        std::vector<const ESM4::Reference*> mSpaceDoors;
+        bool mSpaceDoorsIndexed = false;
+        const ESM4::Cell* cellRecordOf(const OFWorld::CellStore* cell);
+        const ESM4::EncounterZone* zoneOfCell(const ESM4::Cell* cell);
+        FalloutScript::NavMeshDoors::Owner ownerOf(FalloutScript::FormId form, int rank);
+        FalloutScript::NavMeshDoors::Owner cellOwnerOf(const ESM4::Cell* cell);
+        /// The rank of the actor in the faction by the list of its base (NV 0x47D680), -1 when it is not in it
+        int baseFactionRank(FalloutScript::FormId actor, FalloutScript::FormId faction);
+        /// A character that is not a guard is in a cell whose owner it does not belong to (NV 0x546DA0)
+        bool npcTrespassing(const OFWorld::Ptr& actor, bool guard);
         FalloutScript::Instance* findInstance(FalloutScript::FormId owner) override;
         void log(std::string_view message) override;
         FalloutScript::FormId player() override { return mPlayer; }
@@ -2785,8 +2878,8 @@ namespace OFScript
         /// was not loaded, else where its record puts it. False for a reference nobody knows.
         bool currentPlace(FalloutScript::FormId reference, Place& result);
         /// The cell that the place is in: the one it names, or for an exterior cell the one that the position is in.
-        /// Null for a cell that is not known.
-        OFWorld::CellStore* cellAt(const Place& place);
+        /// Null for a cell that is not known. Without `load` the objects of the cell are not loaded.
+        OFWorld::CellStore* cellAt(const Place& place, bool load = true);
         /// Whether the two places are in the same cell, or in exterior cells of one worldspace (where positions are
         /// comparable)
         bool inOneSpace(const Place& a, const Place& b);
@@ -3064,6 +3157,7 @@ namespace OFScript
         /// in the middle of a script), and those whose cell was not loaded at the time, which hold until it is
         std::map<FalloutScript::FormId, Move> mPendingMoves;
         std::map<FalloutScript::FormId, Move> mRelocations;
+        std::set<FalloutScript::FormId> mPlaced; // the characters and creatures MoveTo put somewhere (takePlaced)
         /// The scale scripts gave to objects that have not been given it yet (their cell was not loaded, or the world
         /// is changed at the start of the next frame): they get it when they can, and scripts see it from the call on,
         /// whichever thread they run on

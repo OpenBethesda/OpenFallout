@@ -26,6 +26,7 @@
 */
 #include "loadnavi.hpp"
 
+#include <map>
 #include <stdexcept>
 
 #include "reader.hpp"
@@ -235,6 +236,7 @@ void ESM4::Navigation::load(ESM4::Reader& reader)
     // mFlags  = reader.hdr().record.flags;
     std::uint32_t esmVer = reader.esmVersion();
     bool isFONV = esmVer == ESM::VER_132 || esmVer == ESM::VER_133 || esmVer == ESM::VER_134;
+    std::map<ESM::FormId, std::size_t> falloutIndex; // the NVMI of each mesh, for its NVCI
 
     while (reader.getSubRecordHeader())
     {
@@ -332,13 +334,56 @@ void ESM4::Navigation::load(ESM4::Reader& reader)
             }
             case ESM::fourCC("NVER"):
             {
-                std::uint32_t version; // always the same? (0x0c)
-                reader.get(version); // TODO: store this or use it for merging?
-                // std::cout << "NAVI version " << std::dec << version << std::endl;
+                reader.get(mVersion);
                 break;
             }
             case ESM::fourCC("NVMI"): // multiple
             {
+                if (reader.isFalloutFile())
+                {
+                    // NV 0x6B4B50: the flags, the mesh, its cell or world space, its square, the centre, an island
+                    // when the flags have 0x20, and from version 10 the cost
+                    FalloutInfo info;
+                    reader.get(info.mFlags);
+                    reader.getFormId(info.mNavMesh);
+                    reader.getFormId(info.mSpace);
+                    reader.get(info.mGrid);
+                    reader.get(info.mCentre);
+                    std::uint32_t used = 28;
+                    const std::uint32_t cost = mVersion >= 10 ? 4 : 0;
+                    if ((info.mFlags & 0x20) != 0)
+                    {
+                        // NV 0x69C8F0: the box, the counts, the vertices, the triangles; 0x69C460 its size
+                        if (subHdr.dataSize < used + 0x1C + cost)
+                            throw std::runtime_error("ESM4::NAVI::load - NVMI island is too short");
+                        FalloutInfo::Island& island = info.mIsland.emplace();
+                        reader.get(island.mMin);
+                        reader.get(island.mMax);
+                        std::uint16_t vertices = 0;
+                        std::uint16_t triangles = 0;
+                        reader.get(vertices);
+                        reader.get(triangles);
+                        used += 0x1C + 12u * vertices + 6u * triangles;
+                        if (subHdr.dataSize < used + cost)
+                            throw std::runtime_error("ESM4::NAVI::load - NVMI island is too short");
+                        island.mVertices.resize(vertices);
+                        for (std::array<float, 3>& v : island.mVertices)
+                            reader.get(v);
+                        island.mTriangles.resize(triangles);
+                        for (std::array<std::uint16_t, 3>& t : island.mTriangles)
+                            reader.get(t);
+                        if (vertices == 0) // 0x69CA95: no vertices, no triangles read
+                            island.mTriangles.clear();
+                    }
+                    if (subHdr.dataSize < used + cost)
+                        throw std::runtime_error("ESM4::NAVI::load - NVMI is too short");
+                    reader.skipSubRecordData(subHdr.dataSize - used - cost);
+                    if (cost != 0)
+                        reader.get(info.mCost);
+                    falloutIndex[info.mNavMesh] = mFalloutInfo.size();
+                    mFalloutInfo.push_back(std::move(info));
+                    break;
+                }
                 // Can only read TES4 navmesh data
                 // Note FO4 FIXME above
                 if (esmVer == ESM::VER_094 || esmVer == ESM::VER_170 || isFONV || esmVer == ESM::VER_100)
@@ -353,8 +398,32 @@ void ESM4::Navigation::load(ESM4::Reader& reader)
                 mNavMeshInfo.push_back(std::move(nvmi));
                 break;
             }
+            case ESM::fourCC("NVCI"):
+                if (reader.isFalloutFile())
+                {
+                    // NV 0x6B6214 and 0x6B51A0: the mesh, then its neighbours, from version 11 more neighbours, and
+                    // its doors
+                    ESM::FormId mesh;
+                    reader.getFormId(mesh);
+                    const auto found = falloutIndex.find(mesh);
+                    if (found == falloutIndex.end())
+                        throw std::runtime_error("ESM4::NAVI::load - NVCI of a mesh without NVMI"); // 0x6B62EB
+                    FalloutInfo* const info = &mFalloutInfo[found->second];
+                    const auto list = [&](std::vector<ESM::FormId>& ids) {
+                        std::uint32_t count = 0;
+                        reader.get(count);
+                        ids.resize(count);
+                        for (ESM::FormId& id : ids)
+                            reader.getFormId(id);
+                    };
+                    list(info->mNeighbours);
+                    if (mVersion >= 11)
+                        list(info->mNeighboursToo);
+                    list(info->mDoors);
+                    break;
+                }
+                [[fallthrough]];
             case ESM::fourCC("NVSI"): // from Dawnguard onwards
-            case ESM::fourCC("NVCI"): // FO3
             {
                 reader.skipSubRecordData(); // FIXME:
                 break;
