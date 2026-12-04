@@ -1076,7 +1076,7 @@ namespace
         EXPECT_EQ(placement.mReference, crate);
         EXPECT_EQ(placement.mBase, otherCrate);
         EXPECT_EQ(placement.mCount, 3);
-        EXPECT_EQ(placement.mDistance, 120.5);
+        EXPECT_EQ(placement.mDistance, 120);
         EXPECT_EQ(placement.mDirection, 2);
         EXPECT_EQ(setup.variable(crate, 1), static_cast<double>(0xFF000100));
     }
@@ -1100,7 +1100,7 @@ namespace
         EXPECT_EQ(placement.mDirection, 0);
     }
 
-    TEST(FalloutScriptObjectsTest, place_at_me_keeps_the_count_within_what_a_script_may_ask_for)
+    TEST(FalloutScriptObjectsTest, place_at_me_makes_as_many_as_asked_and_none_for_no_count)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1113,9 +1113,9 @@ namespace
 
         setup.mObjects.setLoaded(crate, true);
 
-        ASSERT_EQ(setup.mWorld.mPlacements.size(), 2u);
-        EXPECT_EQ(setup.mWorld.mPlacements[0].mCount, 100);
-        EXPECT_EQ(setup.mWorld.mPlacements[1].mCount, 1);
+        // 0x5C5087: no cap, and a count of 0 or less makes nothing
+        ASSERT_EQ(setup.mWorld.mPlacements.size(), 1u);
+        EXPECT_EQ(setup.mWorld.mPlacements[0].mCount, 100000);
     }
 
     TEST(FalloutScriptObjectsTest, get_current_time_tells_the_hour_of_the_clock_of_the_game)

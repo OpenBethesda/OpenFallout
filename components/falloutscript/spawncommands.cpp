@@ -192,7 +192,7 @@ namespace FalloutScript
             const int count = call.mArguments.size() > 2 ? intArgument(call, 2) : 1;
             if (count <= 0)
                 return 0.0;
-            const double distance = argument(call, 3);
+            const int distance = intArgument(call, 3);
             const int direction = intArgument(call, 4);
             return static_cast<double>(objects.placeAtMe(call.mReference, base, count, distance, direction));
         });

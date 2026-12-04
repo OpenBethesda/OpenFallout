@@ -115,10 +115,14 @@ namespace FalloutScript
             return 0.0;
         });
         // SwapTexture reference "shape" "texture": the reference is the first argument, not the one the command is
-        // called on, and both names are strings
+        // called on, and both names are strings; an empty name stops the script (0x5CF96B returns false)
         interpreter.setHandler("SwapTextureOnRef", [&world](CallContext& call) {
-            if (call.mArguments.size() < 3 || !call.mArguments[1].mIsText || !call.mArguments[2].mIsText)
+            if (call.mArguments.size() < 3 || !call.mArguments[1].mIsText || !call.mArguments[2].mIsText
+                || call.mArguments[1].mText.empty() || call.mArguments[2].mText.empty())
+            {
+                call.mFailed = true;
                 return 0.0;
+            }
             if (const FormId target = formArgument(call, 0); target != 0)
                 world.swapTexture(target, call.mArguments[1].mText, call.mArguments[2].mText);
             return 0.0;
