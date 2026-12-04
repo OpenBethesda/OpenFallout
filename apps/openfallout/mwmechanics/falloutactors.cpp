@@ -1607,8 +1607,8 @@ namespace OFMechanics
             world.mNear
                 = [&meshes](const NavMeshPather::Spot& spot, float distance) { return meshes.near(spot, distance); };
             world.mLoaded = [&meshes] { return meshes.loadedMeshes(); };
-            world.mWater = [&meshes](std::uint32_t cell, const NavMeshSearch::Point&) {
-                return meshes.waterOf(ESM::FormId::fromUint32(cell));
+            world.mWater = [&meshes](std::uint32_t cell, const NavMeshSearch::Point& point) {
+                return meshes.waterAt(ESM::FormId::fromUint32(cell), point);
             };
             world.mClear = [rays](const NavMeshSearch::Point& from, const NavMeshSearch::Point& to) {
                 return !rays->castRay(toVec(from), toVec(to), mask).mHit;

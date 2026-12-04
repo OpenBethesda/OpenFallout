@@ -53,6 +53,10 @@ void ESM4::PlaceableWater::load(ESM4::Reader& reader)
                 reader.getZString(mEditorId);
                 break;
             case ESM::fourCC("MODL"):
+                reader.getZString(mModel);
+                break;
+            case ESM::fourCC("MODT"):
+            case ESM::fourCC("MODS"):
             case ESM::fourCC("DNAM"):
                 reader.skipSubRecordData();
                 break;

@@ -1269,6 +1269,7 @@ template class OFWorld::TypedDynamicStore<ESM4::TextureSet>;
 template class OFWorld::TypedDynamicStore<ESM4::Tree>;
 template class OFWorld::TypedDynamicStore<ESM4::VoiceType>;
 template class OFWorld::TypedDynamicStore<ESM4::Water>;
+template class OFWorld::TypedDynamicStore<ESM4::PlaceableWater>;
 template class OFWorld::TypedDynamicStore<ESM4::Weapon>;
 template class OFWorld::TypedDynamicStore<ESM4::Weather>;
 template class OFWorld::TypedDynamicStore<ESM4::World>;

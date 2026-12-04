@@ -251,6 +251,7 @@ file(GLOB UNITTEST_SRC_FILES
     falloutscript/testnavmeshsmoother.cpp
     falloutscript/testnavmeshpather.cpp
     falloutscript/testpathfollower.cpp
+    falloutscript/testplacedwater.cpp
     falloutscript/testformlists.cpp
     falloutscript/testlevelledlists.cpp
     falloutscript/testspawncommands.cpp

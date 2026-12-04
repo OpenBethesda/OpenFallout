@@ -7,9 +7,19 @@
 
 #include <components/debug/debuglog.hpp>
 
+#include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadnavi.hpp>
 #include <components/esm4/loadnavm.hpp>
+#include <components/esm4/loadpwat.hpp>
+#include <components/esm4/loadrefr.hpp>
 #include <components/esm4/loadwrld.hpp>
+#include <components/misc/convert.hpp>
+#include <components/misc/resourcehelpers.hpp>
+#include <components/nif/data.hpp>
+#include <components/nif/niffile.hpp>
+#include <components/nif/node.hpp>
+#include <components/resource/niffilemanager.hpp>
+#include <components/resource/resourcesystem.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
@@ -134,6 +144,8 @@ namespace OFMechanics
             if (id == nullptr)
                 continue;
             active.insert(*id);
+            if (!mWaters.contains(*id))
+                addWater(store, *cellStore, *id);
             if (mCells.contains(*id))
                 continue;
             std::vector<std::uint32_t>& ids = mCells[*id];
@@ -152,9 +164,6 @@ namespace OFMechanics
                         loaded.mWorld = world->toUint32();
                     loaded.mGridX = cell.getGridX();
                     loaded.mGridY = cell.getGridY();
-                    // NV 0x5471E0: an exterior cell with the flag of water has its height of water or its world's
-                    if (cell.hasWater())
-                        loaded.mWater = cell.getWaterHeight();
                 }
                 // the closed doors mark it as they mark the others (marking a mesh again adds nothing, 0x699990)
                 mMeshesAdded = true;
@@ -173,6 +182,7 @@ namespace OFMechanics
                 mLoaded.erase(mesh);
             it = mCells.erase(it);
         }
+        std::erase_if(mWaters, [&](const auto& entry) { return !active.contains(entry.first); });
     }
 
     NavMeshSearch::Meshes FalloutNavMeshes::meshes() const
@@ -221,17 +231,137 @@ namespace OFMechanics
         return result;
     }
 
-    float FalloutNavMeshes::waterOf(ESM::FormId cell) const
+    bool FalloutNavMeshes::placedWater(
+        const CellWater& cell, const FalloutScript::NavMeshSearch::Point& point, float& out) const
     {
-        const auto found = mCells.find(cell);
-        if (found == mCells.end() || found->second.empty())
+        // 0x547260: an interior without the flag of water has none
+        out = std::numeric_limits<float>::lowest();
+        if (cell.mInterior && !cell.mFlag)
+            return false;
+        out = cell.mHeight;
+        bool found = false;
+        for (const FalloutScript::PlacedWater::Box& box : cell.mPlaced)
+            if (FalloutScript::PlacedWater::holds(box, point[0], point[1]))
+            {
+                out = std::max(out, box.mHeight); // 0x54740C
+                found = true;
+            }
+        return found;
+    }
+
+    float FalloutNavMeshes::waterAt(ESM::FormId cell, const FalloutScript::NavMeshSearch::Point& point) const
+    {
+        const auto found = mWaters.find(cell);
+        if (found == mWaters.end())
             return std::numeric_limits<float>::lowest();
-        // NV 0x5471E0 gives an interior no water: it has only placed water (0x547250)
-        // shortcut: placed water is not read. 0x547250 takes the highest of the cell's water and the height of each
-        // placed water reference (a BGSPlaceableWater base, the cell's list at [+0xC4]+0x5C) whose BSMultiBoundNode box
-        // holds the point on the map (0xC47530, 0.01 of slack); 0x45CBC0 then tries the 8 cells around for an exterior
-        // (R42 Q5, R46 Q1)
-        return mLoaded.at(found->second.front()).mWater;
+        const CellWater& water = found->second;
+        float out = 0.f;
+        if (placedWater(water, point, out)) // 0x45CBE3
+            return out;
+        if (water.mInterior) // 0x45CBFC
+            return std::numeric_limits<float>::lowest();
+        // 0x45CCCD to 0x45CD54: x outer, y inner, the loaded cells around but itself
+        for (int x = water.mGridX - 1; x <= water.mGridX + 1; ++x)
+            for (int y = water.mGridY - 1; y <= water.mGridY + 1; ++y)
+                for (const auto& [id, other] : mWaters)
+                    if (id != cell && !other.mInterior && other.mWorld == water.mWorld && other.mGridX == x
+                        && other.mGridY == y && placedWater(other, point, out))
+                        return out;
+        return water.mHeight;
+    }
+
+    void FalloutNavMeshes::addWater(const OFWorld::ESMStore& store, const OFWorld::CellStore& cellStore, ESM::FormId id)
+    {
+        const OFWorld::Cell& cell = *cellStore.getCell();
+        CellWater& water = mWaters[id];
+        water.mInterior = !cell.isExterior();
+        if (const ESM4::Cell* record = store.get<ESM4::Cell>().search(cell.getId()))
+            water.mFlag = (record->mCellFlags & 0x02) != 0;
+        // NV 0x5471E0: an exterior cell with the flag of water has its height of water or its world's
+        if (cell.isExterior())
+        {
+            if (const ESM::FormId* world = cell.getWorldSpace().getIf<ESM::FormId>())
+                water.mWorld = world->toUint32();
+            water.mGridX = cell.getGridX();
+            water.mGridY = cell.getGridY();
+            if (cell.hasWater())
+                water.mHeight = cell.getWaterHeight();
+        }
+        const OFWorld::Store<ESM4::PlaceableWater>& bases = store.get<ESM4::PlaceableWater>();
+        for (const ESM4::Reference* reference : store.get<ESM4::Reference>().getByCell(cell.getId()))
+        {
+            // (0x5492B3: a reference whose base is a placeable water; one that is deleted or disabled has no 3D)
+            if (reference == nullptr || (reference->mFlags & (ESM4::Rec_Deleted | ESM4::Rec_Disabled)) != 0)
+                continue;
+            const ESM4::PlaceableWater* base = bases.search(ESM::RefId(reference->mBaseObj));
+            if (base == nullptr || base->mModel.empty())
+                continue;
+            const WaterModel& model = waterModel(base->mModel);
+            if (!model.mFound)
+                continue;
+            // 0x56B2D0: the root takes the reference's place, turn and scale (0x56B91C, 0x56FA00, 0x56BB4E), and the
+            // node is under it
+            const ESM::Position& position = reference->mPos;
+            const float scale = reference->mScale;
+            const osg::Matrixf placed = osg::Matrixf::scale(osg::Vec3f(scale, scale, scale))
+                * osg::Matrixf::rotate(Misc::Convert::makeOsgQuat(position))
+                * osg::Matrixf::translate(position.asVec3());
+            const osg::Matrixf node = model.mNode * placed;
+            const osg::Vec3f translate = osg::Vec3f(0.f, 0.f, 0.f) * node;
+            const osg::Vec3f middle = model.mChildCentre ? *model.mChildCentre * node : translate; // 0x57C04E
+            // the node's world rotation as rows (osg keeps the images of the axes in its rows), and its scale
+            const float nodeScale = node.getScale().x();
+            FalloutScript::PlacedWater::Rotation rotation;
+            for (int r = 0; r < 3; ++r)
+                for (int col = 0; col < 3; ++col)
+                    rotation[r][col] = static_cast<float>(node(col, r)) / nodeScale;
+            water.mPlaced.push_back(FalloutScript::PlacedWater::box(rotation, { middle.x(), middle.y(), middle.z() },
+                { model.mHalfExtents.x(), model.mHalfExtents.y(), model.mHalfExtents.z() }, nodeScale,
+                position.pos[2]));
+        }
+    }
+
+    const FalloutNavMeshes::WaterModel& FalloutNavMeshes::waterModel(const ESM::Path& path)
+    {
+        const std::string key(path.getNormalized().value());
+        const auto [it, added] = mWaterModels.try_emplace(key);
+        WaterModel& model = it->second;
+        if (!added)
+            return model;
+        try
+        {
+            const Nif::NIFFilePtr file = OFBase::Environment::get().getResourceSystem()->getNifFileManager()->get(
+                Misc::ResourceHelpers::correctMeshPath(path.getNormalized()));
+            // 0x547343 to 0x54736E: the first child of the root, when it is a BSMultiBoundNode
+            const auto* root = !file->mRoots.empty() ? dynamic_cast<const Nif::NiNode*>(file->mRoots.front()) : nullptr;
+            if (root == nullptr || root->mChildren.empty() || root->mChildren[0].empty())
+                return model;
+            const auto* node = dynamic_cast<const Nif::BSMultiBoundNode*>(root->mChildren[0].getPtr());
+            if (node == nullptr || node->mMultiBound.empty() || node->mMultiBound->mData.empty())
+                return model;
+            // the PWAT models of both games have a BSMultiBoundAABB (an OBB of the model or a sphere is not made by
+            // 0x57BD80's casts at 0x57BE48 for a sphere; none is shipped)
+            const auto* aabb = dynamic_cast<const Nif::BSMultiBoundAABB*>(node->mMultiBound->mData.getPtr());
+            if (aabb == nullptr)
+            {
+                Log(Debug::Warning) << "Placed water " << key << " has no BSMultiBoundAABB: it holds no water";
+                return model;
+            }
+            model.mFound = true;
+            model.mNode = node->mTransform.toMatrix();
+            model.mHalfExtents = aabb->mExtents;
+            // 0x57C04E: with exactly one child, the centre of that child's world bound (its geometry's bound sphere)
+            if (node->mChildren.size() == 1 && !node->mChildren[0].empty())
+                if (const auto* geometry = dynamic_cast<const Nif::NiGeometry*>(node->mChildren[0].getPtr()))
+                    if (!geometry->mData.empty())
+                        model.mChildCentre
+                            = geometry->mData->mBoundingSphere.center() * geometry->mTransform.toMatrix();
+        }
+        catch (const std::exception& e)
+        {
+            Log(Debug::Warning) << "Placed water " << key << " can not be read: " << e.what();
+        }
+        return model;
     }
 
     FalloutScript::NavMeshRoute::Infos FalloutNavMeshes::infos() const

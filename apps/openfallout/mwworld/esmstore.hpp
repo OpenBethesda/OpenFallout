@@ -164,6 +164,7 @@ namespace ESM4
     struct Tree;
     struct VoiceType;
     struct Water;
+    struct PlaceableWater;
     struct Weapon;
     struct Weather;
     struct World;
@@ -218,7 +219,7 @@ namespace OFWorld
             Store<ESM4::TalkingActivator>, Store<ESM4::Terminal>, Store<ESM4::TextureSet>, Store<ESM4::Tree>,
             Store<ESM4::VoiceType>, Store<ESM4::Water>, Store<ESM4::Weapon>, Store<ESM4::Weather>, Store<ESM4::World>,
             Store<ESM4::DehydrationStage>, Store<ESM4::HungerStage>, Store<ESM4::SleepDeprivationStage>,
-            Store<ESM4::Class>>;
+            Store<ESM4::Class>, Store<ESM4::PlaceableWater>>;
 
     private:
         template <typename T>

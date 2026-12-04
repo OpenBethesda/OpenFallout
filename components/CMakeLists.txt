@@ -370,6 +370,7 @@ add_component_dir (falloutscript
     navmeshsmoother
     navmeshpather
     pathfollower
+    placedwater
     )
 
 add_component_dir (misc
