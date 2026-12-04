@@ -49,9 +49,6 @@ namespace OFScript
         constexpr int unarmedSkill = 45;
         constexpr int bloodyMessValue = 55;
 
-        /// The magic effect archetype of a concussion
-        constexpr std::uint32_t concussionArchetype = 33;
-
         template <class Record>
         const ESM4::Destruction* destructionOf(const OFWorld::ESMStore& store, const ESM::FormId& base)
         {
@@ -178,16 +175,10 @@ namespace OFScript
             }
             return mFormLists.contains(list, weapon) ? 1.0 : 0.0;
         });
-        // GetConcussed: a magic effect of the concussion archetype (33) runs on the character. 0x5A5020.
-        mInterpreter.setHandler("GetConcussed", [this](FalloutScript::CallContext& call) {
-            if (call.mReference == 0 || !isActor(call.mReference))
-                return 0.0;
-            for (const ESM4::MagicEffect& effect : mStore.get<ESM4::MagicEffect>())
-                if (effect.mData.mArchetype == concussionArchetype
-                    && mMagic.hasEffect(call.mReference, effect.mId.toUint32(), true))
-                    return 1.0;
-            return 0.0;
-        });
+        // GetConcussed: 1 only while the concussion effect's reaction runs (the byte 0x11DBE50, set at 0x80BEC9 and
+        // cleared at 0x80BF82 within one call of 0x80BE40) and a concussion effect (archetype 33) is on the character
+        // (0x5A506F). The engine has no such reaction (a missing feature), so outside it the answer is the exe's 0.
+        mInterpreter.setHandler("GetConcussed", [](FalloutScript::CallContext&) { return 0.0; });
         // GetTimeDead: the hours since the character died (whole hours of the game, as the executable counts them: the
         // days passed with their fraction times 24, floored, which here is the days and the hour of the day), 0 for one
         // that is not dead. 0x5A3A30.
