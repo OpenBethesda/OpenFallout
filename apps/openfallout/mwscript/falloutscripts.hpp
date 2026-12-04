@@ -2876,8 +2876,8 @@ namespace OFScript
         /// was not loaded, else where its record puts it. False for a reference nobody knows.
         bool currentPlace(FalloutScript::FormId reference, Place& result);
         /// The cell that the place is in: the one it names, or for an exterior cell the one that the position is in.
-        /// Null for a cell that is not known.
-        OFWorld::CellStore* cellAt(const Place& place);
+        /// Null for a cell that is not known. Without `load` the objects of the cell are not loaded.
+        OFWorld::CellStore* cellAt(const Place& place, bool load = true);
         /// Whether the two places are in the same cell, or in exterior cells of one worldspace (where positions are
         /// comparable)
         bool inOneSpace(const Place& a, const Place& b);

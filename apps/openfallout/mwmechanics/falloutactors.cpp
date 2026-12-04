@@ -43,6 +43,7 @@
 #include <components/falloutscript/worldrules.hpp>
 #include <components/misc/constants.hpp>
 #include <components/misc/convert.hpp>
+#include <components/misc/mathutil.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/nifbullet/havokshape.hpp>
 #include <components/resource/niffilemanager.hpp>
@@ -944,12 +945,15 @@ namespace OFMechanics
             // its PKDT flag 0x10000 is (0x8A6290, PKDT at +0x1C: 0x6738DB) or its current step is 13 (WAIT).
             // Accompany has the row 0x1B, [14, 27]; Follow has none (-1) without a location, else row 0x2D [6] or 7
             // [0, 13, 6] (0x677B30 to 0x677B61), and a Follow here is at its step 6 (FOLLOW, see `followerActor`)
+            // A script's follow command (Lua) is a Follow package with no location: it has no row
             const ESM4::AIPackage* package = mind->mPackage;
             const bool rowed = package != nullptr
                 && (package->mData.type == ESM4::Package_Accompany || package->mLocation.type != 0xff);
-            const bool follows = package != nullptr
-                && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
-                && !(rowed && (package->mData.flags & 0x10000) != 0) && mind->mFollowing.mPlayer && scripts != nullptr
+            const bool followPackage = mind->mCommanded
+                || (package != nullptr
+                    && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
+                    && !(rowed && (package->mData.flags & 0x10000) != 0));
+            const bool follows = followPackage && mind->mFollowing.mPlayer && scripts != nullptr
                 && !scripts->isParalyzed(ptr) && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
             if (follows || teammate)
@@ -965,11 +969,12 @@ namespace OFMechanics
                 {
                     const ESM4::AIPackage* package = mind->mPackage;
                     const OFWorld::Ptr& ptr = mind->mPtr;
-                    if (package == nullptr
-                        || (package->mData.type != ESM4::Package_Follow
-                            && package->mData.type != ESM4::Package_Accompany)
-                        || mind->mFollowing.mPlayer || !(mind->mFollowing.mRef == line[i]) || !ptr.isInCell()
-                        || !ptr.getCellRef().getRefNum().isSet())
+                    const bool followPackage = mind->mCommanded
+                        || (package != nullptr
+                            && (package->mData.type == ESM4::Package_Follow
+                                || package->mData.type == ESM4::Package_Accompany));
+                    if (!followPackage || mind->mFollowing.mPlayer || !(mind->mFollowing.mRef == line[i])
+                        || !ptr.isInCell() || !ptr.getCellRef().getRefNum().isSet())
                         continue;
                     const ESM::RefNum ref = ptr.getCellRef().getRefNum();
                     if (std::find(line.begin(), line.end(), ref) == line.end())
@@ -1962,8 +1967,11 @@ namespace OFMechanics
                 degrees = own != 0.f ? own : 45.f;
             }
             constexpr float degree = 0.0174533f;
-            const float change = std::max(degrees * degree * duration * (creature ? 1.25f : 1.5f), degree);
-            const float turned = falloutTurnToward(position.rot[2], target, change);
+            // within a degree it is there (0x9E7E42); else it turns at its rate, and is there when that covers what
+            // is left (0x9E7F1E)
+            const float rate = degrees * degree * duration * (creature ? 1.25f : 1.5f);
+            const bool within = std::abs(Misc::normalizeAngle(static_cast<double>(target) - position.rot[2])) <= degree;
+            const float turned = falloutTurnToward(position.rot[2], target, within ? degree : rate);
             if (std::abs(turned - position.rot[2]) > 1e-4f)
                 frame.mWorld.rotateObject(
                     mind.mPtr, osg::Vec3f(position.rot[0], position.rot[1], turned), OFBase::RotationFlag_none);
@@ -3225,8 +3233,8 @@ namespace OFMechanics
     void FalloutActors::placeLine(
         const OFWorld::Ptr& leader, const std::vector<ESM::RefNum>& line, osg::Vec3f base, float heading)
     {
-        // 0x8AD356 to 0x8AD680: from 0x973DE0 with no spacing, each one a sum of radii (0x8BE1B0) further back along
-        // (-sin h, -cos h)
+        // 0x8AD356 to 0x8AD680: from 0x973DE0 with no spacing (0x8AD35C), each one its radius (0x8BE1B0) further back
+        // along (-sin h, -cos h) before it is placed and its radius again after (0x8AD801)
         OFBase::World& world = *OFBase::Environment::get().getWorld();
         OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
@@ -3242,19 +3250,21 @@ namespace OFMechanics
             const OFWorld::Ptr ptr = model.getPtr(ref);
             if (ptr.isEmpty() || !ptr.isInCell())
                 continue;
-            d += avoidRadius(frame, ptr); // 0x8AD62D
-            osg::Vec3f there = base + back * d;
+            const float radius = avoidRadius(frame, ptr);
+            d += radius; // 0x8AD62D
+            // it goes to the base (0x8AD7E1), which a path moves on
+            osg::Vec3f there = base;
             if (loaded)
             {
-                // 0x8AD69A to 0x8AD78E: a path from the leader's place to that point, with no doors (0x6E2B50); the
-                // point d along it (0x6E7E70), which is also where the next one is measured from; the point as it is
-                // when there is no path or it is shorter
+                // 0x8AD670 to 0x8AD78E: a path from the leader's place to the point d back from the base, with no doors
+                // (0x6E2B50); the point d along it (0x6E7E70) becomes the base. No path, or one shorter than d, leaves
+                // the base where it is.
                 NavMeshSearch::Request request = requestOf(frame, leader, 0.f);
                 request.mNoDoors = true;
                 const NavMeshPather::World paths = patherWorld(frame, leader);
                 const NavMeshPather::Spot from = spotOf(frame, leader, leader.getRefData().getPosition().asVec3());
                 if (const std::optional<NavMeshPather::Path> path
-                    = NavMeshPather::findPath(paths, request, from, spotAt(frame, toPoint(there), from)))
+                    = NavMeshPather::findPath(paths, request, from, spotAt(frame, toPoint(base + back * d), from)))
                 {
                     float left = d;
                     for (std::size_t i = 1; i < path->mPoints.size(); ++i)
@@ -3279,6 +3289,7 @@ namespace OFMechanics
                 osg::Vec3f(loaded ? 0.f : moved.getRefData().getPosition().rot[0],
                     moved.getRefData().getPosition().rot[1], heading),
                 OFBase::RotationFlag_none);
+            d += radius; // 0x8AD801
         }
     }
 

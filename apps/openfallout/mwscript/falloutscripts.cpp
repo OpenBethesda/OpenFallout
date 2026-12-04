@@ -5637,7 +5637,8 @@ namespace OFScript
         Place wanted;
         if (!whereIs(reference, wanted))
             return false;
-        const OFWorld::CellStore* cell = cellAt(wanted);
+        // only the ids of the cell are read: its objects are not loaded (the door index asks for every door)
+        const OFWorld::CellStore* cell = cellAt(wanted, false);
         if (cell == nullptr)
             return false;
         position = wanted.mPosition;
@@ -6412,14 +6413,15 @@ namespace OFScript
         return false;
     }
 
-    OFWorld::CellStore* FalloutScripts::cellAt(const Place& place)
+    OFWorld::CellStore* FalloutScripts::cellAt(const Place& place, bool load)
     {
         OFWorld::WorldModel* model = OFBase::Environment::get().getWorldModel();
-        OFWorld::CellStore* cell = model->findCell(place.mCell);
+        OFWorld::CellStore* cell = model->findCell(place.mCell, load);
         // A position outside the square of an exterior cell belongs to the one next to it
         if (cell != nullptr && cell->isExterior())
             cell = &model->getExterior(ESM::positionToExteriorCellLocation(
-                place.mPosition.x(), place.mPosition.y(), cell->getCell()->getWorldSpace()));
+                                           place.mPosition.x(), place.mPosition.y(), cell->getCell()->getWorldSpace()),
+                load);
         return cell;
     }
 
