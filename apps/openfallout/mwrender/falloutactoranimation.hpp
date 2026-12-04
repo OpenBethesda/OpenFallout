@@ -59,11 +59,10 @@ namespace OFRender
         /// The weapon goes out of the hands
         void holsterWeapon();
         bool isWeaponDrawn() const { return mDrawn; }
-        /// Nothing plays over the animation it moves with: no idle a script plays, no pose in furniture, no fall.
-        /// shortcut: NV 0x495BE0 asks whether the movement slot (+0xE4) holds a loaded sequence of the groups Forward
-        /// to DodgeRight (3 to 14) whose priority for the key node ([+0x2C], 0x4EF9A0) is the highest of the 8 slots,
-        /// ties to it; the engine's layers have no such slots, so the walk it is told to do is taken as that one
-        bool movementLeads() const { return !mDown && mPoseKind == 0 && !mScriptIdleWasPlaying; }
+        /// The animation it moves with leads the body (NV 0x495BE0): a walk or run of a way (the groups Forward to
+        /// DodgeRight, 3 to 14, of the movement word [+0x4E]; not a turn, jump, landing or still swim) plays, and no
+        /// other playing group has a higher priority byte on the node "Bip01" ([+0x2C], set by 0x48FFD0)
+        bool movementLeads() const;
 
         /// For the next advance: the movement word of the path handler and the speed of the rules it goes at (NV
         /// 0x895110 reads the word at 0x895509). The group follows the word, not how its place changes, and plays at

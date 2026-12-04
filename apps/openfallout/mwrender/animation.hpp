@@ -17,10 +17,12 @@
 #include <components/sceneutil/util.hpp>
 #include <components/vfs/pathutil.hpp>
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -182,6 +184,9 @@ namespace OFRender
 
         typedef std::map<std::string, AnimState, std::less<>> AnimStateMap;
         AnimStateMap mStates;
+        /// The priority byte of the node (lower case) in the file whose group the state plays, 0 when the file has no
+        /// block for it (as NV 0x4EF9A0 gives)
+        static std::uint8_t nodePriority(const AnimState& state, std::string_view node);
 
         typedef std::vector<std::shared_ptr<AnimSource>> AnimSourceList;
         AnimSourceList mAnimSources;

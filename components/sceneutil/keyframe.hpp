@@ -1,8 +1,10 @@
 #ifndef OPENFALLOUT_COMPONENTS_SCENEUTIL_KEYFRAME_HPP
 #define OPENFALLOUT_COMPONENTS_SCENEUTIL_KEYFRAME_HPP
 
+#include <cstdint>
 #include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <osg/Object>
@@ -48,6 +50,7 @@ namespace SceneUtil
         KeyframeHolder(const KeyframeHolder& copy, const osg::CopyOp& copyop)
             : mTextKeys(copy.mTextKeys)
             , mKeyframeControllers(copy.mKeyframeControllers)
+            , mPriorities(copy.mPriorities)
         {
         }
 
@@ -58,6 +61,10 @@ namespace SceneUtil
         /// Controllers mapped to node name.
         typedef std::map<std::string, osg::ref_ptr<const KeyframeController>> KeyframeControllerMap;
         KeyframeControllerMap mKeyframeControllers;
+
+        /// The priority byte of each controlled block of the sequence (Bethesda's files), by the lower-case name of its
+        /// node: FalloutNV.exe reads it into the block (0xA33950) and compares it per node (0x4EF9A0)
+        std::map<std::string, std::uint8_t> mPriorities;
     };
 
     /// The animations that a model holds itself, as the NiControllerManager of its nif lists them: one holder to a

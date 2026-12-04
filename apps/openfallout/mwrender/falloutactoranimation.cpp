@@ -1210,6 +1210,23 @@ namespace OFRender
         return part;
     }
 
+    bool FalloutActorAnimation::movementLeads() const
+    {
+        // a still body plays its idle in the movement's place, and a turn, jump, landing or still swim is no way
+        if (mMoveGroup.empty() || mGait == FalloutGait::Idle || (mMoveKey.mSpecial != 0 && mMoveKey.mSpecial != 3))
+            return false;
+        const auto movement = mStates.find(mMoveGroup);
+        if (movement == mStates.end())
+            return false;
+        // The slots are walked from 0 with the best at 0: a later one takes it only with a strictly higher byte
+        // (0x495CA1) and the movement slot also with an equal one (0x495CC5), so it leads unless another is higher
+        const std::uint8_t lead = nodePriority(movement->second, "bip01");
+        for (const auto& [group, state] : mStates)
+            if (group != mMoveGroup && nodePriority(state, "bip01") > lead)
+                return false;
+        return true;
+    }
+
     std::string FalloutActorAnimation::playWeaponMove(FalloutWeaponMove move, int priority, bool loop)
     {
         if (mObjectRoot == nullptr || mSkeletonPath.empty())

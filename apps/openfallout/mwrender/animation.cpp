@@ -478,6 +478,15 @@ namespace OFRender
         osg::ref_ptr<const SceneUtil::AnimBlendRules> mAnimBlendRules;
     };
 
+    std::uint8_t Animation::nodePriority(const AnimState& state, std::string_view node)
+    {
+        if (!state.mSource || !state.mSource->mKeyframes)
+            return 0;
+        const auto& priorities = state.mSource->mKeyframes->mPriorities;
+        const auto found = priorities.find(std::string(node));
+        return found == priorities.end() ? 0 : found->second;
+    }
+
     void UpdateVfxCallback::operator()(osg::Node* node, osg::NodeVisitor* nv)
     {
         traverse(node, nv);
