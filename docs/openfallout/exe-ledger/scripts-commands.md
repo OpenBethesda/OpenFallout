@@ -559,9 +559,9 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x1236 | AddItemToLeveledList | `levelledlists.cpp:119` | `0x5DE700` |  | `0x5307D0` |  | 22 | differs (open) | G10: exec 0x5DE700 clamps the health argument; engine levelledlists.cpp does not. Fix: clamp as exe. |
 | 0x1237 | RemapWaterType | `worldcommands.cpp:444` | `0x5DE840` |  | `0x530900` |  | 1 | missing feature | G8: remap recorded, exe applies it in 0x547770 (water lookups); engine never reads it |
 | 0x1238 | SetReputation | `reputation.cpp:301` | `0x5DDF10` |  | not in FO3 |  | 255 | confirmed | G6: writes the float, no clamp (0x615580), side must be 0 or 1 (0x5DDF64-0x5DDF6E) |
-| 0x1239 | AddReputation | `reputation.cpp:275` | `0x5DDD10` |  | not in FO3 |  | 504 | confirmed | G6: step 1-5 settings, clamp at cap (0x615D52-0x615D87); with cap 0 the exe clamps to 0, engine does not |
-| 0x123A | RemoveReputation | none | `0x5DDE10` |  | not in FO3 |  | 11 | missing feature | no handler in the engine; the exe exec is named in the exec column |
-| 0x123B | AddReputationExact | none | `0x5DDD90` |  | not in FO3 |  | 10 | missing feature | no handler in the engine; the exe exec is named in the exec column |
+| 0x1239 | AddReputation | `reputation.cpp:275` | `0x5DDD10` |  | not in FO3 |  | 504 | differs (fixed in c6943363b9) | G6: step 1-5 settings, clamp at the cap even when it is 0 (0x615D52-0x615D87); a side outside 0..1 returns false (0x5DDD66-0x5DDD84) |
+| 0x123A | RemoveReputation | none | `0x5DDE10` |  | not in FO3 |  | 11 | differs (open) | G14: step 1-5 settings subtracted, floor 0; a side outside 0..1 returns false (fixed in c6943363b9); open: the side-1 loss icon is sRepPositiveLossIcon (sad face, 0x11CBC34), the host shows the happy one (falloutscripts.cpp:1887, #290's file); the level box waits while a menu is open ([player+0xE0C]) |
+| 0x123B | AddReputationExact | none | `0x5DDD90` |  | not in FO3 |  | 10 | differs (fixed in c6943363b9) | G14: points added, clamped at the cap even when it is 0 (0x6157A1-0x6157CA); a side outside 0..1 returns false (0x5DDDE4-0x5DDE05); message on every call (host) |
 | 0x123C | RemoveReputationExact | none | `0x5DDE90` |  | not in FO3 |  | 0 | unread | registered by a factory (reputation.cpp); not compared yet |
 | 0x123D | GetReputation | `reputation.cpp:305` | `0x5DDBB0` | `0x5A5BD0` | not in FO3 |  | 234 | confirmed | G6: float at +0x44 (side 1) / +0x48 (other); exec rejects side outside 0..1, eval does not |
 | 0x123E | GetReputationPct | `reputation.cpp:298` | `0x5DDC20` | `0x5A5C40` | not in FO3 |  | 2 | confirmed | G6: value / cap as float (0x616A20); eval has no side range check |
@@ -629,4 +629,4 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x127E | EnableCellTracking | `worldcommands.cpp:658` | `0x5D4A40` |  | not in FO3 |  | 0 | confirmed | G8: stub |
 | 0x127F | GetInCharGen | `chargen.cpp:770` | `0x5C7800` |  | not in FO3 |  | 3 | unread | G10: not individually verified; exec 0x5C7800; engine components/falloutscript/chargen.cpp:770 |
 
-Totals: confirmed 249, differs 163, missing feature 90, open 14, unread 99.
+Totals: confirmed 248, differs 166, missing feature 88, open 14, unread 99.
