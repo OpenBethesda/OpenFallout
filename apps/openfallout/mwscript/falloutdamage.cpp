@@ -184,7 +184,7 @@ namespace OFScript
                 return 0.0;
             for (const ESM4::MagicEffect& effect : mStore.get<ESM4::MagicEffect>())
                 if (effect.mData.mArchetype == concussionArchetype
-                    && mMagic.hasEffect(call.mReference, effect.mId.toUint32()))
+                    && mMagic.hasEffect(call.mReference, effect.mId.toUint32(), true))
                     return 1.0;
             return 0.0;
         });

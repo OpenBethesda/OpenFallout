@@ -344,7 +344,8 @@ namespace
             });
         run.call(OpAddSpell, courier, { gatedAbility });
         EXPECT_TRUE(run.mChanges.empty());
-        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 0.0);
+        // HasMagicEffect finds an effect that is off too (FalloutNV.exe 0x822D80 has no test of the flag)
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 1.0);
         EXPECT_THAT(asked, ElementsAre(courier));
 
         run.call(OpCastImmediateOnSelf, courier, { gatedBlast });
@@ -888,7 +889,7 @@ namespace
         EXPECT_THAT(run.mChanges,
             ElementsAre(
                 Pair(FalloutScript::ActorValue::strength, 2.0), Pair(FalloutScript::ActorValue::strength, -2.0)));
-        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 0.0);
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 1.0);
         EXPECT_TRUE(run.mMagic.hasSpell(courier, gatedAbility));
 
         // The interval is the setting's, and a number that is no interval is a second
@@ -1012,7 +1013,7 @@ namespace
         EXPECT_EQ(other.mMagic.selectedSpell(), powerSpell);
         EXPECT_EQ(other.call(OpGetSpellUsageNum, courier, { pairSpell }), 7.0);
         // The effect that was not on the character is still not
-        EXPECT_EQ(other.call(OpHasMagicEffect, courier, { gatedBoost }), 0.0);
+        EXPECT_FALSE(other.mMagic.hasEffect(courier, gatedBoost, true));
 
         // Its condition is asked of the records again, and it begins when it holds
         holds = true;

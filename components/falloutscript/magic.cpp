@@ -331,20 +331,21 @@ namespace FalloutScript
             scripts(actor, running.mScript, ScriptStage::Start, running.mId, 0.0);
     }
 
-    bool Magic::hasEffect(FormId actor, FormId effect)
+    bool Magic::hasEffect(FormId actor, FormId effect, bool onlyActive)
     {
         const std::lock_guard lock(mMutex);
         return std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
-            return running.mActor == actor && running.mEffect == effect && running.mEnabled;
+            // FalloutNV.exe 0x822DD5 and 0x822BD6 look at every active effect, whether it is on or not; the search by
+            // archetype (0x822CF0) asks for one that is on (0x822D4D)
+            return running.mActor == actor && running.mEffect == effect && (!onlyActive || running.mEnabled);
         });
     }
 
     bool Magic::isSpellTarget(FormId actor, FormId spell)
     {
         const std::lock_guard lock(mMutex);
-        return std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
-            return running.mActor == actor && running.mSource == spell && running.mEnabled;
-        });
+        return std::any_of(mRunning.begin(), mRunning.end(),
+            [&](const Running& running) { return running.mActor == actor && running.mSource == spell; });
     }
 
     void Magic::update(double seconds)
@@ -789,9 +790,14 @@ namespace FalloutScript
                 ? 1.0
                 : 0.0;
         });
-        interpreter.setHandler("IsSpellTarget", [&magic](CallContext& call) {
+        // An actor only (0x5A2468); the usage monitor effect of addictions (0x822BFA, made at 0x409051) is no running
+        // effect here
+        interpreter.setHandler("IsSpellTarget", [&magic, &records](CallContext& call) {
             const FormId spell = formArgument(call, 0);
-            return call.mReference != 0 && spell != 0 && magic.isSpellTarget(call.mReference, spell) ? 1.0 : 0.0;
+            return call.mReference != 0 && spell != 0 && records.isActor(call.mReference)
+                    && magic.isSpellTarget(call.mReference, spell)
+                ? 1.0
+                : 0.0;
         });
     }
 }

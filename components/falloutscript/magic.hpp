@@ -137,7 +137,7 @@ namespace FalloutScript
         void noteEffect(FormId actor, FormId effect, FormId source, double seconds, double magnitude = 0);
 
         /// Whether a magic effect is running on the character
-        bool hasEffect(FormId actor, FormId effect);
+        bool hasEffect(FormId actor, FormId effect, bool onlyActive = false);
         /// Whether the character is the target of a spell that is running
         bool isSpellTarget(FormId actor, FormId spell);
 
