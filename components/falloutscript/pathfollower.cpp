@@ -396,20 +396,30 @@ namespace FalloutScript::PathFollower
         mSegment = static_cast<int>(mT);
     }
 
+    std::vector<std::string> eyeNodes(bool weapon, int type, bool embedded, std::string_view node)
+    {
+        // 0x9A80C9 to 0x9A80D3: a weapon of the hands or of melee (types 0 to 2, any outside 3 to 13) looks from
+        // where it stands
+        if (weapon && (type < 3 || type > 13))
+            return {};
+        // 0x9A80F8 to 0x9A8130: none, or a thrown one (10 OneHandGrenade to 13 OneHandThrown), the biped's node
+        // "Weapon" (0x922AF0, slot 1 of 0x4AAD00)
+        if (!weapon || type >= 10)
+            return { "Weapon" };
+        // 0x8BE0A0 with 0x5256B0: its own node with the flag (0x46E8C0), else ProjectileNode; then ##ProjectileNode
+        return { embedded && !node.empty() ? std::string(node) : std::string("ProjectileNode"), "##ProjectileNode" };
+    }
+
     float Follower::turn(const Actor& actor, float dt, float& slow) const
     {
         // NV 0x9E4450: its own heading on a short way; the goal point's way (0x9E4584 to 0x9E46B4), or its own heading
         // within half its radius of it across the map; else toward the path a tenth of a segment on.
-        // shortcut: the point it looks from (0x9A8050) is taken as where it stands, which only matters for actors with
-        // a goal point. The exe takes the node "Weapon" with no weapon or a thrown one (types 10 to 13, OneHandGrenade
-        // to OneHandThrown), else the ProjectileNode (a weapon with the flag 0x20 of [W+0x100] tries its own node
-        // first), else 0.75 of its height over its feet (R42 Q4, R46 Q2)
         float want = 0.f;
         if (mKeepHeading)
             want = actor.mHeading;
         else if (!mTurnInPlace && actor.mGoalPoint)
         {
-            const Point to = minus(*actor.mGoalPoint, actor.mPosition);
+            const Point to = minus(*actor.mGoalPoint, actor.mEye.value_or(actor.mPosition)); // 0x9E45A6
             want = 0.25f * actor.mRadius * actor.mRadius <= length2Across(to) ? headingOf(to) : actor.mHeading;
         }
         else

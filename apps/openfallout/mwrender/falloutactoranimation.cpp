@@ -1210,6 +1210,19 @@ namespace OFRender
         return part;
     }
 
+    std::optional<osg::Vec3f> FalloutActorAnimation::namedPoint(std::string_view name) const
+    {
+        if (mObjectRoot == nullptr)
+            return std::nullopt;
+        SceneUtil::FindByNameVisitor find(name);
+        mObjectRoot->accept(find);
+        if (find.mFoundNode == nullptr || find.mFoundNode->getParentalNodePaths().empty())
+            return std::nullopt;
+        osg::NodePath path = find.mFoundNode->getParentalNodePaths().front();
+        path.push_back(find.mFoundNode);
+        return osg::computeLocalToWorld(path).getTrans();
+    }
+
     bool FalloutActorAnimation::movementLeads() const
     {
         // a still body plays its idle in the movement's place, and a turn, jump, landing or still swim is no way

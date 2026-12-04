@@ -1786,6 +1786,9 @@ namespace OFScript
             FalloutScript::FormId mWeapon = 0;
             std::string mModel;
             int mAnimationType = -1;
+            /// The flag 0x20 of DNAM+0xC and the NNAM of its record (the node it shoots from, NV 0x5256B0)
+            bool mEmbedded = false;
+            std::string mEmbeddedNode;
         };
         HeldWeapon heldWeapon(const OFWorld::Ptr& actor);
         /// The character takes its weapon out or puts it away: the sound that the weapon's record has for it, from where

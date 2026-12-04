@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -279,5 +281,17 @@ namespace
         ASSERT_EQ(second.start({ at(0, 0), at(0, 400) }, Start{}, actor), Result::Moving);
         ASSERT_EQ(second.update(actor, 0.05f, frame), Result::Moving);
         EXPECT_GT(frame.mMovement[1], 0.f);
+    }
+
+    TEST(FalloutScriptPathFollowerTest, the_eye_is_the_weapon_node_or_where_the_shot_leaves_as_nv_0x9a8050)
+    {
+        using Nodes = std::vector<std::string>;
+        EXPECT_EQ(eyeNodes(false, -1, false, ""), Nodes{ "Weapon" }); // bare hands
+        EXPECT_EQ(eyeNodes(true, 1, false, ""), Nodes{}); // melee: where it stands
+        EXPECT_EQ(eyeNodes(true, -1, false, ""), Nodes{}); // a record without DNAM reads type 0
+        EXPECT_EQ(eyeNodes(true, 11, false, ""), Nodes{ "Weapon" }); // a mine
+        EXPECT_EQ(eyeNodes(true, 5, false, "Barrel"), (Nodes{ "ProjectileNode", "##ProjectileNode" }));
+        EXPECT_EQ(eyeNodes(true, 5, true, "Barrel"), (Nodes{ "Barrel", "##ProjectileNode" }));
+        EXPECT_EQ(eyeNodes(true, 9, true, ""), (Nodes{ "ProjectileNode", "##ProjectileNode" }));
     }
 }

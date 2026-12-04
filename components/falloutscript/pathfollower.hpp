@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 /// How an actor walks a path, as DetailedActorPathHandler of the executables (FalloutNV.exe vtable 0x10923EC, start
@@ -27,6 +29,11 @@ namespace FalloutScript::PathFollower
     /// `t`, found within 1 unit on its segment, and on a later segment the rest after the length of the curve on
     /// before. False with the end of the path when it is not found.
     bool along(const Path& path, float t, float distance, float& outT, Point& outPoint);
+
+    /// NV 0x9A8050 for a character: the nodes of its 3D that it looks from, in the order they are tried; none (or none
+    /// found) is where it stands. `weapon` is whether it has one (0x8A1710), `type` the weapon's animation type (the
+    /// byte DNAM+0), `embedded` the flag 0x20 of DNAM+0xC and `node` its NNAM.
+    std::vector<std::string> eyeNodes(bool weapon, int type, bool embedded, std::string_view node);
 
     /// Another actor, as the avoidance reads it (NV 0x9E5690, 0x9E6900, 0x9E5AE0)
     struct Other
@@ -85,6 +92,9 @@ namespace FalloutScript::PathFollower
         /// Look with its integer (0x5C988B, 0x8EF4E3), by combat (0x9817E4, 0x981892) and by the UseWeapon and Guard
         /// packages
         std::optional<Point> mGoalPoint;
+        /// The point it looks at the goal point from (NV 0x9A8050, called at 0x9E45A6 and through 0x9A88E0 at
+        /// 0x9E463B): a node of its 3D, else where it stands. Only its x and y are read.
+        std::optional<Point> mEye;
         /// Its life state is Unconscious (3) or Restrained (5): no movement (NV 0x9E2AAF to 0x9E2ACD)
         bool mHeld = false;
         /// Its plain set of animations has the groups Backward, Left and Right (NV 0x494710 with 4, 5 and 6)

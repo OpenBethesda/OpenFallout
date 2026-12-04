@@ -1962,6 +1962,19 @@ namespace OFMechanics
                 actor.mCanAct = !actor.mHeld; // NV 0x8843A0: 0x437BD0 unconscious, 0x437BF0 restrained
                 if (const std::optional<osg::Vec3f> point = frame.mScripts->facingPoint(mind.mPtr))
                     actor.mGoalPoint = toPoint(*point);
+                // NV 0x9A8050: the weapon is the one it holds (0x8A1710; a rider's package weapon, 0x8A02D0, never
+                // applies, as nothing rides)
+                if (actor.mGoalPoint)
+                {
+                    const OFScript::FalloutScripts::HeldWeapon held = frame.mScripts->heldWeapon(mind.mPtr);
+                    for (const std::string& node : PathFollower::eyeNodes(
+                             held.mWeapon != 0, held.mAnimationType, held.mEmbedded, held.mEmbeddedNode))
+                        if (const std::optional<osg::Vec3f> eye = animation.namedPoint(node))
+                        {
+                            actor.mEye = toPoint(*eye);
+                            break;
+                        }
+                }
             }
             // NV 0x8B7100: what its movement animation moved it, by its size (0x567400, the update at 0x493260); the
             // height is left out (0x494640 to 0x494682)

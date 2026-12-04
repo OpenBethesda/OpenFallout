@@ -205,6 +205,8 @@ namespace ESM4
         std::string mText;
         std::string mIcon;
         std::string mMiniIcon;
+        /// NNAM (New Vegas): the node of the weapon's model that it shoots from, with the flag 0x20 of mFlags1
+        std::string mEmbeddedNode;
 
         ESM::FormId mPickUpSound;
         ESM::FormId mDropSound;

@@ -3842,6 +3842,8 @@ namespace OFScript
         result.mWeapon = stats.mWeapon;
         result.mModel = record->mModel.getOriginal();
         result.mAnimationType = record->mHasGameData ? static_cast<int>(record->mGame.mAnimationType) : -1;
+        result.mEmbedded = record->mHasGameData && (record->mGame.mFlags1 & 0x20) != 0;
+        result.mEmbeddedNode = record->mEmbeddedNode;
         return result;
     }
 

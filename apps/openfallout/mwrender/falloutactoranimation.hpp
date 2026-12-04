@@ -63,6 +63,9 @@ namespace OFRender
         /// DodgeRight, 3 to 14, of the movement word [+0x4E]; not a turn, jump, landing or still swim) plays, and no
         /// other playing group has a higher priority byte on the node "Bip01" ([+0x2C], set by 0x48FFD0)
         bool movementLeads() const;
+        /// Where the first node of that name (any case) in the character's 3D, the skeleton and what hangs on it, is
+        /// in the world; none when it has no such node (NV 0x4AAE30 with 0xC4B310)
+        std::optional<osg::Vec3f> namedPoint(std::string_view name) const;
 
         /// For the next advance: the movement word of the path handler and the speed of the rules it goes at (NV
         /// 0x895110 reads the word at 0x895509). The group follows the word, not how its place changes, and plays at
