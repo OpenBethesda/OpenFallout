@@ -61,7 +61,7 @@ namespace
     {
         Runner setup;
         ScriptBuilder builder = block(setTo(var('s', 1), number("7") + number("2") + op("/"))
-            + setTo(var('f', 2), number("1") + number("3") + op("/")));
+            + setTo(var('f', 2), number("1.0") + number("3") + op("/")));
         builder.variable(1, 1, "count").variable(2, 0, "ratio");
         Instance instance = setup.instance(builder);
 
@@ -624,7 +624,7 @@ namespace
     TEST(FalloutScriptInterpreterTest, anIntegerTakesTheNumberTruncatedTo32Bits)
     {
         Runner setup;
-        ScriptBuilder builder = block(setTo(var('s', 1), number("40000")) + setTo(var('l', 2), number("3000000000"))
+        ScriptBuilder builder = block(setTo(var('s', 1), number("40000")) + setTo(var('l', 2), number("3000000000.0"))
             + setTo(var('l', 3), number("2.9")));
         builder.variable(1, 1).variable(2, 1).variable(3, 1);
         Instance instance = setup.instance(builder);
@@ -634,13 +634,36 @@ namespace
         EXPECT_EQ(instance.variable(3), 2);
     }
 
+    // 0x593DB0: whole-number literals and the 0 or 1 of a comparison are integers, and integers stay integers under
+    // + - * / (idiv 0x594749, wrapping at 32 bits); a decimal literal or a variable makes the operation a double one
+    TEST(FalloutScriptInterpreterTest, integerOperandsKeepIntegerArithmetic)
+    {
+        Runner setup;
+        ScriptBuilder builder = block(setTo(var('f', 1), number("5") + number("2") + op("/")) // 2
+            + setTo(var('f', 2), number("5.0") + number("2") + op("/")) // 2.5
+            + setTo(var('f', 3), number("1") + number("2") + op("<") + number("2") + op("/")) // 1 / 2 = 0
+            + setTo(var('f', 4), number("2147483647") + number("1") + op("+")) // wraps
+            + setTo(var('f', 5), number("9999999999")) // strtol saturates
+            + setTo(var('f', 6), var('f', 2) + number("2") + op("/")) // a variable is a double: 1.25
+            + setTo(var('f', 7), number("7") + op("~") + number("2") + op("/"))); // -3
+        for (std::uint32_t i = 1; i <= 7; ++i)
+            builder.variable(i, 0);
+        Instance instance = setup.instance(builder);
+        setup.mInterpreter.run(instance, GameMode);
+
+        const std::vector<double> expected{ 2, 2.5, 0, -2147483648.0, 2147483647, 1.25, -3 };
+        for (std::uint32_t i = 1; i <= 7; ++i)
+            EXPECT_EQ(instance.variable(i), expected[i - 1]) << "variable " << i;
+    }
+
     // 0x5E1A86: a global keeps a float
     TEST(FalloutScriptInterpreterTest, aGlobalKeepsAFloat)
     {
         Runner setup;
         ScriptBuilder builder;
         const std::uint16_t slot = builder.form(0x00002100);
-        builder.code(scriptName() + begin(GameMode) + setTo(global(slot), number("1") + number("3") + op("/")) + end());
+        builder.code(
+            scriptName() + begin(GameMode) + setTo(global(slot), number("1.0") + number("3") + op("/")) + end());
         setup.mHost.mGlobals[0x00002100] = 0;
         Instance instance = setup.instance(builder);
         setup.mInterpreter.run(instance, GameMode);

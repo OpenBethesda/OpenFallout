@@ -36,6 +36,50 @@ namespace FalloutScript
             return value;
         }
 
+        // FalloutNV.exe 0x593DB0 keeps a type with each value: a whole-number literal is an integer (0x594937), so is
+        // the 0 or 1 of a comparison, `&&` or `||` (0x594085 ...), and `+ - * / %` of two integers stay 32-bit integers
+        // (0x5945F5, 0x59464C, 0x5946A3, `idiv` 0x594749); everything else is a double. The result is loaded with
+        // `fild` (0x594AE0)
+        struct Operand
+        {
+            double mValue = 0;
+            bool mInteger = false;
+        };
+
+        bool isArithmetic(Operator op)
+        {
+            return op == Operator::Add || op == Operator::Subtract || op == Operator::Multiply || op == Operator::Divide
+                || op == Operator::Modulo;
+        }
+
+        double wrap32(std::int64_t value)
+        {
+            return static_cast<std::int32_t>(static_cast<std::uint32_t>(value));
+        }
+
+        double applyIntegers(Operator op, std::int64_t left, std::int64_t right, bool& error)
+        {
+            switch (op)
+            {
+                case Operator::Add:
+                    return wrap32(left + right);
+                case Operator::Subtract:
+                    return wrap32(left - right);
+                case Operator::Multiply:
+                    return wrap32(left * right);
+                case Operator::Divide:
+                case Operator::Modulo:
+                    if (right == 0)
+                    {
+                        error = true;
+                        return 0;
+                    }
+                    return wrap32(op == Operator::Divide ? left / right : left % right);
+                default:
+                    return 0;
+            }
+        }
+
         // FalloutNV.exe 0x593DB0. A division or a modulo by exactly 0 is an expression error (0x594830, code 4,
         // DIVIDEBYZERO); the modulo tests the divisor before it is truncated, then truncates both to 32 bits and keeps
         // the remainder, which has the sign of the dividend (0x594875-0x59489A).
@@ -393,7 +437,7 @@ namespace FalloutScript
     double Interpreter::evaluate(Frame& frame, const Statement& statement)
     {
         const auto& tokens = frame.mScript.program().mTokens;
-        std::vector<double> stack;
+        std::vector<Operand> stack;
         stack.reserve(8);
         const std::size_t last = static_cast<std::size_t>(statement.mFirstToken) + statement.mTokenCount;
         for (std::size_t i = statement.mFirstToken; i < last; ++i)
@@ -402,10 +446,10 @@ namespace FalloutScript
             switch (token.mKind)
             {
                 case Token::Kind::Number:
-                    stack.push_back(token.mNumber);
+                    stack.push_back({ token.mNumber, token.mInteger });
                     break;
                 case Token::Kind::Variable:
-                    stack.push_back(readVariable(frame, token.mVariable));
+                    stack.push_back({ readVariable(frame, token.mVariable) });
                     if (frame.mError)
                         return 0;
                     break;
@@ -416,14 +460,14 @@ namespace FalloutScript
                     if (!mHost.getGlobal(global, value))
                         reportOnce(Report_NoGlobal | (global & 0xffff),
                             "A script reads a global variable that does not exist");
-                    stack.push_back(value);
+                    stack.push_back({ value });
                     break;
                 }
                 case Token::Kind::Reference:
-                    stack.push_back(resolveReference(frame, token.mIndex));
+                    stack.push_back({ static_cast<double>(resolveReference(frame, token.mIndex)) });
                     break;
                 case Token::Kind::Call:
-                    stack.push_back(callCommand(frame, token.mCall));
+                    stack.push_back({ callCommand(frame, token.mCall) });
                     // A command that fails in an expression is an expression error (0x5ACBB5 -> 0x5949E3)
                     if (frame.mCommandFailed)
                     {
@@ -432,7 +476,7 @@ namespace FalloutScript
                     }
                     break;
                 case Token::Kind::String:
-                    stack.push_back(0);
+                    stack.push_back({});
                     break;
                 case Token::Kind::Operator:
                 {
@@ -440,12 +484,23 @@ namespace FalloutScript
                     if (stack.size() < operands)
                         return 0;
                     if (operands == 1)
-                        stack.back() = -stack.back();
+                    {
+                        Operand& value = stack.back();
+                        value.mValue
+                            = value.mInteger ? wrap32(-static_cast<std::int64_t>(value.mValue)) : -value.mValue;
+                    }
                     else
                     {
-                        const double right = stack.back();
+                        const Operand right = stack.back();
                         stack.pop_back();
-                        stack.back() = apply(token.mOperator, stack.back(), right, frame.mError);
+                        Operand& left = stack.back();
+                        const bool integers = left.mInteger && right.mInteger;
+                        if (integers && isArithmetic(token.mOperator))
+                            left.mValue = applyIntegers(token.mOperator, static_cast<std::int64_t>(left.mValue),
+                                static_cast<std::int64_t>(right.mValue), frame.mError);
+                        else
+                            left.mValue = apply(token.mOperator, left.mValue, right.mValue, frame.mError);
+                        left.mInteger = integers || !isArithmetic(token.mOperator);
                         if (frame.mError)
                             return 0;
                     }
@@ -453,7 +508,7 @@ namespace FalloutScript
                 }
             }
         }
-        return stack.empty() ? 0 : stack.back();
+        return stack.empty() ? 0 : stack.back().mValue;
     }
 
     bool Interpreter::isVariableSlot(Frame& frame, std::uint16_t slot)
