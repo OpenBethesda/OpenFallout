@@ -134,6 +134,11 @@ namespace OFMechanics
         return shortest + (longest - shortest) * unit(random);
     }
 
+    bool falloutFollowTravels(bool hasLocation2, std::int32_t kind, std::uint32_t location)
+    {
+        return hasLocation2 && (kind == 6 || ((kind == 0 || kind == 4 || kind == 5) && location != 0));
+    }
+
     float falloutFollowDistance(std::int32_t packageDistance)
     {
         return falloutScriptFollowDistance(static_cast<float>(packageDistance));

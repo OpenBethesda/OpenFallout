@@ -17,6 +17,17 @@ namespace
 
     constexpr float epsilon = 0.001f;
 
+    TEST(FalloutPackagesTest, aFollowPackageTravelsAndWaitsOnlyWithASecondLocationThatNamesAPlace)
+    {
+        EXPECT_FALSE(falloutFollowTravels(false, 6, 0));
+        EXPECT_TRUE(falloutFollowTravels(true, 6, 0));
+        EXPECT_TRUE(falloutFollowTravels(true, 0, 0x1234));
+        EXPECT_FALSE(falloutFollowTravels(true, 0, 0));
+        EXPECT_TRUE(falloutFollowTravels(true, 5, 3));
+        EXPECT_FALSE(falloutFollowTravels(true, 1, 0x1234)); // in a cell
+        EXPECT_FALSE(falloutFollowTravels(true, 2, 0)); // near its current location
+    }
+
     TEST(FalloutPackagesTest, theTravelRadiusIsThePackagesOrOneFromItsTarget)
     {
         using Kind = FalloutTravelTarget::Kind;

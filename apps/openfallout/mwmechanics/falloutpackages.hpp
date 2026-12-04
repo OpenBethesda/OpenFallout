@@ -143,6 +143,12 @@ namespace OFMechanics
 
     float falloutFollowDistance(std::int32_t packageDistance);
 
+    /// The row of steps of a Follow package (FalloutNV.exe 0x6777B0, rows of 0x11A3FF0): row 7, TRAVEL to its place,
+    /// WAIT, FOLLOW, when its second location (PLD2, `kind` and `location`) is near a linked reference (6), or near a
+    /// reference, an object or an object type (0, 4, 5) that it names (0x677B2D to 0x677B59); else row 0x2D, FOLLOW
+    /// only. No Follow package of the games' masters has a second location.
+    bool falloutFollowTravels(bool hasLocation2, std::int32_t kind, std::uint32_t location);
+
     /// The same for the distance that a script names, a number of any size or none at all: not a number, 0 or less is
     /// the default, and the rest is kept within the limits
     float falloutScriptFollowDistance(float distance);

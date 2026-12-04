@@ -1883,6 +1883,8 @@ namespace OFScript
         /// of its exterior cell); false when it is nowhere
         bool spaceOfReference(
             FalloutScript::FormId reference, osg::Vec3f& position, std::uint32_t& interior, std::uint32_t& world);
+        /// Whether the reference is disabled, loaded or not (a reference nobody knows is not)
+        bool referenceDisabled(FalloutScript::FormId reference) { return isDisabled(reference); }
         /// The open state of a door (FalloutScript::OpenState, as NV 0x47B250 gives it): 0 for what is not a door
         int doorOpenState(const OFWorld::Ptr& door);
         /// The same of the door of a reference in a loaded cell, 0 for none

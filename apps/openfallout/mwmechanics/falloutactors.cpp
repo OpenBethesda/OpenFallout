@@ -178,6 +178,15 @@ namespace OFMechanics
         {
             return onSameFloor(a, b) ? distanceAcross(a, b) : std::numeric_limits<float>::max();
         }
+
+        /// A Follow package of row 7, TRAVEL, WAIT, FOLLOW (see falloutFollowTravels)
+        bool followTravels(const ESM4::AIPackage& package)
+        {
+            return package.mData.type == ESM4::Package_Follow
+                && falloutFollowTravels(package.mLocation2.has_value(),
+                    package.mLocation2 ? package.mLocation2->type : 0,
+                    package.mLocation2 ? package.mLocation2->location : 0);
+        }
     }
 
     struct FalloutActors::Mind
@@ -198,6 +207,9 @@ namespace OFMechanics
         };
 
         const ESM4::AIPackage* mPackage = nullptr; // the one that it follows now
+        /// The step of its row that it is at (holder +0xC): 0 when the package is set, and only then (0x8C6080, which
+        /// leaves it when the package is the same). Only a Follow package has more than one here.
+        int mStep = 0;
         /// The packages it has done (a Travel package whose place it got to) and has not begun again since. They come
         /// after the packages that are not done, and it stays with the one it follows if that is the only one left.
         std::set<const ESM4::AIPackage*> mDone;
@@ -943,16 +955,16 @@ namespace OFMechanics
             // 0x8BCAF4)
             // The last test, 0x8A6210: not when the package's row of steps ([TESPackage+0x18], 0x6777B0) is set and
             // its PKDT flag 0x10000 is (0x8A6290, PKDT at +0x1C: 0x6738DB) or its current step is 13 (WAIT).
-            // Accompany has the row 0x1B, [14, 27]; Follow has none (-1) without a location, else row 0x2D [6] or 7
-            // [0, 13, 6] (0x677B30 to 0x677B61), and a Follow here is at its step 6 (FOLLOW, see `followerActor`)
-            // A script's follow command (Lua) is a Follow package with no location: it has no row
+            // Accompany has the row 0x1B, [14, 27]; a Follow package has row 7 [0, 13, 6] or 0x2D [6]: its row is -1
+            // only without the target block [+0x30] (0x677B0D), which the type setter makes for every Follow package
+            // (0x670FC0) and PTDT fills (0x672FC0)
+            // A script's follow command (Lua) has no package, so no row
             const ESM4::AIPackage* package = mind->mPackage;
-            const bool rowed = package != nullptr
-                && (package->mData.type == ESM4::Package_Accompany || package->mLocation.type != 0xff);
+            const bool waits = package != nullptr && followTravels(*package) && mind->mStep == 1;
             const bool followPackage = mind->mCommanded
                 || (package != nullptr
                     && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
-                    && !(rowed && (package->mData.flags & 0x10000) != 0));
+                    && (package->mData.flags & 0x10000) == 0 && !waits);
             const bool follows = followPackage && mind->mFollowing.mPlayer && scripts != nullptr
                 && !scripts->isParalyzed(ptr) && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
@@ -1352,6 +1364,17 @@ namespace OFMechanics
                     = falloutIsPlayerReference(target, falloutFirstPlugin(frame.mWorld.getContentFiles()));
                 following.mRef = target;
                 following.mDistance = falloutFollowDistance(package.mTarget.distance);
+                // Row 7 travels to the package's place first, as a Travel package would (0x8F4020 TRAVEL, 0x6768D0)
+                if (followTravels(package))
+                {
+                    ESM4::AIPackage travel = package;
+                    travel.mData.type = ESM4::Package_Travel;
+                    FalloutActors::Mind::Following none;
+                    if (!makeGoal(frame, mind, travel, goal, hasFacing, facing, none))
+                        return false;
+                    goal.mBehaviour = ESM4::PackageBehaviour::Follow;
+                    return true;
+                }
                 osg::Vec3f position;
                 return followPosition(frame, mind.mPtr, following, position);
             }
@@ -1878,10 +1901,8 @@ namespace OFMechanics
             // 0x9E55E0 to 0x9E563F: the partner is the target while the package's current step is 6 (FOLLOW; the table
             // 0x11A3FF0 by the row [TESPackage+0x18] that 0x6777B0 gives its type). Travel's row 0 [0] and Accompany's
             // row 0x1B [14, 27] have no 6; Follow's rows end in it (0x2D [6], 7 [0, 13, 6]).
-            // shortcut: a Follow package runs only its FOLLOW step here; the TRAVEL to its location and the WAIT while
-            // the player has iNumberActorsAllowedToFollowPlayer followers before it (row 7, 0x8F4020) are not built
             if (mind.mPackage != nullptr && mind.mPackage->mData.type == ESM4::Package_Follow
-                && mind.mFollowing.mRef.isSet())
+                && mind.mFollowing.mRef.isSet() && mind.mStep == (followTravels(*mind.mPackage) ? 2 : 0))
                 actor.mPartner = actor.mPackageTarget;
         }
 
@@ -2464,6 +2485,7 @@ namespace OFMechanics
             }
 
             mind.mPackage = chosen.mPackage;
+            mind.mStep = 0;
             // (a duration that a script set belongs to the package that was followed)
             mind.mDurationHundredths = 0;
             mind.mExpired = false;
@@ -2490,6 +2512,50 @@ namespace OFMechanics
                 << behaviourName(chosen.mPackage != nullptr ? ESM4::packageBehaviour(chosen.mPackage->mData.type)
                                                             : ESM4::PackageBehaviour::None)
                 << ")";
+        }
+
+        /// The package is done (its step is DONE, 54): the scripts are told and the packages are looked at again at
+        /// once, so the next one is followed
+        void markDone(const Frame& frame, FalloutActors::Mind& mind, const ESM4::AIPackage& package)
+        {
+            mind.mDone.insert(&package);
+            keepState(mind);
+            raise(frame, mind.mPtr, package, OFScript::FalloutScripts::PackageEvent::Done);
+            mind.mReview = 0.f;
+        }
+
+        /// NV 0x962620: the followers of the player, the actors whose package is a Follow (type 1) whose target is the
+        /// player and who are not in a fight (their target is then their foe, actor vfunc 0x2C8). Each one is listed
+        /// with the player when its target is found (0x67846D), so one that waits counts itself.
+        int followersOfPlayer(const Frame& frame)
+        {
+            int count = 0;
+            if (frame.mMinds != nullptr)
+                for (const auto& [key, other] : *frame.mMinds)
+                    if (other->mPackage != nullptr && other->mPackage->mData.type == ESM4::Package_Follow
+                        && other->mFollowing.mPlayer && !other->mFighting)
+                        ++count;
+            return count;
+        }
+
+        /// The one a Follow package follows is no more: there is none ([process+0x40] stays null after vfunc 0x8C), or
+        /// it is deleted (form flag 0x20, 0x440D80) or disabled (0x800, 0x440DA0)
+        bool followedGone(const Frame& frame, const FalloutActors::Mind& mind)
+        {
+            if (mind.mFollowing.mPlayer)
+                return false;
+            const OFWorld::Ptr target = OFBase::Environment::get().getWorldModel()->getPtr(mind.mFollowing.mRef);
+            if (!target.isEmpty())
+                return target.getRefData().isDeletedByContentFile() || !target.getRefData().isEnabled();
+            // one in a cell that is not loaded is still there while the scripts know where it is
+            if (frame.mScripts == nullptr)
+                return false;
+            const FalloutScript::FormId id = mind.mFollowing.mRef.toUint32();
+            osg::Vec3f position;
+            std::uint32_t interior = 0;
+            std::uint32_t world = 0;
+            return !frame.mScripts->spaceOfReference(id, position, interior, world)
+                || frame.mScripts->referenceDisabled(id);
         }
 
         /// A character has got to the place of its Travel, Find, Use Item At or Escort package: the package is done,
@@ -2538,11 +2604,7 @@ namespace OFMechanics
             }
             if (beds || done)
                 return;
-            mind.mDone.insert(package);
-            keepState(mind);
-            raise(frame, mind.mPtr, *package, OFScript::FalloutScripts::PackageEvent::Done);
-            // The packages are looked at again at once: the next one is followed
-            mind.mReview = 0.f;
+            markDone(frame, mind, *package);
         }
     }
 
@@ -3514,6 +3576,44 @@ namespace OFMechanics
                     break;
                 case ESM4::PackageBehaviour::Follow:
                 {
+                    // The row of steps (0x11A3FF0 by 0x6777B0): 7 is TRAVEL, WAIT, FOLLOW, DONE and 0x2D is FOLLOW,
+                    // DONE. The NPC's runner is 0x8F4020 (0x886360 calls it for an actor that is not the player); each
+                    // step that is through goes on to the next in the same update. A script's follow (Lua) has no
+                    // package and only follows.
+                    const ESM4::AIPackage* package = mind.mPackage;
+                    const bool travels = package != nullptr && followTravels(*package);
+                    if (travels && mind.mStep == 0)
+                    {
+                        // TRAVEL (0x8F4375): done by the package's test (0x6768D0), else a path to its place
+                        if (mind.mWait > 0.f || !goToPlace(frame, mind, duration))
+                            break;
+                        stopWalking(mind);
+                        mind.mStep = 1;
+                    }
+                    if (travels && mind.mStep == 1)
+                    {
+                        // WAIT (0x8F4A01 to 0x8F4A98): through when there is no one to follow, or while the player has
+                        // fewer followers than iNumberActorsAllowedToFollowPlayer (0x11CDAD0, strictly less, jge stays)
+                        if (!followedGone(frame, mind) && frame.mScripts != nullptr
+                            && followersOfPlayer(frame)
+                                >= frame.mScripts->gameSettingValue("iNumberActorsAllowedToFollowPlayer"))
+                        {
+                            if (mind.mWalking)
+                                stopWalking(mind);
+                            break;
+                        }
+                        mind.mStep = 2;
+                    }
+                    // FOLLOW (0x8F4CC7, 0x8F31D0): through, to DONE, when the one it follows is no more (0x440D80,
+                    // 0x440DA0); DONE ends the package (0x91ECF0 at 54, then 0x8DA9F0 stops the mover)
+                    if (package != nullptr && followedGone(frame, mind))
+                    {
+                        stopWalking(mind);
+                        mind.mStep = travels ? 3 : 1;
+                        if (mind.mDone.count(package) == 0)
+                            markDone(frame, mind, *package);
+                        break;
+                    }
                     osg::Vec3f target;
                     if (!followPosition(frame, mind.mPtr, mind.mFollowing, target))
                     {
