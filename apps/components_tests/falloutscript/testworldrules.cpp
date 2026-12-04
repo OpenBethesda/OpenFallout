@@ -656,11 +656,9 @@ namespace
         EXPECT_EQ(World::actorSizeResult(50), 5.0);
     }
 
-    TEST(FalloutScriptWorldRulesTest, only_the_four_codes_of_the_game_are_kept_in_lower_case)
+    TEST(FalloutScriptWorldRulesTest, a_code_is_kept_in_lower_case)
     {
-        EXPECT_EQ(World::codeKey("TriBal"), "tribal");
-        EXPECT_EQ(World::codeKey("Mercenary"), "mercenary");
-        EXPECT_EQ(World::codeKey("AbC-12"), "");
+        EXPECT_EQ(World::codeKey("AbC-12"), "abc-12");
         EXPECT_EQ(World::codeKey(""), "");
     }
 

@@ -548,9 +548,6 @@ namespace FalloutScript::World
     {
         std::string result(code);
         std::transform(result.begin(), result.end(), result.begin(), lower);
-        for (const std::string_view known : { "classic", "tribal", "caravan", "mercenary" })
-            if (result == known)
-                return result;
-        return {};
+        return result;
     }
 }

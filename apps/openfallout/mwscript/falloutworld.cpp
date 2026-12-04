@@ -49,6 +49,33 @@ namespace OFScript
                 return 0;
             return form.toUint32();
         }
+
+        /// The plugins that the games call a DLC: what GetDLCCount counts is the entries of a list of the executable
+        /// that is filled while the data files are read (FalloutNV.exe 0x5DF930 counts them), which is the add-on
+        /// plugins that are loaded
+        bool isAddOn(const std::string& file)
+        {
+            static constexpr std::string_view names[] = {
+                // New Vegas
+                "deadmoney.esm",
+                "honesthearts.esm",
+                "oldworldblues.esm",
+                "lonesomeroad.esm",
+                "gunrunnersarsenal.esm",
+                "classicpack.esm",
+                "mercenarypack.esm",
+                "tribalpack.esm",
+                "caravanpack.esm",
+                // Fallout 3
+                "anchorage.esm",
+                "thepitt.esm",
+                "brokensteel.esm",
+                "pointlookout.esm",
+                "zeta.esm",
+            };
+            const std::string lower = Misc::StringUtils::lowerCase(file);
+            return std::find(std::begin(names), std::end(names), lower) != std::end(names);
+        }
     }
 
     /// What the commands about the world ask of the game (components/falloutscript/worldcommands.hpp), answered from
@@ -373,6 +400,11 @@ namespace OFScript
                 if (SDL_IsGameController(index) == SDL_TRUE)
                     return true;
             return false;
+        }
+
+        int dlcCount() override
+        {
+            return static_cast<int>(std::count_if(mHost.mContentFiles.begin(), mHost.mContentFiles.end(), isAddOn));
         }
 
         std::uint8_t playerControlsDisabled() override
