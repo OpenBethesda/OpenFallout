@@ -249,8 +249,13 @@ namespace FalloutScript
             return;
         const std::lock_guard lock(mMutex);
         Entry& entry = mEntries[{ actor, value }];
-        // Damage is never below nothing: a negative amount takes damage back, up to what there is
-        entry.mDamage = std::max(bounded(entry.mDamage + bounded(amount)), 0.0);
+        // Damage is never below nothing: a negative amount takes damage back, up to what there is. The values that grow
+        // with damage keep it the other way round (FalloutNV.exe 0x92CF88: mode 1 of 0x937810, a sum of at least 0
+        // added to the value), so their mDamage is never above nothing
+        if (growsWithDamage(value))
+            entry.mDamage = std::min(bounded(entry.mDamage - bounded(amount)), 0.0);
+        else
+            entry.mDamage = std::max(bounded(entry.mDamage + bounded(amount)), 0.0);
     }
 
     void ActorValues::restore(FormId actor, int value, double amount)
@@ -262,7 +267,12 @@ namespace FalloutScript
         if (found == mEntries.end())
             return;
         Entry& entry = found->second;
-        entry.mDamage = std::max(entry.mDamage - bounded(amount), 0.0);
+        // 0x88B740: a value that grows with damage loses a positive amount down to no damage; a negative one does
+        // nothing, as for the others
+        if (growsWithDamage(value))
+            entry.mDamage = amount > 0 ? std::min(entry.mDamage + bounded(amount), 0.0) : entry.mDamage;
+        else
+            entry.mDamage = std::max(entry.mDamage - bounded(amount), 0.0);
     }
 
     void ActorValues::heal(FormId actor, int value)
@@ -381,8 +391,8 @@ namespace FalloutScript
             if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value)
                 || aiValueChoices(value))
                 return 0.0;
-            // The values with flag 0x200 (RadiationRads, the needs) take the amount with its sign (0x5be00c); what
-            // their damage list does with it is open (reported), so they keep the amount as it is
+            // The values with flag 0x200 (RadiationRads, the needs) take the amount with its sign (0x5be00c), which
+            // raises them (ActorValues::damage)
             const double amount
                 = growsWithDamage(value) ? argument(call, 1) : std::fabs(static_cast<float>(argument(call, 1)));
             if (value != ActorValue::health)

@@ -740,6 +740,30 @@ namespace
         EXPECT_EQ(setup.variable(guard, 3), 50);
     }
 
+    // FalloutNV.exe 0x92CF88: the rads and the needs keep their damage as a sum of at least 0 that is added to them
+    TEST(FalloutScriptActorValueCommandsTest, damage_raises_the_rads_and_restore_lowers_them_to_none)
+    {
+        constexpr int rads = 54;
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpDamageActorValue, valueAndFloat(rads, 30))
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(rads)))
+            + command(OpDamageActorValue, valueAndFloat(rads, -10))
+            + setTo(var('f', 2), callToken(OpGetActorValue, valueOnly(rads)))
+            + command(OpRestoreActorValue, valueAndFloat(rads, -50))
+            + setTo(var('f', 3), callToken(OpGetActorValue, valueOnly(rads)))
+            + command(OpRestoreActorValue, valueAndFloat(rads, 100))
+            + setTo(var('f', 4), callToken(OpGetActorValue, valueOnly(rads))) + end());
+        builder.variable(1, 0).variable(2, 0).variable(3, 0).variable(4, 0);
+
+        setup.run(guard, builder);
+
+        EXPECT_EQ(setup.variable(guard, 1), 30);
+        EXPECT_EQ(setup.variable(guard, 2), 20);
+        EXPECT_EQ(setup.variable(guard, 3), 20);
+        EXPECT_EQ(setup.variable(guard, 4), 0);
+    }
+
     TEST(FalloutScriptActorValueCommandsTest, reset_health_also_restores_the_head_and_limbs)
     {
         Runner setup;
