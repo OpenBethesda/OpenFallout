@@ -343,9 +343,9 @@ namespace OFScript
             // 0x518294: a character that carries the Bobby Pin (MISC 0xA) picks it; one with the key opens it
             const bool pin = npc != nullptr && mActors.itemCount(user, masterForm(0xA)) > 0;
             const bool key = lock.mKey != 0 && mActors.itemCount(user, lock.mKey) > 0; // 0x11C9350 is the player's
-            // shortcut: the pin is not put in the hand. The exe's 0x8DAE00 (slot 0x70C, from 0x8BB21C for an NPC)
-            // equips it in slot 2 and 0x4965D0 hangs its mesh on the actor; where it is taken away was not found
-            // (R43 Q4)
+            // 0x5183C8, 0x518660: the pin is only counted (0x891DB0), never equipped or used up. The exe frees the
+            // idle (0x498910) and asks for one with the used item set to the pin (0x8DAB40 mode 2, [0x11CB6A4] read
+            // by GetIsUsedItem 0x59F9B0); no idle in FalloutNV.esm tests that item, so none is started here
             if (!key && !pin)
                 return NpcDoor::Refused;
             // 0x5183C8 to 0x518465, 0x518660 to 0x518714: picking clears the lock it has
