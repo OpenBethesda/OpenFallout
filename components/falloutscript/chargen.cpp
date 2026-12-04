@@ -711,11 +711,17 @@ namespace FalloutScript
         // The Gene Projector of Tale of Two Wastelands is the menu of the face and the race, called where Fallout 3
         // calls ShowRaceMenu (its own interface is the extender's, so this is the menu the engine has)
         interpreter.setHandler("TTW_ShowGeneProjector", open({ { ChargenPage::Race }, raceSexMenu }));
-        // The scripts of the games give the book and the vigor tester 40 points, and SetSPECIALPoints too; the commands
-        // without a number have the default, which is that
+        // The scripts of the games give the book and the vigor tester 40 points, and SetSPECIALPoints too
         const Menu book{ { ChargenPage::Special }, specialBookMenu, true };
         const Menu tester{ { ChargenPage::Special }, loveTesterMenu, true };
-        interpreter.setHandler("ShowSPECIALBookMenu", open(book));
+        // Without a number the book has 35 points (FalloutNV.exe 0x7C5FB3, Fallout3.exe 0x679590)
+        interpreter.setHandler("ShowSPECIALBookMenu", [&chargen, opened, book](CallContext&) {
+            constexpr int bookPoints = 35;
+            chargen.open(book.mPages, { bookPoints }, book.mNumber, bookPoints, book.mAdd);
+            if (opened)
+                opened();
+            return 0.0;
+        });
         interpreter.setHandler("ShowSPECIALBookMenuParams", open(book));
         interpreter.setHandler("ShowLoveTesterMenu", open(tester));
         interpreter.setHandler("ShowLoveTesterMenuParams", open(tester));

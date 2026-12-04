@@ -592,6 +592,17 @@ namespace
         EXPECT_THAT(menus, ElementsAre(1060, 1048, 1048, 1084));
     }
 
+    // FalloutNV.exe 0x7C5FB3: the book without a number has 35 points
+    TEST(FalloutScriptChargenCommandsTest, the_book_without_a_number_has_35_points)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpShowSpecialBook, arguments(0)) + end());
+        setup.run(builder);
+        ASSERT_TRUE(setup.mChargen.menuOpen());
+        EXPECT_EQ(setup.mChargen.pointTotal(), 35);
+    }
+
     TEST(FalloutScriptChargenCommandsTest, the_menu_with_numbers_opens_the_screen_of_the_first_number_or_else_the_third)
     {
         {
