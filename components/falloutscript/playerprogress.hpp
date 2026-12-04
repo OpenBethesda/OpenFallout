@@ -17,9 +17,10 @@ namespace FalloutScript
 {
     class Interpreter;
 
-    /// The number of the counters of the Pip-Boy the games have (0x2B in FalloutNV.exe 0x4D5E1F): a change of one that
-    /// does not exist counts for nothing
+    /// The number of the counters of the Pip-Boy the games have (0x2B in FalloutNV.exe 0x4D5E1F, 0x1A in Fallout3.exe
+    /// 0x48C3AD): a change of one that does not exist counts for nothing
     constexpr int miscStatCount = 43;
+    constexpr int fallout3MiscStatCount = 26;
 
     /// What the story gives the player and the characters that nothing else in the game keeps yet: experience and
     /// karma, the perks of each character and the notes of the Pip-Boy, and what levelling up gives (skill points

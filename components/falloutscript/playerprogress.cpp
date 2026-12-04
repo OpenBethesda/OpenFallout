@@ -251,7 +251,8 @@ namespace FalloutScript
             const std::lock_guard lock(mMutex);
             // 0x4d5e10: nothing for no amount or a number past the table (0x4d5e18, 0x4d5e23), and no limits on the
             // sum (0x4d5e3f, a 32-bit add)
-            if (amount == 0 || stat < 0 || stat >= miscStatCount)
+            if (amount == 0 || stat < 0
+                || stat >= (mRules.mGame == Game::Fallout3 ? fallout3MiscStatCount : miscStatCount))
                 return;
             int& value = mMiscStats[stat];
             value = static_cast<int>(static_cast<std::uint32_t>(value) + static_cast<std::uint32_t>(amount));

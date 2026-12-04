@@ -374,6 +374,19 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    // Fallout3.exe 0x48C3AD: Fallout 3 has 26 counters
+    TEST(FalloutScriptPlayerProgressTest, fallout_3_has_fewer_counters)
+    {
+        PlayerProgress progress;
+        FalloutScript::LevellingRules rules;
+        rules.mGame = FalloutScript::Game::Fallout3;
+        progress.setRules(rules);
+        progress.modifyMiscStat(25, 1);
+        progress.modifyMiscStat(26, 1);
+        EXPECT_EQ(progress.miscStat(25), 1);
+        EXPECT_EQ(progress.miscStat(26), 0);
+    }
+
     TEST(FalloutScriptPlayerProgressTest, a_counter_of_the_pipboy_tells_its_listener_what_it_gained)
     {
         PlayerProgress progress;

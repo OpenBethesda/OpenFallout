@@ -163,14 +163,19 @@ namespace OFScript
             return weapon->mHasGameData && static_cast<int>(weapon->mGame.mSkill) == skill ? 1.0 : 0.0;
         });
         // IsWeaponInList: the weapon the actor holds (the fists when it holds none) is in the list. 0x5A05E0: an actor
-        // only (0x5A0608), its process's weapon (0x5A0654, a WEAP: 0x5A0687), else the fists (0x11CA278)
+        // only (0x5A0608), its process's weapon (0x5A0654, a WEAP: 0x5A0687), else the fists (0x11CA278). Fallout3.exe
+        // 0x514D30 has no fists: an actor without a weapon answers 0 (0x514D6D-0x514D7A)
         mInterpreter.setHandler("IsWeaponInList", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId list = FalloutScript::formArgument(call, 0);
             if (list == 0 || call.mReference == 0 || !isActor(call.mReference))
                 return 0.0;
             FalloutScript::FormId weapon = mEquipment.weapon(call.mReference);
             if (weapon == 0 || mStore.get<ESM4::Weapon>().search(refId(weapon)) == nullptr)
+            {
+                if (!isNewVegas())
+                    return 0.0;
                 weapon = masterForm(fistsNumber);
+            }
             return mFormLists.contains(list, weapon) ? 1.0 : 0.0;
         });
         // GetConcussed: a magic effect of the concussion archetype (33) runs on the character. 0x5A5020.
