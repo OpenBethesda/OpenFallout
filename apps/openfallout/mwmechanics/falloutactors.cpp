@@ -1343,6 +1343,31 @@ namespace OFMechanics
             return target;
         }
 
+        /// The package types whose row of steps goes to the package's place first (TRAVEL), by the rows that NV
+        /// 0x6777B0 gives them in 0x11A3FF0: Find (rows 0 to 3, 0x16, 0x1A), Eat (5), Sleep (4), Wander (1), Travel
+        /// (0), Use Item At (0x1C, after ACQUIRE), Ambush (0x1E), Sandbox (0x25), Dialogue (10) and Use Weapon (0x2C,
+        /// after ACQUIRE). Escort (8, 9) and Accompany (0x1B) go to their target, Patrol (0x26) and Guard (0x29) have
+        /// no TRAVEL, Flee Not Combat (0x20) flees; Follow is `followTravels`.
+        bool travelsFirst(std::uint8_t type)
+        {
+            switch (type)
+            {
+                case ESM4::Package_Find:
+                case ESM4::Package_Eat:
+                case ESM4::Package_Sleep:
+                case ESM4::Package_Wander:
+                case ESM4::Package_Travel:
+                case ESM4::Package_UseItemAt:
+                case ESM4::Package_Ambush:
+                case ESM4::Package_Sandbox:
+                case ESM4::Package_Dialogue:
+                case ESM4::Package_UseWeapon:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         /// Where the package sends the actor: false when it cannot be done here (the reference it names is not in a
         /// cell that is loaded, or is not where the actor can go)
         bool makeGoal(const Frame& frame, const FalloutActors::Mind& mind, const ESM4::AIPackage& package,
@@ -1436,16 +1461,16 @@ namespace OFMechanics
                     if (!reference.isEmpty() && !reference.getRefData().isEnabled())
                         return false;
                     // A place in another space (a building and the world outside it, the place may be in a cell that
-                    // is not loaded) is gone to on a path through the doors that lead there (NV 0x6C9B20).
-                    // shortcut: only a package that goes to the place and stays there does so; the others (going about
-                    // the place, using furniture there) are left out as before, as their procedures in another space
-                    // are not built
+                    // is not loaded) is gone to on a path through the doors that lead there (NV 0x6C9B20), by the
+                    // TRAVEL step that the package's row begins with (0x8F4375). Once there the goal of its own
+                    // procedure is made (the review takes it when the space changes).
                     if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
                     {
-                        if (goal.mBehaviour != ESM4::PackageBehaviour::Stay || frame.mScripts == nullptr
+                        if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
                             || !frame.mScripts->spaceOfReference(
                                 target.toUint32(), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
                             return false;
+                        goal.mBehaviour = ESM4::PackageBehaviour::Stay;
                         goal.mThrough = target;
                         goal.mRadius = falloutGoalRadius(package.mLocation.radius, goal.mBehaviour);
                         return true;
@@ -2431,7 +2456,19 @@ namespace OFMechanics
                 {
                     mind.mHasFacing = chosen.mHasFacing;
                     mind.mFacing = chosen.mFacing;
-                    if (!(chosen.mGoal.mTarget == mind.mGoal.mTarget) || !(chosen.mGoal.mThrough == mind.mGoal.mThrough)
+                    // It got to the space of the place, or left it: the TRAVEL to another space gives way to the goal
+                    // of the package's own procedure there, or back
+                    if (!(chosen.mGoal.mThrough == mind.mGoal.mThrough)
+                        && chosen.mGoal.mBehaviour != mind.mGoal.mBehaviour)
+                    {
+                        mind.mGoal = chosen.mGoal;
+                        mind.mFollowing = chosen.mFollowing;
+                        mind.mAtGoal = false;
+                        mind.mPathRetry = 0.f;
+                        stopWalking(mind);
+                    }
+                    else if (!(chosen.mGoal.mTarget == mind.mGoal.mTarget)
+                        || !(chosen.mGoal.mThrough == mind.mGoal.mThrough)
                         || (chosen.mGoal.mCenter - mind.mGoal.mCenter).length() > waypointDistance)
                     {
                         mind.mGoal.mTarget = chosen.mGoal.mTarget;
@@ -2567,6 +2604,9 @@ namespace OFMechanics
             if (package == nullptr)
                 return;
             const bool done = mind.mDone.count(package) != 0;
+            // the TRAVEL to another space is the first step of a package whose own procedure comes after it
+            if (!mind.mGoal.mThrough.isZeroOrUnset() && package->mData.type != ESM4::Package_Travel)
+                return;
             const bool uses = mind.mGoal.mBehaviour == ESM4::PackageBehaviour::Use;
             // Eating and sleeping are done on furniture: they are never done as such, the character stays on it
             const bool beds = package->mData.type == ESM4::Package_Eat || package->mData.type == ESM4::Package_Sleep;
