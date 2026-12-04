@@ -939,8 +939,9 @@ namespace OFMechanics
         // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
         // Every move of the player ends in 0x93C200 (an exterior's 0x93CCE0 calls it at 0x93CDD7), so the pass runs
         // after every door.
-        // shortcut: it also runs from the player's update (0x93F434) when the player stands on the Havok material
-        // ELEVATOR (0xC6E980); the engine's bodies keep no material, so that pass is not made
+        // The exe also runs it from the player's update (0x93F434) when a contact of the player's controller has the
+        // Havok material ELEVATOR, 15 (0xC6E980). No model of New Vegas or its add-ons has that material; Fallout 3
+        // has it only on audiotest_elevator.nif and one part of indexchimneystacks.nif, so that pass is not made
         mDoorFollowers.clear();
         mDoorFrom = player.getCell();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
