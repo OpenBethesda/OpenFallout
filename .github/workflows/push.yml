@@ -85,6 +85,10 @@ jobs:
       if: ${{ !cancelled() }}
       run: python3 -m unittest discover -s CI -p 'test_*.py' -v
 
+    - name: Check that a measured action settles first
+      if: ${{ !cancelled() }}
+      run: python3 scripts/openfallout/check_measured_action.py
+
     - name: Test the helper scripts and the Lua scripts they read
       if: ${{ !cancelled() }}
       run: >

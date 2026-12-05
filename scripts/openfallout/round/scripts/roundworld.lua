@@ -223,6 +223,7 @@ function r.object(form, label)
 end
 
 function r.activate(form, label)
+    r.settle(3, 30)
     local ok, err = pcall(function() lookup(form):activateBy(player()) end)
     local what = tostring(label or (type(form) == 'string' and form or form[2]))
     if ok then log('activate', what, 'ok') else log('error', 'activate', what, tostring(err)) end
@@ -437,7 +438,10 @@ function r.drawn(on) return ask('drawn', { on = on }) end
 function r.fire(label, target) return ask('fire', { label = label, target = target }) end
 function r.aimAt(target, label, up) return ask('aimAt', { target = target, label = label, up = up }) end
 function r.move(o) return ask('move', o) end
-function r.crouch(on) return ask('crouch', { on = on }) end
+function r.crouch(on)
+    r.settle(3, 30)
+    return ask('crouch', { on = on })
+end
 function r.use(on) return ask('use', { on = on }) end
 function r.status(label) return ask('status', { label = label }) end
 function r.mode(label) return ask('mode', { label = label }) end
@@ -547,6 +551,7 @@ end
 
 -- A jump (and, with `again`, more presses of the key while the player is in the air: seconds after the take-off, a list)
 function r.s4jump(o)
+    r.settle(3, 30)
     local started_reply = ask('s4jump', o)
     if started_reply == nil then return nil end
     local deadline = now() + (o.seconds or 4) + 30
@@ -564,6 +569,7 @@ end
 
 -- The player is let fall (the caller has put it in the air with r.teleport): the height lost and the health taken on landing
 function r.s4drop(o)
+    r.settle(3, 30)
     -- (only what the player script needs goes over the event: `teleport` holds a cell, which an event cannot carry)
     local started_reply = ask('s4drop', { label = o.label, z = o.z, hold = o.hold, timeout = o.timeout })
     if started_reply == nil then return nil end
