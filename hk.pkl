@@ -37,6 +37,9 @@ hooks {
             ["documentation links"] {
                 check = "python3 CI/check_documentation.py"
             }
+            ["no round guard snapshot is tracked"] {
+                check = "python3 CI/check_round_guard_files.py"
+            }
         }
     }
 }

@@ -81,6 +81,10 @@ jobs:
         "$RUNNER_TEMP/script-tests/bin/python" CI/check_format_changes.py "$BASE" \
           --clang-format "$RUNNER_TEMP/script-tests/bin/clang-format"
 
+    - name: Check that no round guard snapshot is tracked
+      if: ${{ !cancelled() }}
+      run: python3 CI/check_round_guard_files.py
+
     - name: Test the CI scripts
       if: ${{ !cancelled() }}
       run: python3 -m unittest discover -s CI -p 'test_*.py' -v
