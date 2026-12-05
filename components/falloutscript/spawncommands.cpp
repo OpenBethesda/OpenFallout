@@ -331,14 +331,22 @@ namespace FalloutScript
 
         // The name of a character or creature (SetActorFullName message) or of a cell (SetCellFullName cell, message)
         // is the text of a message of the files (0x5D1920, 0x5D1890)
-        interpreter.setHandler("SetActorFullName", [&names, &objects](CallContext& call) {
+        interpreter.setHandler("SetActorFullName", [&names, &objects, &world](CallContext& call) {
             const FormId message = formArgument(call, 0);
             if (call.mReference == 0 || message == 0)
                 return 0.0;
             // The executable changes the name of the base record (0x5D1920: the full name of the form that is given is
-            // copied into the base of the actor), so every reference of that record shows it
+            // copied into the base), so every reference of that record shows it; only for a character or creature
+            // (0x5D1982) or a talking activator (form type 0x16, 0x5D19E9): anything else keeps its name
             FormId base = 0;
-            names.set(objects.baseFormOf(call.mReference, base) && base != 0 ? base : call.mReference, message);
+            if (!objects.baseFormOf(call.mReference, base) || base == 0)
+                base = call.mReference;
+            constexpr int talkingActivator = 0x16;
+            constexpr int character = 42;
+            constexpr int creature = 43;
+            const int type = world.formTypeOf(base);
+            if (type == talkingActivator || type == character || type == creature)
+                names.set(base, message);
             return 0.0;
         });
         interpreter.setHandler("SetCellFullName", [&names](CallContext& call) {

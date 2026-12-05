@@ -635,6 +635,7 @@ namespace
         const std::uint16_t cellIndex = builder.form(cellA);
         builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetActorFullName, arguments(1).add(refArg(text)))
             + command(OpSetCellFullName, arguments(2).add(refArg(cellIndex)).add(refArg(text))) + end());
+        setup.mWorld.mTypes[guard] = 42; // a character
 
         setup.run(builder);
 
@@ -650,6 +651,7 @@ namespace
         Runner setup;
         constexpr FormId guardBase = 0x01000700;
         setup.mObjectWorld.mBases[guard] = guardBase;
+        setup.mWorld.mTypes[guardBase] = 42; // a character
         ScriptBuilder builder;
         const std::uint16_t text = builder.form(message);
         builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetActorFullName, arguments(1).add(refArg(text))) + end());
@@ -660,6 +662,25 @@ namespace
         ASSERT_TRUE(setup.mNames.find(guardBase, found));
         EXPECT_EQ(found, message);
         EXPECT_FALSE(setup.mNames.find(guard, found));
+    }
+
+    // 0x5D19E9: a thing that is not a character is named only when its base is a talking activator (form type 0x16)
+    TEST(FalloutScriptSpawnCommandsTest, onlyACharacterOrATalkingActivatorTakesTheName)
+    {
+        for (const int type : { 22, 31 })
+        {
+            Runner setup;
+            constexpr FormId thingBase = 0x01000701;
+            setup.mObjectWorld.mBases[guard] = thingBase;
+            setup.mWorld.mTypes[thingBase] = type;
+            ScriptBuilder builder;
+            const std::uint16_t text = builder.form(message);
+            builder.code(scriptName() + begin(BlockType::OnActivate)
+                + command(OpSetActorFullName, arguments(1).add(refArg(text))) + end());
+            setup.run(builder);
+            FormId found = 0;
+            EXPECT_EQ(setup.mNames.find(thingBase, found), type == 22);
+        }
     }
 
     TEST(FalloutScriptSpawnCommandsTest, anObjectIsMadeWithTheCountDistanceAndDirection)
