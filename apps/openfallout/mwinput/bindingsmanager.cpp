@@ -301,6 +301,8 @@ namespace OFInput
         defaultKeyBindings[A_AlwaysRun] = SDL_SCANCODE_CAPSLOCK;
         defaultKeyBindings[A_QuickSave] = SDL_SCANCODE_F5;
         defaultKeyBindings[A_QuickLoad] = SDL_SCANCODE_F9;
+        // The grab of the games: Z, slot 0 of control 27 (NV 0xA24CF4 writes DIK_Z, 0x2C)
+        defaultKeyBindings[A_Grab] = SDL_SCANCODE_Z;
 
         std::map<int, int> defaultMouseButtonBindings;
         defaultMouseButtonBindings[A_Inventory] = SDL_BUTTON_RIGHT;
@@ -509,6 +511,8 @@ namespace OFInput
                 return "#{sQuickLoadCmd}";
             case A_TogglePostProcessorHUD:
                 return "#{OFEngine:TogglePostProcessorHUD}";
+            case A_Grab:
+                return "#{OFEngine:Grab}";
             default:
                 return {}; // not configurable
         }
@@ -572,7 +576,7 @@ namespace OFInput
             A_ToggleSpell, A_CycleSpellLeft, A_CycleSpellRight, A_CycleWeaponLeft, A_CycleWeaponRight, A_AutoMove,
             A_Jump, A_Inventory, A_Journal, A_Rest, A_Console, A_QuickSave, A_QuickLoad, A_ToggleHUD, A_Screenshot,
             A_QuickKey1, A_QuickKey2, A_QuickKey3, A_QuickKey4, A_QuickKey5, A_QuickKey6, A_QuickKey7, A_QuickKey8,
-            A_QuickKey9, A_QuickKey10, A_TogglePostProcessorHUD };
+            A_QuickKey9, A_QuickKey10, A_TogglePostProcessorHUD, A_Grab };
 
         return actions;
     }

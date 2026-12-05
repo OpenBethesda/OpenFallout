@@ -16,6 +16,7 @@
 #include <osg/Transform>
 
 #include <components/misc/convert.hpp>
+#include <components/nif/extra.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/physics.hpp>
 #include <components/nifbullet/havokshape.hpp>
@@ -135,7 +136,12 @@ namespace OFPhysics
         data->mFile = file;
         for (const Nif::Record* root : file->mRoots)
             if (const auto* object = dynamic_cast<const Nif::NiAVObject*>(root))
+            {
                 visit(*object, data->mBones);
+                for (const auto& extra : object->getExtraList())
+                    if (!extra.empty() && extra->mRecordType == Nif::RC_BSXFlags)
+                        data->mBsxFlags |= static_cast<const Nif::NiIntegerExtraData*>(extra.getPtr())->mData;
+            }
         if (data->mBones.empty())
             return nullptr;
         std::unordered_map<const Nif::bhkEntity*, std::size_t> indexOf;
@@ -456,6 +462,58 @@ namespace OFPhysics
     bool Ragdoll::isAsleep() const
     {
         return std::none_of(mParts.begin(), mParts.end(), [](const Part& part) { return part.mBody->isActive(); });
+    }
+
+    btRigidBody* Ragdoll::firstBody() const
+    {
+        return mParts.empty() ? nullptr : mParts.front().mBody.get();
+    }
+
+    osg::MatrixTransform* Ragdoll::firstBone() const
+    {
+        return mParts.empty() ? nullptr : mParts.front().mBone.get();
+    }
+
+    unsigned Ragdoll::firstLayer() const
+    {
+        return mParts.empty() ? 0 : mParts.front().mLayer;
+    }
+
+    bool Ragdoll::firstBodyJoined() const
+    {
+        const btRigidBody* first = firstBody();
+        return std::any_of(mConstraints.begin(), mConstraints.end(), [first](const auto& constraint) {
+            return &constraint->getRigidBodyA() == first || &constraint->getRigidBodyB() == first;
+        });
+    }
+
+    float Ragdoll::mass() const
+    {
+        float mass = 0.f;
+        for (const Part& part : mParts)
+            if (part.mBody->getInvMass() > 0)
+                mass += 1.f / part.mBody->getInvMass();
+        return mass;
+    }
+
+    void Ragdoll::addVelocity(const btVector3& change)
+    {
+        for (Part& part : mParts)
+        {
+            part.mBody->setLinearVelocity(part.mBody->getLinearVelocity() + change);
+            part.mBody->activate(true);
+        }
+    }
+
+    const RagdollData& Ragdoll::data() const
+    {
+        return *mData;
+    }
+
+    void Ragdoll::setUserPointer(void* pointer)
+    {
+        for (Part& part : mParts)
+            part.mCopy->setUserPointer(pointer);
     }
 
     btVector3 Ragdoll::rootPosition() const

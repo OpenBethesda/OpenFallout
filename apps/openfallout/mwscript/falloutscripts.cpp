@@ -803,6 +803,9 @@ namespace OFScript
         mConvertOldSkills = false;
         mGlobals.clear();
         mDisabled.clear();
+        mGrabbedRef = 0;
+        mGrabDistance = 0.f;
+        mGrabLoaded = false;
         // A quick save that a script asked for in the game that ends is not made in the next one
         mQuickSaveRequested = false;
         {
@@ -7307,6 +7310,71 @@ namespace OFScript
         const FalloutScript::FormId script = run ? scriptOf(placed, id) : 0;
         if (script != 0 && mObjects.add(id, script) != nullptr)
             mPendingLoad.push_back(id);
+    }
+
+    FalloutScript::Grab::Settings FalloutScripts::grabSettings()
+    {
+        FalloutScript::Grab::Settings settings;
+        const auto read
+            = [this](float& value, std::string_view name) { value = static_cast<float>(gameSettingValue(name)); };
+        read(settings.mMaxWeightWalking, "fGrabMaxWeightWalking");
+        read(settings.mMaxWeightRunning, "fGrabMaxWeightRunning");
+        read(settings.mSpringDamping, "fZKeySpringDamping");
+        read(settings.mSpringElasticity, "fZKeySpringElasticity");
+        read(settings.mObjectDamping, "fZKeyObjectDamping");
+        read(settings.mMaxForce, "fZKeyMaxForce");
+        read(settings.mMaxForceScaleHigh, "fZKeyMaxForceScaleHigh");
+        read(settings.mMaxForceScaleLow, "fZKeyMaxForceScaleLow");
+        read(settings.mMaxForceWeightHigh, "fZKeyMaxForceWeightHigh");
+        read(settings.mMaxForceWeightLow, "fZKeyMaxForceWeightLow");
+        read(settings.mMaxContactMassRatio, "fZKeyMaxContactMassRatio");
+        read(settings.mMaxContactDistance, "fZKeyMaxContactDistance");
+        read(settings.mHelperMinDistance, "fZKeyComplexHelperMinDistance");
+        read(settings.mHelperScale, "fZKeyComplexHelperScale");
+        read(settings.mHelperWeightMax, "fZKeyComplexHelperWeightMax");
+        read(settings.mHelperWeightMin, "fZKeyComplexHelperWeightMin");
+        return settings;
+    }
+
+    bool FalloutScripts::isAshPile(const OFWorld::Ptr& ptr)
+    {
+        const ESM::RefId& base = ptr.getCellRef().getRefId();
+        return base == ESM::RefId(ESM::FormId::fromUint32(0x1B)) || base == ESM::RefId(ESM::FormId::fromUint32(0x22));
+    }
+
+    void FalloutScripts::playerGrabbed(const OFWorld::Ptr& ref, float distance)
+    {
+        mGrabbedRef = formOfReference(ref);
+        mGrabDistance = distance;
+        mGrabLoaded = false;
+        mWorldState.actions().raise(
+            FalloutScript::Grab::playerAction, FalloutScript::Grab::playerActionSeconds, mGrabbedRef);
+        if (mGrabbedRef != 0)
+            mObjects.trigger(mGrabbedRef, FalloutScript::BlockType::OnGrab);
+    }
+
+    void FalloutScripts::playerReleased(bool runOnRelease)
+    {
+        mWorldState.actions().remove(FalloutScript::Grab::playerAction);
+        const FalloutScript::FormId released = std::exchange(mGrabbedRef, 0);
+        mGrabDistance = 0.f;
+        mGrabLoaded = false;
+        if (released != 0 && runOnRelease)
+            mObjects.trigger(released, FalloutScript::BlockType::OnRelease);
+    }
+
+    std::optional<std::pair<OFWorld::Ptr, float>> FalloutScripts::takeLoadedGrab()
+    {
+        if (!std::exchange(mGrabLoaded, false) || mGrabbedRef == 0)
+            return std::nullopt;
+        const OFWorld::Ptr ref = findReference(mGrabbedRef);
+        if (ref.isEmpty())
+        {
+            mGrabbedRef = 0;
+            mGrabDistance = 0.f;
+            return std::nullopt;
+        }
+        return std::make_pair(ref, mGrabDistance);
     }
 
     void FalloutScripts::activate(FalloutScript::FormId target, FalloutScript::FormId activator, bool runOnActivate)

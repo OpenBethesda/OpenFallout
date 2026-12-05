@@ -12,12 +12,15 @@
 #include <string_view>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 #include <osg/BoundingBox>
+#include <osg/Matrix>
 #include <osg/Quat>
 #include <osg/Timer>
 #include <osg/ref_ptr>
 
+#include <components/falloutscript/grabrules.hpp>
 #include <components/vfs/pathutil.hpp>
 
 #include "../mwworld/ptr.hpp"
@@ -69,6 +72,7 @@ namespace OFPhysics
     class HeightField;
     class Ragdoll;
     struct RagdollData;
+    class GrabSpring;
     class Object;
     class Actor;
     struct CharacterShape;
@@ -193,6 +197,55 @@ namespace OFPhysics
             const std::function<osg::ref_ptr<osg::MatrixTransform>(std::string_view)>& findBone);
         void stopRagdoll(const OFWorld::Ptr& ptr);
         bool hasRagdoll(const OFWorld::ConstPtr& ptr) const;
+
+        /// What the player's grab needs to know of the body of a reference before it starts (fallout-rules.md "Grab"):
+        /// its first body (NV 0x4B52F0), whether Havok moves it (not keyframed or fixed, 0x95FF99), the mass of that
+        /// body (0x4B5400) and of all of them (0x62C300), its layer, and whether a constraint ties it to another
+        struct GrabBody
+        {
+            bool mHasBody = false;
+            bool mDynamic = false;
+            float mMass = 0.f;
+            float mMass3D = 0.f;
+            unsigned mLayer = 0;
+            bool mJoined = false;
+        };
+        /// The body of `ptr`: its ragdoll, or the bodies of its model `model`
+        GrabBody grabBody(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView model);
+        /// The player holds the body of `ptr` at the point `anchor` (its ragdoll; for an object, the bodies of its
+        /// model, which Havok moves from now on and which the reference follows until they come to rest)
+        bool startGrab(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView model,
+            const std::function<osg::ref_ptr<osg::MatrixTransform>(std::string_view)>& findBone,
+            const osg::Vec3f& anchor, const FalloutScript::Grab::Spring& spring);
+        /// Where the held point is pulled to
+        void setGrabTarget(const osg::Vec3f& target);
+        struct GrabHold
+        {
+            OFWorld::Ptr mPtr; // empty when nothing is held
+            float mStretch = 0.f; // from the held point to where it is pulled
+            float mMass = 0.f; // of the held body
+            float mHeaviestTouched = 0.f; // the heaviest body the held body touches (a fixed one weighs 0, 0xC8645D)
+            bool mPulled = false; // a ragdoll, or a model flagged Complex (BSX 8): the helper pulls it (0x960C92)
+        };
+        GrabHold grabHold() const;
+        /// The speed of the held body gains the stretch of the spring times `factor` (NV 0x960F2D: every body of a
+        /// ragdoll or of a model flagged Articulated, BSX 0x80, through 0x62B8D0; else the held body, 0x561690)
+        void pullGrab(float factor);
+        /// The hold ends (NV 0x961280); the body keeps the speed it has
+        void releaseGrab();
+        /// Where the references of the objects whose bodies Havok moves are to stand after the last step, with whether
+        /// the bodies came to rest (then the object is solid again where it lies, once the reference is put there)
+        struct BodyPlace
+        {
+            OFWorld::Ptr mPtr;
+            osg::Vec3f mPosition;
+            osg::Vec3f mRotation;
+            bool mRested = false;
+        };
+        std::vector<BodyPlace> takeObjectBodyPlaces();
+        /// The reference stands where its body is: the node of the body goes back to its place in the model, and a
+        /// body that came to rest is solid again
+        void placedObjectBody(const OFWorld::Ptr& ptr, bool rested);
 
         int addProjectile(
             const OFWorld::Ptr& caster, const osg::Vec3f& position, VFS::Path::NormalizedView mesh, bool computeRadius);
@@ -391,6 +444,13 @@ namespace OFPhysics
         struct RagdollEntry
         {
             std::unique_ptr<Ragdoll> mRagdoll;
+            OFWorld::Ptr mPtr;
+            /// The bodies of an object that the player grabbed: the reference follows them, and the static collision
+            /// of the object is put aside until they come to rest. The node of the first body in the frame of the
+            /// reference and in that of its parent, as the model has them.
+            bool mObject = false;
+            osg::Matrix mBoneInReference;
+            osg::Matrix mBoneLocal;
             std::string mLabel;
             float mAge = 0.f;
             bool mRested = false;
@@ -399,6 +459,12 @@ namespace OFPhysics
             float mHeading = 0.f;
         };
         std::unordered_map<const OFWorld::LiveCellRefBase*, RagdollEntry> mRagdolls;
+        /// Takes the bodies of an object out (the object is solid again and its node back in its place)
+        void endObjectBody(RagdollEntry& entry);
+        void eraseRagdoll(const OFWorld::LiveCellRefBase* ref);
+        std::unique_ptr<GrabSpring> mGrabSpring;
+        OFWorld::Ptr mGrabbed;
+        std::vector<BodyPlace> mObjectPlaces;
         /// The copies of what is near the ragdolls, by the object of the world of the living they copy
         struct RagdollMirror
         {

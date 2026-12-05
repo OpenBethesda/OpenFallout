@@ -34,6 +34,8 @@ file(GLOB UNITTEST_SRC_FILES
 
     mwmechanics/testfalloutpackages.cpp
 
+    mwphysics/testgrabspring.cpp
+
     mwrender/testclipcullnode.cpp
     mwrender/testfalloutanimation.cpp
     mwrender/testfalloutface.cpp

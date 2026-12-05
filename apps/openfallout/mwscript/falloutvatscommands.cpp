@@ -273,10 +273,14 @@ namespace OFScript
             return static_cast<double>(placeAtMe(mPlayer, base, count, along, 0));
         });
 
-        // IsPlayerGrabbedRef ref / GetPlayerGrabbedRef: the port has no grabbing, so nothing is held (the executable
-        // answers from the player's grab state)
-        mInterpreter.setHandler("IsPlayerGrabbedRef", [](FalloutScript::CallContext&) { return 0.0; });
-        mInterpreter.setHandler("GetPlayerGrabbedRef", [](FalloutScript::CallContext&) { return 0.0; });
+        // IsPlayerGrabbedRef ref (NV 0x5D97B0: whether the reference is the one the player holds, 0x5A4C20) and
+        // GetPlayerGrabbedRef (0x5D9730: the one the player holds, 0 for none)
+        mInterpreter.setHandler("IsPlayerGrabbedRef", [this](FalloutScript::CallContext& call) {
+            const FalloutScript::FormId ref = FalloutScript::formArgument(call, 0);
+            return ref != 0 && ref == playerGrabbedRef() ? 1.0 : 0.0;
+        });
+        mInterpreter.setHandler("GetPlayerGrabbedRef",
+            [this](FalloutScript::CallContext&) { return static_cast<double>(playerGrabbedRef()); });
 
         // ForceTakeCover actor distance: a stand-in. The AI of the port has no cover to take, so the order is told once
         // and the actor goes on as it was.

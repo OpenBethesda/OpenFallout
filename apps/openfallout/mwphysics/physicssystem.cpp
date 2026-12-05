@@ -4,9 +4,11 @@
 #include <cmath>
 #include <memory>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <osg/Group>
+#include <osg/MatrixTransform>
 #include <osg/Stats>
 #include <osg/Timer>
 
@@ -22,9 +24,11 @@
 #include <BulletCollision/CollisionShapes/btSphereShape.h>
 #include <BulletCollision/CollisionShapes/btStaticPlaneShape.h>
 #include <BulletCollision/CollisionShapes/btTriangleMesh.h>
+#include <BulletCollision/NarrowPhaseCollision/btPersistentManifold.h>
 
 #include <BulletDynamics/ConstraintSolver/btSequentialImpulseConstraintSolver.h>
 #include <BulletDynamics/Dynamics/btDiscreteDynamicsWorld.h>
+#include <BulletDynamics/Dynamics/btRigidBody.h>
 
 #include <LinearMath/btQuickprof.h>
 #include <LinearMath/btVector3.h>
@@ -35,13 +39,16 @@
 #include <components/falloutscript/movement.hpp>
 #include <components/misc/constants.hpp>
 #include <components/misc/convert.hpp>
+#include <components/misc/mathutil.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/conversion.hpp>
+#include <components/nif/physics.hpp>
 #include <components/nifbullet/havokshape.hpp>
 #include <components/resource/bulletshape.hpp>
 #include <components/resource/bulletshapemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/settings/values.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -66,6 +73,7 @@
 
 #include "closestnotmerayresultcallback.hpp"
 #include "contacttestresultcallback.hpp"
+#include "grabspring.hpp"
 #include "hasspherecollisioncallback.hpp"
 #include "heightfield.hpp"
 #include "movementsolver.hpp"
@@ -148,6 +156,7 @@ namespace OFPhysics
         for (const auto& [position, tile] : mWaterTiles)
             mTaskScheduler->removeCollisionObject(tile.mObject.get());
 
+        releaseGrab();
         mRagdolls.clear();
         for (auto& [source, mirror] : mRagdollMirrors)
             mRagdollWorld->removeCollisionObject(mirror.mObject.get());
@@ -548,7 +557,7 @@ namespace OFPhysics
         {
             mActors.erase(foundActor);
         }
-        mRagdolls.erase(ptr.mRef);
+        eraseRagdoll(ptr.mRef);
     }
 
     void PhysicsSystem::removeProjectile(const int projectileId)
@@ -576,6 +585,11 @@ namespace OFPhysics
             if (projectile->getCaster() == old)
                 projectile->setCaster(updated);
         }
+
+        if (auto found = mRagdolls.find(old.mRef); found != mRagdolls.end())
+            found->second.mPtr = updated;
+        if (mGrabbed == old)
+            mGrabbed = updated;
     }
 
     Actor* PhysicsSystem::getActor(const OFWorld::Ptr& ptr)
@@ -859,7 +873,7 @@ namespace OFPhysics
             water.mLinearDampingV = static_cast<float>(scripts->gameSettingValue("fSubmergedLinearDampingV"));
             water.mAngularDamping = static_cast<float>(scripts->gameSettingValue("fSubmergedAngularDamping"));
         }
-        mRagdolls.erase(ptr.mRef);
+        eraseRagdoll(ptr.mRef);
         auto ragdoll = std::make_unique<Ragdoll>(data->second, bones, *mRagdollWorld, *mTaskScheduler, water);
         if (!ragdoll->valid())
         {
@@ -872,15 +886,218 @@ namespace OFPhysics
                          << " bodies and " << data->second->mJoints.size() << " constraints of " << path << " at "
                          << root.x() << " " << root.y() << " " << root.z();
         const ESM::Position& position = ptr.getRefData().getPosition();
-        mRagdolls.emplace(ptr.mRef,
-            RagdollEntry{ std::move(ragdoll), ptr.getCellRef().getRefId().toDebugString(), 0.f, false,
-                position.asVec3(), position.rot[2] });
+        RagdollEntry entry;
+        entry.mRagdoll = std::move(ragdoll);
+        entry.mPtr = ptr;
+        entry.mLabel = ptr.getCellRef().getRefId().toDebugString();
+        entry.mAt = position.asVec3();
+        entry.mHeading = position.rot[2];
+        mRagdolls.emplace(ptr.mRef, std::move(entry));
         return true;
     }
 
     void PhysicsSystem::stopRagdoll(const OFWorld::Ptr& ptr)
     {
-        mRagdolls.erase(ptr.mRef);
+        eraseRagdoll(ptr.mRef);
+    }
+
+    void PhysicsSystem::eraseRagdoll(const OFWorld::LiveCellRefBase* ref)
+    {
+        auto found = mRagdolls.find(ref);
+        if (found == mRagdolls.end())
+            return;
+        if (mGrabbed.mRef == ref)
+            releaseGrab();
+        if (found->second.mObject)
+            endObjectBody(found->second);
+        mRagdolls.erase(found);
+    }
+
+    void PhysicsSystem::endObjectBody(RagdollEntry& entry)
+    {
+        // The static collision of the object is back (the mask it is made with, Object::Object)
+        if (auto object = mObjects.find(entry.mPtr.mRef); object != mObjects.end())
+            mTaskScheduler->setCollisionFilterMask(object->second->getCollisionObject(),
+                CollisionType_Actor | CollisionType_HeightMap | CollisionType_Projectile);
+        if (osg::MatrixTransform* bone = entry.mRagdoll->firstBone())
+            bone->setMatrix(entry.mBoneLocal);
+    }
+
+    PhysicsSystem::GrabBody PhysicsSystem::grabBody(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView model)
+    {
+        GrabBody body;
+        if (auto found = mRagdolls.find(ptr.mRef); found != mRagdolls.end())
+        {
+            const Ragdoll& ragdoll = *found->second.mRagdoll;
+            const btRigidBody* first = ragdoll.firstBody();
+            if (first == nullptr)
+                return body;
+            body.mHasBody = true;
+            // A ragdoll's bodies are all moved by Havok
+            body.mDynamic = !first->isStaticOrKinematicObject();
+            body.mMass = first->getInvMass() > 0 ? 1.f / first->getInvMass() : 0.f;
+            body.mMass3D = ragdoll.mass();
+            body.mLayer = ragdoll.firstLayer();
+            body.mJoined = ragdoll.firstBodyJoined();
+            return body;
+        }
+        if (model.value().empty())
+            return body;
+        const std::string path(model.value());
+        auto data = mRagdollData.find(path);
+        if (data == mRagdollData.end())
+        {
+            std::shared_ptr<const RagdollData> read;
+            try
+            {
+                read = readRagdollData(
+                    mResourceSystem->getNifFileManager()->get(Misc::ResourceHelpers::correctMeshPath(model)));
+            }
+            catch (const std::exception& e)
+            {
+                Log(Debug::Warning) << "Grab: cannot read " << path << ": " << e.what();
+            }
+            data = mRagdollData.emplace(path, std::move(read)).first;
+        }
+        if (data->second == nullptr || data->second->mBones.empty())
+            return body;
+        const Nif::bhkRigidBodyCInfo& first = data->second->mBones.front().mBody->mInfo;
+        body.mHasBody = true;
+        // The motion of the file: keyframed (6) and fixed (7) are the KEYFRAMED (4) and FIXED (5) of the motion of
+        // the running game (0x517670) that the grab lets go of at once
+        body.mDynamic = first.mMotionType != Nif::HkMotionType::Motion_Keyframed
+            && first.mMotionType != Nif::HkMotionType::Motion_Fixed;
+        body.mMass = first.mMass;
+        for (const RagdollData::Bone& bone : data->second->mBones)
+            body.mMass3D += bone.mBody->mInfo.mMass;
+        body.mLayer = data->second->mBones.front().mBody->mHavokFilter.mLayer;
+        body.mJoined = std::any_of(data->second->mJoints.begin(), data->second->mJoints.end(),
+            [](const RagdollData::Joint& joint) { return joint.mA == 0 || joint.mB == 0; });
+        return body;
+    }
+
+    bool PhysicsSystem::startGrab(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView model,
+        const std::function<osg::ref_ptr<osg::MatrixTransform>(std::string_view)>& findBone, const osg::Vec3f& anchor,
+        const FalloutScript::Grab::Spring& spring)
+    {
+        releaseGrab();
+        auto found = mRagdolls.find(ptr.mRef);
+        if (found == mRagdolls.end())
+        {
+            // An object: its bodies are moved by Havok from now on, and its static collision is put aside
+            const SceneUtil::PositionAttitudeTransform* base = ptr.getRefData().getBaseNode();
+            if (base == nullptr || base->getParentalNodePaths().empty() || !startRagdoll(ptr, model, findBone))
+                return false;
+            found = mRagdolls.find(ptr.mRef);
+            RagdollEntry& entry = found->second;
+            osg::MatrixTransform* bone = entry.mRagdoll->firstBone();
+            if (bone == nullptr || bone->getParentalNodePaths().empty())
+            {
+                eraseRagdoll(ptr.mRef);
+                return false;
+            }
+            entry.mObject = true;
+            entry.mBoneLocal = bone->getMatrix();
+            entry.mBoneInReference = osg::computeLocalToWorld(bone->getParentalNodePaths().front())
+                * osg::Matrix::inverse(osg::computeLocalToWorld(base->getParentalNodePaths().front()));
+            if (auto object = mObjects.find(ptr.mRef); object != mObjects.end())
+            {
+                mTaskScheduler->setCollisionFilterMask(object->second->getCollisionObject(), 0);
+                // what touches the copies of the bodies touches the object
+                entry.mRagdoll->setUserPointer(object->second.get());
+            }
+        }
+        btRigidBody* body = found->second.mRagdoll->firstBody();
+        if (body == nullptr)
+            return false;
+        mGrabSpring
+            = std::make_unique<GrabSpring>(*body, Misc::Convert::toBullet(anchor), spring, NifBullet::sHavokScale);
+        mRagdollWorld->addAction(mGrabSpring.get());
+        mGrabbed = ptr;
+        return true;
+    }
+
+    void PhysicsSystem::setGrabTarget(const osg::Vec3f& target)
+    {
+        if (mGrabSpring != nullptr)
+            mGrabSpring->setTarget(Misc::Convert::toBullet(target));
+    }
+
+    PhysicsSystem::GrabHold PhysicsSystem::grabHold() const
+    {
+        GrabHold hold;
+        if (mGrabSpring == nullptr)
+            return hold;
+        hold.mPtr = mGrabbed;
+        if (auto found = mRagdolls.find(mGrabbed.mRef); found != mRagdolls.end())
+            hold.mPulled = !found->second.mObject || (found->second.mRagdoll->data().mBsxFlags & 8) != 0;
+        hold.mStretch = static_cast<float>((mGrabSpring->anchor() - mGrabSpring->target()).length());
+        const btRigidBody& body = mGrabSpring->body();
+        hold.mMass = body.getInvMass() > 0 ? 1.f / body.getInvMass() : 0.f;
+        // The bodies the held body touches now (the contacts of its pairs in the world of the bodies)
+        btDispatcher& dispatcher = *mRagdollWorld->getDispatcher();
+        for (int i = 0; i < dispatcher.getNumManifolds(); ++i)
+        {
+            const btPersistentManifold& manifold = *dispatcher.getManifoldByIndexInternal(i);
+            if (manifold.getNumContacts() == 0)
+                continue;
+            const btCollisionObject* other = nullptr;
+            if (manifold.getBody0() == &body)
+                other = manifold.getBody1();
+            else if (manifold.getBody1() == &body)
+                other = manifold.getBody0();
+            if (const btRigidBody* touched = btRigidBody::upcast(other);
+                touched != nullptr && touched->getInvMass() > 0)
+                hold.mHeaviestTouched = std::max(hold.mHeaviestTouched, static_cast<float>(1 / touched->getInvMass()));
+        }
+        return hold;
+    }
+
+    void PhysicsSystem::pullGrab(float factor)
+    {
+        if (mGrabSpring == nullptr || factor == 0.f)
+            return;
+        const btVector3 change = (mGrabSpring->anchor() - mGrabSpring->target()) * factor;
+        const auto found = mRagdolls.find(mGrabbed.mRef);
+        if (found != mRagdolls.end()
+            && (!found->second.mObject || (found->second.mRagdoll->data().mBsxFlags & 0x80) != 0))
+        {
+            found->second.mRagdoll->addVelocity(change);
+            return;
+        }
+        btRigidBody& body = mGrabSpring->body();
+        body.setLinearVelocity(body.getLinearVelocity() + change);
+        body.activate(true);
+    }
+
+    void PhysicsSystem::releaseGrab()
+    {
+        if (mGrabSpring == nullptr)
+            return;
+        mRagdollWorld->removeAction(mGrabSpring.get());
+        // 0x961317: the body is woken, and falls with the speed it has
+        mGrabSpring->body().activate(true);
+        mGrabSpring.reset();
+        mGrabbed = OFWorld::Ptr();
+    }
+
+    std::vector<PhysicsSystem::BodyPlace> PhysicsSystem::takeObjectBodyPlaces()
+    {
+        return std::exchange(mObjectPlaces, {});
+    }
+
+    void PhysicsSystem::placedObjectBody(const OFWorld::Ptr& ptr, bool rested)
+    {
+        auto found = mRagdolls.find(ptr.mRef);
+        if (found == mRagdolls.end() || !found->second.mObject)
+            return;
+        if (rested && mGrabbed.mRef != ptr.mRef)
+        {
+            eraseRagdoll(ptr.mRef);
+            return;
+        }
+        if (osg::MatrixTransform* bone = found->second.mRagdoll->firstBone())
+            bone->setMatrix(found->second.mBoneLocal);
     }
 
     bool PhysicsSystem::hasRagdoll(const OFWorld::ConstPtr& ptr) const
@@ -925,7 +1142,8 @@ namespace OFPhysics
                 const int group = object.getBroadphaseHandle()->m_collisionFilterGroup;
                 if ((group & solid) == 0 || !seen.insert(&object).second)
                     return;
-                if (group == CollisionType_Actor)
+                // the static collision of an object whose bodies Havok moves is not copied either
+                if ((group & (CollisionType_Actor | CollisionType_World | CollisionType_Door)) != 0)
                     if (const auto* holder = static_cast<const PtrHolder*>(object.getUserPointer()))
                         if (mRagdolls.count(holder->getPtr().mRef) != 0)
                             return;
@@ -991,6 +1209,27 @@ namespace OFPhysics
             }
             else if (entry.mRested && !entry.mRagdoll->isAsleep())
                 entry.mRested = false;
+            // The reference of an object follows its bodies: where the node of the first body is, less its place in
+            // the model
+            if (!entry.mObject || entry.mPtr.isEmpty())
+                continue;
+            const osg::MatrixTransform* bone = entry.mRagdoll->firstBone();
+            if (bone == nullptr || bone->getParentalNodePaths().empty())
+                continue;
+            const osg::Matrix reference = osg::Matrix::inverse(entry.mBoneInReference)
+                * osg::computeLocalToWorld(bone->getParentalNodePaths().front());
+            osg::Vec3d translation, scale;
+            osg::Quat rotation, scaleOrientation;
+            reference.decompose(translation, rotation, scale, scaleOrientation);
+            BodyPlace place;
+            place.mPtr = entry.mPtr;
+            place.mPosition = osg::Vec3f(translation);
+            place.mRotation = Misc::toEulerAnglesZYX(rotation);
+            place.mRested = entry.mRagdoll->isAsleep() && mGrabbed.mRef != ref;
+            // the move of the reference does not take the bodies along (updatePosition)
+            entry.mAt = place.mPosition;
+            entry.mHeading = place.mRotation.z();
+            mObjectPlaces.push_back(std::move(place));
         }
     }
 

@@ -50,6 +50,8 @@ namespace OFPhysics
         };
         std::vector<Bone> mBones;
         std::vector<Joint> mJoints;
+        /// The BSX flags of the root of the file (8 Complex, 0x80 Articulated: NV 0x624B70), 0 for none
+        int mBsxFlags = 0;
         Nif::NIFFilePtr mFile; // keeps the records alive
     };
 
@@ -91,6 +93,21 @@ namespace OFPhysics
 
         /// The bodies are put where `moved` takes them, as a script moves the body they belong to
         void moveBy(const btTransform& moved);
+
+        /// The first body, under the first node of the file that has one (what NV 0x4B52F0 finds), and its node
+        btRigidBody* firstBody() const;
+        osg::MatrixTransform* firstBone() const;
+        /// The Havok layer of the first body
+        unsigned firstLayer() const;
+        /// Whether a constraint ties the first body to another
+        bool firstBodyJoined() const;
+        /// The mass of all the bodies, kg (NV 0x62C300)
+        float mass() const;
+        /// The speed of every body gains `change` (NV 0x62B8D0 with 0)
+        void addVelocity(const btVector3& change);
+        const RagdollData& data() const;
+        /// What the copies in the world of the living stand for (their user pointer)
+        void setUserPointer(void* pointer);
 
     private:
         struct Part

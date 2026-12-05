@@ -568,6 +568,17 @@ namespace OFBase
         virtual bool startRagdoll(const OFWorld::Ptr& ptr, const OFRender::Animation* bones = nullptr) = 0;
         virtual void stopRagdoll(const OFWorld::Ptr& ptr) = 0;
         virtual bool hasRagdoll(const OFWorld::ConstPtr& ptr) const = 0;
+
+        /// The player's grab with the Z key (fallout-rules.md "Grab"): the key was pressed
+        virtual void pressGrab() = 0;
+        /// One frame of the grab (NV 0x95F6C0, from the player's update at 0x94363C)
+        virtual void updatePlayerGrab() = 0;
+        /// The hold ends (NV 0x961280: an activation of the player, 0x93F94C)
+        virtual void releasePlayerGrab() = 0;
+        /// The jump key was pressed: it lets go of what is held (NV 0x94233C, 0x9474CC)
+        virtual void playerJumpPressed() = 0;
+        /// Whether the mass the player holds is too much to run with (NV 0x941B31)
+        virtual bool playerGrabBlocksRunning() = 0;
     };
 }
 

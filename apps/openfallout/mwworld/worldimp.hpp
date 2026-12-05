@@ -7,6 +7,8 @@
 #include <osg/Timer>
 #include <osg/ref_ptr>
 
+#include <components/falloutscript/grabrules.hpp>
+
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/readerscache.hpp>
 #include <components/misc/rng.hpp>
@@ -612,6 +614,24 @@ namespace OFWorld
         bool startRagdoll(const OFWorld::Ptr& ptr, const OFRender::Animation* bones = nullptr) override;
         void stopRagdoll(const OFWorld::Ptr& ptr) override;
         bool hasRagdoll(const OFWorld::ConstPtr& ptr) const override;
+
+        void pressGrab() override { mGrabPressed = true; }
+        void updatePlayerGrab() override;
+        void releasePlayerGrab() override;
+        void playerJumpPressed() override;
+        bool playerGrabBlocksRunning() override;
+
+    private:
+        /// Starts a hold on `ref` (playergrab.cpp): at the point the crosshair hit, or for a hold a load brought back
+        /// at the body, `distance` from the camera
+        bool startPlayerGrab(const OFWorld::Ptr& ref, std::optional<osg::Vec3f> anchor, float distance);
+        void holdPlayerGrab(const OFWorld::Ptr& ref);
+        /// The references that follow the bodies Havok moves stand where the bodies are (after a step)
+        void placeObjectBodies();
+        FalloutScript::Grab::Toggle mGrabToggle;
+        bool mGrabPressed = false;
+        float mGrabDistance = 0.f;
+        float mGrabMass = 0.f;
     };
 }
 

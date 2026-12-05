@@ -68,6 +68,8 @@ namespace OFInput
 
         A_TogglePostProcessorHUD = 50,
 
+        A_Grab = 51, // The games' Z key: grab an object, or let it go (FalloutNV.exe control 27)
+
         A_Last // Marker for the last item
     };
 }

@@ -245,6 +245,7 @@ file(GLOB UNITTEST_SRC_FILES
     falloutscript/testfightai.cpp
     falloutscript/testcharacterbody.cpp
     falloutscript/testragdollrules.cpp
+    falloutscript/testgrabrules.cpp
     falloutscript/testnavmeshsearch.cpp
     falloutscript/testnavmeshdoors.cpp
     falloutscript/testnavmeshroute.cpp

@@ -1107,6 +1107,19 @@ namespace OFScript
                     convertOldPlayerSkills();
                 mConvertOldSkills = false;
             });
+        // The player's grab (NV 0x9590F0 saves +0x638, +0x63C and +0x644): the reference and its distance; a load
+        // starts the hold again (0x95C730). An older save has no such section and holds nothing.
+        section(
+            "grab", 1,
+            [this](FalloutScript::SaveWriter& out) {
+                out.u32(mGrabbedRef);
+                out.f32(mGrabDistance);
+            },
+            [this](FalloutScript::SaveReader& in, std::uint32_t) {
+                mGrabbedRef = in.u32();
+                mGrabDistance = in.f32();
+                mGrabLoaded = mGrabbedRef != 0;
+            });
         section(
             "hotkeys", FalloutScript::hotKeysSectionVersion,
             [this](FalloutScript::SaveWriter& out) { FalloutScript::writeHotKeys(mHotKeys, out); },

@@ -232,6 +232,8 @@ namespace OFMechanics
 
         OFScript::FalloutScripts* scripts = env.getFalloutScripts();
         const bool dead = scripts != nullptr && scripts->isDead(ptr);
+        // The grab of the Z key: the player's update calls 0x95F6C0 (NV 0x94363C), also when the player is dead
+        world.updatePlayerGrab();
         if (dead)
         {
             // A dead player moves no more and turns no more; the body falls where it is
@@ -255,7 +257,9 @@ namespace OFMechanics
 
         // The stance (rule B.M4: no sneaking while swimming); a script can force either
         const bool sneaking = (isSneaking() || (scripts != nullptr && scripts->actorForcesSneak(ptr))) && !mSwimming;
-        const bool running = isRunning() || (scripts != nullptr && scripts->actorForcesRun(ptr));
+        // A held mass above fGrabMaxWeightRunning takes the run away (NV 0x941B31 clears the run flag 0x200)
+        const bool running
+            = (isRunning() || (scripts != nullptr && scripts->actorForcesRun(ptr))) && !world.playerGrabBlocksRunning();
 
         // The speed by the rules of the game
         updateSpeed(running, sneaking);

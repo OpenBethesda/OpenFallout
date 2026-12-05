@@ -172,7 +172,7 @@ How the port lays and updates them (a choice, no model of the projectile exists 
   50000); the answer is the number of the object it hits, 0 for none. The optional second number was not read.
 * PlaceAtReticle: makes the base at the place the camera ray meets the world. The port has `placeAtMe` only for a place next to
   a reference, so it puts the object in front of the player at the horizontal distance of the hit and at the player's height.
-* IsPlayerGrabbedRef, GetPlayerGrabbedRef: the port has no grabbing, so they answer 0 (a stand-in).
+* IsPlayerGrabbedRef, GetPlayerGrabbedRef: answer from the player's grab (fallout-rules.md, "Grab"): the reference the player holds with the Z key, 0 for none.
 * GetThreatRatio: the executable's threat of one actor is its level times its health, divided by one minus the share that the
   damage threshold stops (the threshold over 30, at most 0.99). The port answers the threat of the actor in the argument over
   the threat of the actor the command is called on. Which of the two is on top was not read: this is a choice.
@@ -195,7 +195,7 @@ branch after the merge of `m16`, passed all 18 checks (`RESULT 18 passed, 0 fail
 the engine and one in the scenario, which are told below.
 
 * Queries with V.A.T.S. closed: all 18 values 0. The four free areas answered 88, 819, 321 and 292 units (a run before the last);
-  the visible distances 320 or 0 (a blocked step gives 0); GetThreatRatio 0.675; the grabbing queries 0; GetVatsTargetHeight 0.
+  the visible distances 320 or 0 (a blocked step gives 0); GetThreatRatio 0.675; GetVatsTargetHeight 0.
 * SetVATSTarget: a placed ganger 59 units away is a target; after `SetVATSTarget 0` it is not; after `SetVATSTarget 1` it is again.
 * A V.A.T.S. attack with the bare hands on that ganger (6 parts, 95 % each; the head hit for 2.5): while it plays, the values
   that are not 0 are 4 (the distance, 59.45), 6 (the kind with the form 0), 7 (hits) and 15 (the kind of the weapon with 0, no
@@ -233,7 +233,7 @@ DisableAllMines ran, so the scenario now lays it 1500 units away.
   upper-body and lower-body meshes; hiding them needs the renderer to split the mesh by bone partition, which is renderer
   work the package does not allow. Rebuilding the actor while it dies would also reset its animation. The rule that says a
   limb is gone is `IsLimbGone` of the damage package; what it shows is still the whole body.
-* No grabbing (see above), no cover, no model for a laid mine, no explosion effect, light or sound, no flight of a thrown
+* No cover, no model for a laid mine, no explosion effect, light or sound, no flight of a thrown
   grenade, and no disarm in the player's hands: the rule and the experience are in `Laid::disable` but nothing calls it yet
   (the executable's disarm is the activate of the laid projectile, which needs it to be an object).
 * The explosion's falloff, armor and difficulty, and the order of the damage of an explosion that hits many characters, were not

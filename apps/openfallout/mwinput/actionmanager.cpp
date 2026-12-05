@@ -91,6 +91,16 @@ namespace OFInput
                 inputManager->resetIdleTime();
                 activate();
                 break;
+            // The grab key and the jump key are read by the player's update, which does not run under a menu
+            // (NV 0x86F95F)
+            case A_Grab:
+                if (!windowManager->isGuiMode())
+                    OFBase::Environment::get().getWorld()->pressGrab();
+                break;
+            case A_Jump:
+                if (!windowManager->isGuiMode())
+                    OFBase::Environment::get().getWorld()->playerJumpPressed();
+                break;
             case A_MoveLeft:
             case A_MoveRight:
             case A_MoveForward:

@@ -57,6 +57,7 @@
 #include <components/falloutscript/footsteps.hpp>
 #include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/furniture.hpp>
+#include <components/falloutscript/grabrules.hpp>
 #include <components/falloutscript/hacking.hpp>
 #include <components/falloutscript/hardcore.hpp>
 #include <components/falloutscript/hitreactions.hpp>
@@ -430,6 +431,27 @@ namespace OFScript
         /// The player is done with the screen of the level that was handed out last: the next level (if the experience
         /// reached one) is handed out after it
         void finishLevelUp();
+        // ---- The player's grab (fallout-rules.md "Grab") -----------------------------------------------------------
+        /// The game settings of the grab, from the files or the executable
+        FalloutScript::Grab::Settings grabSettings();
+        /// Whether the base of the reference is one of the two ash piles the executable makes (forms 0x1B and 0x22,
+        /// NV 0x46A7E0 and 0x46A8D3), which can not be grabbed (0x95F7F1)
+        static bool isAshPile(const OFWorld::Ptr& ptr);
+        /// The player took hold of `ref` at `distance` from the camera: its OnGrab blocks run (0x95FABC), the action 5
+        /// is raised (0x95FF70), and the save keeps the hold (0x9590F0)
+        void playerGrabbed(const OFWorld::Ptr& ref, float distance);
+        /// The hold ended: the action 5 goes (0x961334) and the OnRelease blocks of the reference run (0x961390;
+        /// not for a reference that is gone, whose destructor cleared +0x638 first, 0x55AB83)
+        void playerReleased(bool runOnRelease = true);
+        /// Whether a script took the control away from the player (DisablePlayerControls)
+        bool playerControlOff(FalloutScript::PlayerControl control) const
+        {
+            return (mControlsOff.load() & (1u << static_cast<unsigned>(control))) != 0;
+        }
+        /// GetPlayerGrabbedRef (0x5D9730): the reference the player holds, 0 for none
+        FalloutScript::FormId playerGrabbedRef() const { return mGrabbedRef; }
+        /// The hold that a load brought back, once (NV 0x95C730 starts it again at its distance)
+        std::optional<std::pair<OFWorld::Ptr, float>> takeLoadedGrab();
         /// The value of a game setting (GMST) by its editor id, none when the files have no such setting
         std::optional<double> gameSetting(std::string_view name) override;
         /// The number of a game setting: the one of the plugins, else the default of the executable of the game (the
@@ -3008,6 +3030,11 @@ namespace OFScript
         FalloutScript::Presentation mPresentation;
         FalloutScript::Switches mSwitches;
         FalloutScript::WorldState mWorldState{ mSwitches };
+        /// The reference the player holds (+0x638) and its distance from the camera (+0x644); whether a load brought
+        /// it back
+        FalloutScript::FormId mGrabbedRef = 0;
+        float mGrabDistance = 0.f;
+        bool mGrabLoaded = false;
         std::shared_ptr<WorldHost> mWorldHost;
         /// Which script forms have been told that the program was started or that a game was started or loaded
         /// (GetGameRestarted, GetGameLoaded): the first set lasts as long as the program, the second until the next

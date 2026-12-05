@@ -1267,6 +1267,7 @@ namespace OFWorld
         processDoors(duration);
         mPhysics->stepSimulation(duration, mDiscardMovements, frameStart, frameNumber, stats);
         mDiscardMovements = false;
+        placeObjectBodies();
         mPhysics->moveActors();
     }
 

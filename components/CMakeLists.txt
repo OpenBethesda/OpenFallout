@@ -364,6 +364,7 @@ add_component_dir (falloutscript
     restrictions
     characterbody
     ragdollrules
+    grabrules
     navmeshsearch
     navmeshdoors
     navmeshroute
