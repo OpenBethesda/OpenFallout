@@ -262,6 +262,7 @@ namespace OFScript
         });
         mActors.setReviveHandler([this](FalloutScript::FormId actor) { mCombat.setUnconscious(actor, false); });
         mActors.setFallHandler([this](FalloutScript::FormId actor) { return fallsInsteadOfDying(actor); });
+        mActors.setKillGuard([this](FalloutScript::FormId actor) { return guardedFromKill(actor); });
         FalloutScript::addQuestCommands(mInterpreter, mQuests);
         FalloutScript::addObjectCommands(
             mInterpreter, mObjects, *this, [this] { return std::uniform_int_distribution<int>(0, 99)(mRandom); });
@@ -2753,24 +2754,42 @@ namespace OFScript
         return found != settings.end() && found->second > 0 ? found->second : defaultDistance;
     }
 
-    bool FalloutScripts::essentialByRecord(FalloutScript::FormId actor)
+    std::optional<std::uint32_t> FalloutScripts::baseDataFlags(FalloutScript::FormId actor)
     {
         ESM::FormId base;
-        if (actor == 0 || actor == mPlayer || !baseOf(actor, base) || base.isZeroOrUnset())
-            return false;
-        // The flag is part of the base data, which a template can give (a levelled list of characters gives the one that
-        // the cell shows for this reference)
+        if (actor == 0 || !baseOf(actor, base) || base.isZeroOrUnset())
+            return std::nullopt;
+        // The flags are part of the base data, which a template can give (a levelled list of characters gives the one
+        // that the cell shows for this reference)
         const std::uint32_t seed = OFClass::ESM4Impl::actorSeed(ESM::FormId::fromUint32(actor), base);
         if (const ESM4::Npc* npc = mStore.get<ESM4::Npc>().search(base))
-            return (templateRecordOf(mStore, *npc, ESM4::Npc::Template_UseBaseData, seed, rollOf(actor)).mBaseConfig.fo3.flags
-                       & ESM4::Npc::FO3_Essential)
-                != 0;
+            return templateRecordOf(mStore, *npc, ESM4::Npc::Template_UseBaseData, seed, rollOf(actor))
+                .mBaseConfig.fo3.flags;
         if (const ESM4::Creature* creature = mStore.get<ESM4::Creature>().search(base))
-            return (templateRecordOf(mStore, *creature, ESM4::Creature::Template_UseBaseData, seed, rollOf(actor))
-                           .mBaseConfig.fo3.flags
-                       & ESM4::Creature::FO3_Essential)
-                != 0;
-        return false;
+            return templateRecordOf(mStore, *creature, ESM4::Creature::Template_UseBaseData, seed, rollOf(actor))
+                .mBaseConfig.fo3.flags;
+        return std::nullopt;
+    }
+
+    bool FalloutScripts::essentialByRecord(FalloutScript::FormId actor)
+    {
+        if (actor == mPlayer)
+            return false;
+        const std::optional<std::uint32_t> flags = baseDataFlags(actor);
+        return flags && (*flags & ESM4::Npc::FO3_Essential) != 0;
+    }
+
+    bool FalloutScripts::guardedFromKill(FalloutScript::FormId actor)
+    {
+        // NV 0x8BD700: the base data's flag 0x80000000 (0x47C7F0); then a creature (vfunc 0x21C, 0x8D0360) is kept
+        // only as a ghost (0x8ACE90, what GetIsGhost reads), a character as a ghost or a child (vfunc 0x1A0 with 0)
+        const std::optional<std::uint32_t> flags = baseDataFlags(actor);
+        if (flags && (*flags & 0x80000000u) != 0)
+            return true;
+        if (mObjectState.ghost(actor))
+            return true;
+        FalloutScript::ActorTraits traits;
+        return traitsOf(actor, traits) && !traits.mCreature && traits.mChild;
     }
 
     bool FalloutScripts::respawnsAsRecord(const ESM4::Npc& record, FalloutScript::FormId reference)

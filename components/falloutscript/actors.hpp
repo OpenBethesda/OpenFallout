@@ -133,8 +133,9 @@ namespace FalloutScript
         /// script killed the actor) or it is not known. `weapon` is what the killing blow was struck with, which is told
         /// with the death (the killer may not hold it any more when the death is told).
         bool setDead(FormId actor, bool dead, FormId killer = 0, int limb = -1, FormId weapon = 0);
-        /// Kills the actor as the game's Kill does (KillActor): one that is dead already stays so, one that the host
-        /// lets fall instead of dying (an essential one) falls and does not die, and any other dies. True when this
+        /// Kills the actor as the game's Kill does (KillActor): one that the kill guard keeps is untouched, one that is
+        /// dead already stays so, one that the host lets fall instead of dying (an essential one) falls and does not
+        /// die, and any other dies. True when this
         /// call made the actor dead.
         bool kill(FormId actor, FormId killer = 0);
         /// The part of the body that the killing blow struck, -1 when the actor is alive or none did
@@ -159,6 +160,9 @@ namespace FalloutScript
         void setFallHandler(std::function<bool(FormId)> handler);
         /// Asks the handler; false (the actor dies) when there is none
         bool falls(FormId actor);
+        /// What the host says of an actor that Kill may not touch (FalloutNV.exe 0x8BD700): true when it is
+        /// invulnerable, a ghost or a child. Set before scripts run.
+        void setKillGuard(std::function<bool(FormId)> guard);
         /// Who killed the actor, 0 when it is alive or the killer is not known
         FormId killerOf(FormId actor) const;
 
@@ -268,6 +272,7 @@ namespace FalloutScript
         std::function<void(FormId)> mDeathListener;
         std::function<void(FormId)> mReviveHandler;
         std::function<bool(FormId)> mFallHandler;
+        std::function<bool(FormId)> mKillGuard;
     };
 
     /// Gives the commands about items, deaths and factions to the interpreter: AddItem, RemoveItem, RemoveAllItems, DuplicateAllItems, GetItemCount, GetDead, GetDeadCount, KillActor, AddToFaction,

@@ -617,6 +617,24 @@ namespace
         EXPECT_FALSE(state.falls(0));
     }
 
+    TEST(FalloutScriptActorStateTest, kill_leaves_an_actor_that_the_guard_keeps_and_asks_nothing_else)
+    {
+        FakeRecords records;
+        ActorState state(records);
+        bool asked = false;
+        state.setFallHandler([&](FormId) {
+            asked = true;
+            return false;
+        });
+        // 0x8BD700: invulnerable, a ghost or a child
+        state.setKillGuard([](FormId actor) { return actor == guard; });
+        EXPECT_FALSE(state.kill(guard));
+        EXPECT_FALSE(state.isDead(guard));
+        EXPECT_FALSE(asked);
+        EXPECT_TRUE(state.kill(guard + 1));
+        EXPECT_TRUE(state.isDead(guard + 1));
+    }
+
     TEST(FalloutScriptActorStateTest, a_new_game_forgets_the_killing_blows_of_the_old_one)
     {
         FakeRecords records;

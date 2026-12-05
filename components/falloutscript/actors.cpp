@@ -477,6 +477,9 @@ namespace FalloutScript
     {
         if (actor == 0)
             return false;
+        // 0x5BE31E: the exe kills nothing that 0x8BD700 guards (the command still succeeds)
+        if (mKillGuard && mKillGuard(actor))
+            return false;
         // No blow, death or revival comes between the checks and the end
         const std::lock_guard transition(mTransitionMutex);
         if (isDead(actor) || falls(actor))
@@ -511,6 +514,11 @@ namespace FalloutScript
     void ActorState::setFallHandler(std::function<bool(FormId)> handler)
     {
         mFallHandler = std::move(handler);
+    }
+
+    void ActorState::setKillGuard(std::function<bool(FormId)> guard)
+    {
+        mKillGuard = std::move(guard);
     }
 
     bool ActorState::falls(FormId actor)
@@ -658,7 +666,7 @@ namespace FalloutScript
             return base != 0 ? static_cast<double>(state.deadCount(base)) : 0.0;
         });
         interpreter.setHandler("KillActor", [&state](CallContext& call) {
-            // The first argument, when there is one, is the killer. An essential actor does not die of it.
+            // The first argument, when there is one, is the killer (0x5BE2A0)
             state.kill(call.mReference, formArgument(call, 0));
             return 0.0;
         });

@@ -2561,6 +2561,10 @@ namespace OFScript
         void raiseItemEvents();
         bool detects(FalloutScript::FormId viewer, FalloutScript::FormId target) override;
         bool essentialByRecord(FalloutScript::FormId actor) override;
+        /// The flags of the base data (ACBS) of the actor's record, from its template when it takes that from one
+        std::optional<std::uint32_t> baseDataFlags(FalloutScript::FormId actor);
+        /// What KillActor may not touch (NV 0x8BD700)
+        bool guardedFromKill(FalloutScript::FormId actor);
         bool essentialByMode(FalloutScript::FormId actor) override;
         std::optional<FalloutScript::CombatState::Relation> recordedRelation(
             FalloutScript::FormId first, FalloutScript::FormId second) override;
