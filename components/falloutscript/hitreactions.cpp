@@ -85,7 +85,7 @@ namespace FalloutScript::HitReactions
     Knockdown knockdownKind(const Settings& settings, double damage, double health, double baseHealth)
     {
         // Nobody that is dead already, or that the blow kills, falls: it dies
-        if (!(health >= deathHealth) || !(health - damage >= deathHealth))
+        if (outOfHealth(health) || outOfHealth(health - damage))
             return Knockdown::Never;
         if (baseHealth > 0 && damage / baseHealth * 100 > settings.mKnockdownBaseHealthThreshold)
             return Knockdown::Always;

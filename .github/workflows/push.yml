@@ -81,6 +81,10 @@ jobs:
         "$RUNNER_TEMP/script-tests/bin/python" CI/check_format_changes.py "$BASE" \
           --clang-format "$RUNNER_TEMP/script-tests/bin/clang-format"
 
+    - name: Check that actor death uses outOfHealth
+      if: ${{ !cancelled() }}
+      run: python3 CI/check_actor_death.py
+
     - name: Test the CI scripts
       if: ${{ !cancelled() }}
       run: python3 -m unittest discover -s CI -p 'test_*.py' -v

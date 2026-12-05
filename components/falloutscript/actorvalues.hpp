@@ -66,13 +66,12 @@ namespace FalloutScript
         constexpr int count = 128;
     }
 
-    /// The health below which an actor is out of it: the games test "below 1.0" after every change of the health
-    /// (FalloutNV.exe 0x898650; Fallout 3 the same; fallout-rules.md D.D1), so 0.4 health left by a fall kills
-    constexpr double deathHealth = 1.0;
-
-    /// Whether an actor with this much health is out of it: dead, or down if it is one that falls (an essential one)
+    /// Whether an actor with this much health is out of it: dead, or down if it is one that falls (an essential one).
+    /// The games test below 1.0 after every change of the health (FalloutNV.exe 0x898650; Fallout 3 the same;
+    /// fallout-rules.md D.D1), so 0.4 health left by a fall kills.
     constexpr bool outOfHealth(double health)
     {
+        constexpr double deathHealth = 1.0;
         return health < deathHealth;
     }
 
