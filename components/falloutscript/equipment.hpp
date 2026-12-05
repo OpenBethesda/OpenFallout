@@ -45,6 +45,10 @@ namespace FalloutScript
         double mHealth = 0;
         /// Armor: power armor (the general flag 0x20 of its record, FalloutNV.exe 0x480D10 on item+0x70)
         bool mPowerArmor = false;
+        /// Armor: the general flag 0x40 of its record (NV 0x480D90 on item+0x70), which RemoveAllItems leaves behind
+        bool mNonPlayable = false;
+        /// The record's quest item flag 0x400 (NV vfunc 0x94, 0x401190)
+        bool mQuestItem = false;
     };
 
     /// The biped flags that armor covers a body part with that the rest of this component has to know by name
@@ -115,6 +119,16 @@ namespace FalloutScript
         /// What the host does when EquipItem refuses power armor to the player: the exe shows sCantEquipPowerArmor
         /// for 2 seconds with the sad face (0x88C911 to 0x88C931)
         void setPowerArmorRefusedListener(std::function<void()> listener) { mPowerArmorRefused = std::move(listener); }
+
+        /// RemoveAllItems (NV 0x5B5690, mover 0x4CE380): what the source holds goes to the target, or out of the game
+        /// with none. The player's quest items stay and a worn one is only taken off (0x4CE4C1); armor with the
+        /// general flag 0x40 stays (0x4CE580). The listener is told each item the player gets with the number of whole
+        /// copies (no wear, no mods) that moved, unless `quiet` (0x4CEAD7).
+        void removeAllItems(FormId source, FormId target, bool quiet);
+        void setItemAddedListener(std::function<void(FormId item, int count)> listener)
+        {
+            mItemAdded = std::move(listener);
+        }
 
         /// Puts the item on. A weapon takes the place of the weapon held, armor the place of the armor that covers
         /// any of the same body parts, and ammunition the place of the ammunition chosen. `condition` says which copy of
@@ -261,6 +275,7 @@ namespace FalloutScript
         FormId mPlayer = 0;
         bool mPowerArmorTraining = false;
         std::function<void()> mPowerArmorRefused;
+        std::function<void(FormId, int)> mItemAdded;
         mutable std::mutex mMutex;
         std::map<FormId, Worn> mWorn;
         std::vector<WornChange> mChanges;

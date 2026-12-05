@@ -578,6 +578,41 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
+    void Equipment::removeAllItems(FormId source, FormId target, bool quiet)
+    {
+        std::vector<std::pair<FormId, int>> held;
+        if (source == 0 || !mState.items(source, held))
+            return;
+        for (const auto& entry : held)
+        {
+            const FormId item = entry.first;
+            ItemInfo info;
+            const bool known = mRecords.itemInfo(item, info);
+            // 0x4CE4A8..0x4CE54F: the player's quest items never move; a worn one is only taken off
+            if (known && info.mQuestItem && source == mPlayer)
+            {
+                unequip(source, item);
+                continue;
+            }
+            // 0x4CE580: armor whose record has the general flag 0x40 stays
+            if (known && info.mKind == ItemKind::Armor && info.mNonPlayable)
+                continue;
+            // Each stack of copies goes with the condition it has; what a script took is off the character
+            int whole = 0;
+            for (const ActorState::ConditionStack& stack : mState.conditions(source, item))
+            {
+                const int removed = mState.removeItem(source, item, stack.mCount, stack.mCondition, stack.mMods);
+                if (target != 0 && target != source)
+                    mState.addItem(target, item, removed, stack.mCondition, stack.mMods);
+                // 0x4CEAD7: the copies with no extra data move together with the notice; a worn or modded one alone
+                if (stack.mCondition == ActorState::fullCondition && stack.mMods == 0)
+                    whole += removed;
+            }
+            if (target != 0 && target == mPlayer && !quiet && whole > 0 && mItemAdded)
+                mItemAdded(item, whole);
+        }
+    }
+
     void Equipment::setPowerArmorTraining(bool can)
     {
         const std::lock_guard lock(mMutex);
@@ -592,6 +627,12 @@ namespace FalloutScript
 
     void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment)
     {
+        // RemoveAllItems target, retain ownership, hide the notice (NV 0x5B5690); no result
+        interpreter.setHandler("RemoveAllItems", [&equipment](CallContext& call) {
+            if (call.mReference != 0)
+                equipment.removeAllItems(call.mReference, formArgument(call, 0), intArgument(call, 2) != 0);
+            return 0.0;
+        });
         // NV 0x5DC6A0: any value but 0 lets the player wear power armor; no result
         interpreter.setHandler("SetPCCanUsePowerArmor", [&equipment](CallContext& call) {
             equipment.setPowerArmorTraining(intArgument(call, 0) != 0);

@@ -40,10 +40,12 @@
 #include <components/esm4/loadidle.hpp>
 #include <components/esm4/loadimod.hpp>
 #include <components/esm4/loadingr.hpp>
+#include <components/esm4/loadkeym.hpp>
 #include <components/esm4/loadligh.hpp>
 #include <components/esm4/loadmesg.hpp>
 #include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadmstt.hpp>
+#include <components/esm4/loadnote.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadpack.hpp>
 #include <components/esm4/loadperk.hpp>
@@ -287,6 +289,17 @@ namespace OFScript
                                        int after) { itemWorn(holder, item, before, after); });
         mEquipment.setWearSettings([this]() -> const FalloutScript::Wear::Settings& { return wearSettings(); });
         mEquipment.setPlayer(mPlayer);
+        // NV 0x4CEAD7: what RemoveAllItems gives the player is told, "%i %s%s %s" or "%s %s", for the kinds the switch
+        // there names (clothing, ingredients and notes have none)
+        mEquipment.setItemAddedListener([this](FalloutScript::FormId item, int count) {
+            const ESM::RefId id = refId(item);
+            if (mStore.get<ESM4::Ingredient>().search(id) != nullptr || mStore.get<ESM4::Note>().search(id) != nullptr)
+                return;
+            const std::string word = gameSettingText("sAddItemtoInventory");
+            const std::string name = itemName(item);
+            tellPlayer(count > 1 ? std::to_string(count) + " " + name + gameSettingText("sPlural") + " " + word
+                                 : name + " " + word);
+        });
         mEquipment.setPowerArmorRefusedListener([this] {
             const std::string text = gameSettingText("sCantEquipPowerArmor");
             if (!text.empty())
@@ -2572,59 +2585,77 @@ namespace OFScript
     {
         const ESM::RefId id = refId(item);
         info = FalloutScript::ItemInfo();
+        // NV vfunc 0x94 (0x401190): the quest item flag 0x400 of the record
+        const auto quest = [&info](std::uint32_t flags) {
+            info.mQuestItem = (flags & ESM4::Rec_Persistent) != 0;
+            return true;
+        };
         if (const ESM4::Weapon* weapon = mStore.get<ESM4::Weapon>().search(id))
         {
             info.mKind = FalloutScript::ItemKind::Weapon;
             info.mAnimationType = weapon->mHasGameData ? weapon->mGame.mAnimationType : 0;
             info.mWeight = weapon->mData.weight;
             info.mHealth = weapon->mData.health;
-            return true;
+            return quest(weapon->mFlags);
         }
         if (const ESM4::Armor* armor = mStore.get<ESM4::Armor>().search(id))
         {
             info.mKind = FalloutScript::ItemKind::Armor;
             info.mSlots = armor->mArmorFlags;
             info.mPowerArmor = (armor->mGeneralFlags & ESM4::Armor::FO3_PowerArmor) != 0;
+            info.mNonPlayable = (armor->mGeneralFlags & ESM4::Armor::FO3_NonPlayable) != 0;
             // The rating of a piece is a whole number: the executables cut the fraction off (a rating of 45.5 is 45)
             info.mRating = armor->mHasRating ? std::trunc(armor->mRating) : 0.0;
             info.mThreshold = armor->mDamageThreshold;
             info.mWeight = armor->mData.weight;
             info.mHealth = armor->mData.health;
-            return true;
+            return quest(armor->mFlags);
         }
         if (const ESM4::Ammunition* ammo = mStore.get<ESM4::Ammunition>().search(id))
         {
             info.mKind = FalloutScript::ItemKind::Ammo;
             // Ammunition weighs only in the hardcore mode (FalloutNV.exe 0x48EBC0)
             info.mWeight = FalloutScript::carriedAmmoWeight(hardcoreMode(), ammo->mData.mWeight);
-            return true;
+            return quest(ammo->mFlags);
         }
         if (const ESM4::Potion* potion = mStore.get<ESM4::Potion>().search(id))
         {
             info.mKind = FalloutScript::ItemKind::Aid;
             info.mWeight = potion->mData.weight;
-            return true;
+            return quest(potion->mFlags);
         }
         if (const ESM4::MiscItem* misc = mStore.get<ESM4::MiscItem>().search(id))
         {
             info.mWeight = misc->mData.weight;
-            return true;
+            return quest(misc->mFlags);
         }
         if (const ESM4::Book* book = mStore.get<ESM4::Book>().search(id))
         {
             info.mWeight = book->mData.weight;
-            return true;
+            return quest(book->mFlags);
         }
         if (const ESM4::Ingredient* ingredient = mStore.get<ESM4::Ingredient>().search(id))
         {
             info.mWeight = ingredient->mData.weight;
-            return true;
+            return quest(ingredient->mFlags);
         }
         if (const ESM4::ItemMod* mod = mStore.get<ESM4::ItemMod>().search(id))
         {
             info.mWeight = mod->mData.mWeight;
-            return true;
+            return quest(mod->mFlags);
         }
+        if (const ESM4::Key* key = mStore.get<ESM4::Key>().search(id))
+        {
+            info.mWeight = key->mData.weight;
+            return quest(key->mFlags);
+        }
+        if (const ESM4::Light* light = mStore.get<ESM4::Light>().search(id))
+        {
+            info.mWeight = light->mData.weight;
+            return quest(light->mFlags);
+        }
+        if (const ESM4::Note* note = mStore.get<ESM4::Note>().search(id))
+            return quest(note->mFlags);
         return false;
     }
 

@@ -630,25 +630,6 @@ namespace FalloutScript
             return call.mReference != 0 && item != 0 ? static_cast<double>(state.itemCount(call.mReference, item))
                                                      : 0.0;
         });
-        interpreter.setHandler("RemoveAllItems", [&state](CallContext& call) {
-            // The items go to the reference that the script names, or are gone
-            std::vector<std::pair<FormId, int>> held;
-            if (call.mReference == 0 || !state.items(call.mReference, held))
-                return 0.0;
-            const FormId target = formArgument(call, 0);
-            for (const auto& entry : held)
-            {
-                const FormId item = entry.first;
-                // Each stack of copies goes with the condition it has
-                for (const ActorState::ConditionStack& stack : state.conditions(call.mReference, item))
-                {
-                    const int removed = state.removeItem(call.mReference, item, stack.mCount, stack.mCondition, stack.mMods);
-                    if (target != 0 && target != call.mReference)
-                        state.addItem(target, item, removed, stack.mCondition, stack.mMods);
-                }
-            }
-            return 0.0;
-        });
         interpreter.setHandler("DuplicateAllItems", [&state](CallContext& call) {
             std::vector<std::pair<FormId, int>> held;
             const FormId target = formArgument(call, 0);

@@ -2,6 +2,7 @@
 
 #include <components/falloutscript/actors.hpp>
 #include <components/falloutscript/actorvalues.hpp>
+#include <components/falloutscript/equipment.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/playerprogress.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
@@ -56,9 +57,12 @@ namespace
     constexpr std::uint16_t OpAddToFaction = 0x117F;
     constexpr std::uint16_t OpRemoveFromFaction = 0x1180;
 
-    class FakeRecords : public FalloutScript::ActorRecords
+    class FakeRecords : public FalloutScript::ActorRecords, public FalloutScript::ItemRecords
     {
     public:
+        // (no item is anything that can be worn: RemoveAllItems moves them all)
+        bool itemInfo(FormId, FalloutScript::ItemInfo&) override { return false; }
+
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
         std::map<FormId, std::vector<std::pair<FormId, int>>> mFactions;
         std::set<FormId> mUnknown;
@@ -113,12 +117,14 @@ namespace
                                } };
         FakeRecords mRecords;
         ActorState mState{ mRecords };
+        FalloutScript::Equipment mEquipment{ mRecords, mState };
         FalloutScript::ActorValues mValues;
         FalloutScript::PlayerProgress mProgress;
 
         Runner()
         {
             FalloutScript::addActorCommands(mInterpreter, mState);
+            FalloutScript::addEquipmentCommands(mInterpreter, mEquipment);
             // The commands about the health of a character
             FalloutScript::addActorValueCommands(mInterpreter, mValues, mState, mProgress);
         }

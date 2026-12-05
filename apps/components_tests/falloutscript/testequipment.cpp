@@ -111,6 +111,51 @@ namespace
         }
     };
 
+    // NV 0x4CE380
+    TEST(FalloutScriptEquipmentTest, remove_all_items_keeps_quest_items_of_the_player_and_non_playable_armor)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        setup.mRecords.mInfo[pistol].mQuestItem = true;
+        setup.mRecords.mInfo[helmet].mNonPlayable = true;
+        ASSERT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mState.addItem(guard, stimpak, 2);
+        setup.mState.setCondition(guard, vest, 1000, 400, 1);
+        std::vector<std::pair<FormId, int>> told;
+        setup.mEquipment.setItemAddedListener([&](FormId item, int count) { told.emplace_back(item, count); });
+
+        // from the player: the quest item stays and is taken off (0x4CE4C1), the armor with flag 0x40 stays (0x4CE580)
+        setup.mEquipment.removeAllItems(guard, crate, false);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 1);
+        EXPECT_EQ(setup.mEquipment.weapon(guard), 0u);
+        EXPECT_EQ(setup.mState.itemCount(guard, helmet), 1);
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 0);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(crate, vest), 1);
+        EXPECT_TRUE(told.empty());
+
+        // to the player: the notice tells the whole copies of each item (0x4CEAD7), not the worn vest; a quest item of
+        // another holder moves
+        setup.mState.addItem(crate, pistol, 1);
+        setup.mEquipment.removeAllItems(crate, guard, false);
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 2);
+        const std::map<FormId, int> notices(told.begin(), told.end());
+        EXPECT_EQ(notices.size(), told.size());
+        EXPECT_EQ(notices.at(stimpak), 3);
+        EXPECT_EQ(notices.at(pistol), 1);
+        EXPECT_EQ(notices.at(rifle), 1);
+        EXPECT_FALSE(notices.contains(vest));
+
+        // the third argument hides it
+        told.clear();
+        setup.mState.addItem(crate, stimpak, 1);
+        setup.mEquipment.removeAllItems(crate, guard, true);
+        EXPECT_TRUE(told.empty());
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 4);
+    }
+
     TEST(FalloutScriptEquipmentTest, the_player_needs_the_training_for_power_armor_and_others_do_not)
     {
         Wardrobe setup;
