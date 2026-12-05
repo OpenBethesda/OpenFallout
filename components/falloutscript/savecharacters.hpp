@@ -44,7 +44,8 @@ namespace FalloutScript
 
     /// The base, the modifier and the damage of every actor value that scripts or rules changed
     /// 2: the player's skills follow the SPECIAL (no base), the points of the level-ups are the permanent modifier
-    constexpr std::uint32_t actorValuesSectionVersion = 2;
+    /// 3: the rads and needs are damage, not base
+    constexpr std::uint32_t actorValuesSectionVersion = 3;
     void writeActorValues(ActorValues& values, SaveWriter& out);
     void readActorValues(ActorValues& values, SaveReader& in, std::uint32_t version);
 

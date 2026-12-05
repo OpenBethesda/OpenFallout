@@ -66,7 +66,12 @@ namespace
     {
     public:
         bool initialItems(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
-        bool initialFactions(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
+        std::map<FormId, std::vector<std::pair<FormId, int>>> mFactions;
+        bool initialFactions(FormId actor, std::vector<std::pair<FormId, int>>& factions) override
+        {
+            factions = mFactions[actor];
+            return true;
+        }
         /// The objects made during play whose base forms are known (a loaded game knows them after its references)
         std::map<FormId, FormId> mMade;
 
@@ -210,6 +215,56 @@ namespace
         EXPECT_EQ(reloaded.deadCount(weapon), 1);
     }
 
+    TEST(FalloutScriptSaveCharactersTest, a_dead_whose_base_is_not_back_waits_through_counts_and_saves)
+    {
+        constexpr FormId made = 0xFF000802;
+        SaveWriter old;
+        old.count(0); // no holders
+        old.count(1); // dead
+        old.form(made);
+        for (int list = 0; list < 5; ++list)
+            old.count(0);
+        Records records;
+        ActorState state(records);
+        SaveReader oldIn(old.bytes());
+        FalloutScript::readActors(state, oldIn, 2);
+        EXPECT_EQ(state.deadCount(weapon), 0);
+        SaveWriter out;
+        FalloutScript::writeActors(state, out);
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(loaded.deadCount(weapon), 0);
+        records.mMade[made] = weapon;
+        EXPECT_EQ(loaded.deadCount(weapon), 1);
+        EXPECT_EQ(loaded.deadCount(weapon), 1);
+    }
+
+    // A save of before the marks of removal only left a faction out: the record does not bring it back
+    TEST(FalloutScriptSaveCharactersTest, a_faction_left_in_an_old_save_stays_left)
+    {
+        SaveWriter out;
+        out.count(1); // holders
+        out.form(guard);
+        out.boolean(false); // items known
+        out.boolean(true); // factions known
+        out.count(0); // items
+        out.count(0); // item edits
+        out.count(0); // factions: the record's one was taken away
+        out.count(0); // faction edits
+        for (int list = 0; list < 6; ++list)
+            out.count(0);
+        Records records;
+        records.mFactions[guard] = { { faction, 2 }, { otherFaction, -1 } };
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, 2);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_FALSE(loaded.listedInFaction(guard, faction));
+        EXPECT_TRUE(loaded.listedInFaction(guard, otherFaction));
+    }
+
     // The count of the dead of each form (GetDeadCount) is kept, and stays when the one that died comes back
     TEST(FalloutScriptSaveCharactersTest, the_count_of_the_dead_comes_back)
     {
@@ -304,6 +359,32 @@ namespace
         SaveWriter again;
         FalloutScript::writeActorValues(loaded, again);
         EXPECT_EQ(again.bytes(), out.bytes());
+    }
+
+    // Version 2 kept the rads and needs that items and hours gave in the base; they are damage now, which RadAway,
+    // food and water take back
+    TEST(FalloutScriptSaveCharactersTest, the_rads_of_an_old_save_can_be_taken_away)
+    {
+        constexpr int rads = 54;
+        constexpr int hunger = 74;
+        ActorValues old;
+        old.setBase(player, rads, 80);
+        old.setBase(player, hunger, 120);
+        SaveWriter out;
+        FalloutScript::writeActorValues(old, out);
+        ActorValues loaded;
+        SaveReader in(out.bytes());
+        FalloutScript::readActorValues(loaded, in, 2);
+        EXPECT_EQ(loaded.current(player, rads), 80);
+        EXPECT_EQ(loaded.base(player, rads), 0);
+        EXPECT_EQ(loaded.current(player, hunger), 120);
+        loaded.damage(player, rads, -50);
+        EXPECT_EQ(loaded.current(player, rads), 30);
+        // a save of now keeps the base as it is
+        ActorValues now;
+        SaveReader again(out.bytes());
+        FalloutScript::readActorValues(now, again, FalloutScript::actorValuesSectionVersion);
+        EXPECT_EQ(now.base(player, rads), 80);
     }
 
     class Perks final : public FalloutScript::PerkRecords

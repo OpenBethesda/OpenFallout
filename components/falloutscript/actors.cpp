@@ -570,16 +570,15 @@ namespace FalloutScript
 
     void ActorState::settleDeadCounts() const
     {
-        for (const FormId actor : mDeadToCount)
-        {
+        // One whose base is not known yet (an object made during play, before the references are back) waits
+        std::erase_if(mDeadToCount, [this](FormId actor) {
             FormId base = 0;
-            if (mRecords.baseFormOf(actor, base))
-            {
-                std::int16_t& count = mDeadCounts[base];
-                count = static_cast<std::int16_t>(count + 1);
-            }
-        }
-        mDeadToCount.clear();
+            if (!mRecords.baseFormOf(actor, base))
+                return false;
+            std::int16_t& count = mDeadCounts[base];
+            count = static_cast<std::int16_t>(count + 1);
+            return true;
+        });
     }
 
     int ActorState::deadCount(FormId base) const
@@ -649,9 +648,12 @@ namespace FalloutScript
             return true;
         if (entry.mFactionEdits.contains(faction))
             return false;
+        // Only a rank below 0 is left out of mFactions by the record: one of 0 or more that is not there was taken
+        // away (by a save of before the marks of removal, too)
         std::vector<std::pair<FormId, int>> factions;
         return mRecords.initialFactions(actor, factions)
-            && std::any_of(factions.begin(), factions.end(), [faction](const auto& f) { return f.first == faction; });
+            && std::any_of(factions.begin(), factions.end(),
+                [faction](const auto& f) { return f.first == faction && f.second < 0; });
     }
 
     void ActorState::removeFromFaction(FormId actor, FormId faction)

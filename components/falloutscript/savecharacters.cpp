@@ -134,6 +134,10 @@ namespace FalloutScript
                 out.form(base);
                 out.i32(count);
             }
+            // The dead whose base was not known yet are counted when it is
+            out.count(state.mDeadToCount.size());
+            for (const FormId actor : state.mDeadToCount)
+                out.form(actor);
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -201,6 +205,10 @@ namespace FalloutScript
                     if (base)
                         deadCounts[*base] = static_cast<std::int16_t>(value);
                 }
+                const std::size_t waiting = in.count(4);
+                for (std::size_t i = 0; i < waiting; ++i)
+                    if (const std::optional<FormId> actor = in.form())
+                        deadToCount.push_back(*actor);
             }
             else
             {
@@ -304,7 +312,7 @@ namespace FalloutScript
             }
         }
 
-        static void read(ActorValues& values, SaveReader& in, std::uint32_t)
+        static void read(ActorValues& values, SaveReader& in, std::uint32_t version)
         {
             std::map<std::pair<FormId, int>, ActorValues::Entry> entries;
             const std::size_t count = in.count(29);
@@ -324,6 +332,19 @@ namespace FalloutScript
             }
             const std::lock_guard lock(values.mMutex);
             values.mEntries = std::move(entries);
+            // Version 2 and older put the rads and needs that items and the hours gave into the base: what is over the
+            // record's goes to the damage, where they are now (and where food, water and RadAway take them from)
+            if (version < 3)
+                for (auto& [key, entry] : values.mEntries)
+                {
+                    if (!entry.mBase || !isLevelValue(key.second))
+                        continue;
+                    const double excess = *entry.mBase - values.startOf(key.first, key.second);
+                    if (excess <= 0)
+                        continue;
+                    entry.mBase.reset();
+                    entry.mDamage = std::min(entry.mDamage - excess, 0.0);
+                }
         }
     };
 
