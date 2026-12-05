@@ -903,7 +903,10 @@ namespace OFScript
         mReputation.clear();
         mObjectState.clear();
         if (mLaw)
+        {
             mLaw->clear();
+            mLaw->frameEnded();
+        }
         mMapMarkers.clear();
         mHotKeys.reset();
         mPresentation.clear();
@@ -1036,6 +1039,16 @@ namespace OFScript
 
     void FalloutScripts::update(float frametime, bool paused)
     {
+        // NV 0x86E650 ends every frame with 0x86F670, also while a menu is open
+        struct FrameEnd
+        {
+            FalloutScripts& mHost;
+            ~FrameEnd()
+            {
+                if (mHost.mLaw)
+                    mHost.mLaw->frameEnded();
+            }
+        } frameEnd{ *this };
         updateTriggerFeel();
         runPending();
         updateMessageBoxes();
