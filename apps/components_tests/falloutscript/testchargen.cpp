@@ -804,6 +804,15 @@ namespace
             + command(OpSexChange, arguments(2).add(Bytes().u16(2)).add(intArg(0)), mine) + end());
         two.run(number);
         EXPECT_EQ(two.mChargen.female(), std::optional<bool>(false));
+        // a compiled -1 is the word 0xFFFF, which the parser widens with its sign (0x5ADFD3): it turns the sex over
+        Runner compiled;
+        ScriptBuilder minus;
+        const std::uint16_t widened = minus.form(0x14);
+        minus.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), widened)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(0xFFFF)).add(intArg(0)), widened) + end());
+        compiled.run(minus);
+        EXPECT_EQ(compiled.mChargen.female(), std::optional<bool>(false));
     }
 
     TEST(FalloutScriptChargenCommandsTest, the_parameters_of_a_menu_are_kept_with_it)
