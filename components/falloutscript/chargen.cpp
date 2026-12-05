@@ -764,11 +764,20 @@ namespace FalloutScript
         interpreter.setHandler("ShowTraitSelectMenu", open({ { ChargenPage::Traits }, traitSelectMenu }));
 
         // The sex of the player, which a script picks from the answer of a message with two buttons
+        // 0x5C65A0: the sex (default -1) and a flag; -1 turns the sex over, 1 is female and any other number male
+        // (0x5C6699-0x5C66BA); the same sex as now changes nothing (0x5C664E); the result is not written. Only the
+        // player here: another character's base form is a missing feature, and so is turning over a sex no script set
+        // (the host knows the record's)
         interpreter.setHandler("SexChange", [&chargen](CallContext& call) {
-            if (call.mArguments.empty() || call.mReference != call.mHost.player())
+            if (call.mReference != 0 && call.mReference != call.mHost.player())
                 return 0.0;
-            chargen.setFemale(intArgument(call, 0) != 0);
-            return 1.0;
+            const int sex = call.mArguments.empty() ? -1 : intArgument(call, 0);
+            const std::optional<bool> now = chargen.female();
+            if (sex != -1)
+                chargen.setFemale(sex == 1);
+            else if (now)
+                chargen.setFemale(!*now);
+            return 0.0;
         });
         // The tests of the games fill the places of the tags one after the other, and the screen of the skills starts
         // from them

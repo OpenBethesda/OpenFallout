@@ -752,7 +752,7 @@ namespace
             + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), other)
             + command(OpSexChange, arguments(0), player) + end());
         setup.run(builder);
-        // neither a character that is not the player nor a call with no sex changes anything
+        // a character that is not the player changes nothing here, and no sex to turn over is known yet
         EXPECT_EQ(setup.mChargen.female(), std::nullopt);
 
         Runner again;
@@ -771,6 +771,24 @@ namespace
             + command(OpSexChange, arguments(2).add(Bytes().u16(0)).add(intArg(1)), me) + end());
         male.run(back);
         EXPECT_EQ(male.mChargen.female(), std::optional<bool>(false));
+
+        // no number turns the sex over, and a number other than 1 is male (0x5C6699-0x5C66BA)
+        Runner over;
+        ScriptBuilder turn;
+        const std::uint16_t self = turn.form(0x14);
+        turn.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(0)).add(intArg(0)), self)
+            + command(OpSexChange, arguments(0), self) + end());
+        over.run(turn);
+        EXPECT_EQ(over.mChargen.female(), std::optional<bool>(true));
+        Runner two;
+        ScriptBuilder number;
+        const std::uint16_t mine = number.form(0x14);
+        number.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), mine)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(2)).add(intArg(0)), mine) + end());
+        two.run(number);
+        EXPECT_EQ(two.mChargen.female(), std::optional<bool>(false));
     }
 
     TEST(FalloutScriptChargenCommandsTest, the_parameters_of_a_menu_are_kept_with_it)
