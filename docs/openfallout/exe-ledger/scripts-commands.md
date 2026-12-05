@@ -43,7 +43,7 @@ handlers; the rules behind each verdict are in [scripts.md](scripts.md).
 | 0x101C | AddSpell | `magic.cpp:740` | `0x5C1D40` |  | `0x53BCB0` |  | 71 | open (partly fixed in 64b4eb80b5) | answers 1 when added (0x5C1DF5) fixed; the HUD line for the player (sAddItemtoSpellList) is host side |
 | 0x101D | RemoveSpell | `magic.cpp:745` | `0x5C1F00` |  | `0x532E20` |  | 197 | differs (fixed in 64b4eb80b5) | answers 1 when removed (0x5C1F8E) |
 | 0x101E | Cast | `magic.cpp:756` | `0x5D4A40` |  | `0x52A5E0` |  | 0 | confirmed | G7: does nothing, returns true |
-| 0x101F | GetButtonPressed | `messagecommands.cpp` | `0x5B4A80` |  | `0x51E280` |  | 328 | differs (fixed in 69c4f6abc7) | G5: returns false when there is no owner (0x5B4AC2); the engine now fails the command |
+| 0x101F | GetButtonPressed | `messagecommands.cpp` | `0x5B4A80` |  | `0x51E280` |  | 328 | differs (fixed in 577e085e48) | G5: returns false when there is no owner (0x5B4AC2); the engine now fails the command |
 | 0x1020 | GetInSameCell | `objectcommands.cpp:75` | `0x5C76D0` | `0x59EE80` | `0x5254E0` | `0x510040` | 319 | confirmed | G1: both parent cells non-null and equal |
 | 0x1021 | Enable | `objectcommands.cpp:44` | `0x5C43D0` |  | `0x523BD0` |  | 4989 | differs (open) | G1: exe refuses (error message only) when the ref has an enable-state parent |
 | 0x1022 | Disable | `objectcommands.cpp:49` | `0x5C45E0` |  | `0x523D40` |  | 5218 | differs (open) | G1: same refusal; also skips an already-disabled or flag-0x4000 ref |
