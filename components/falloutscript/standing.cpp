@@ -419,12 +419,10 @@ namespace FalloutScript
             return shareFaction(call.mReference, world.player()) ? 1.0 : 0.0;
         });
         interpreter.setHandler("GetPCInFaction", [&actors, &world](CallContext& call) {
+            // 0x8B8E90; the one-pair cache of the eval 0x59F790 is not kept (it needs the end of a frame, in #290's
+            // host)
             const FormId faction = formArgument(call, 0);
-            std::vector<std::pair<FormId, int>> mine;
-            int rank = -1;
-            return faction != 0 && actors.factions(world.player(), mine) && member(mine, faction, rank) && rank >= 0
-                ? 1.0
-                : 0.0;
+            return faction != 0 && actors.listedInFaction(world.player(), faction) ? 1.0 : 0.0;
         });
 
         const auto sameTrait = [&traits](FormId first, FormId second, bool race) {

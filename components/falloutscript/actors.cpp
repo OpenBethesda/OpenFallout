@@ -121,7 +121,8 @@ namespace FalloutScript
             else
                 entry.mFactions[faction] = rank;
         }
-        entry.mFactionEdits.clear();
+        // (the removals stay, as the marks of what scripts took away)
+        std::erase_if(entry.mFactionEdits, [](const auto& edit) { return edit.second >= 0; });
     }
 
     int ActorState::heldLocked(FormId id, FormId item)
@@ -603,12 +604,36 @@ namespace FalloutScript
         if (entry.mFactionsKnown)
         {
             if (rank < 0)
+            {
                 entry.mFactions.erase(faction);
+                entry.mFactionEdits[faction] = -1;
+            }
             else
+            {
                 entry.mFactions[faction] = rank;
+                entry.mFactionEdits.erase(faction);
+            }
         }
         else
             entry.mFactionEdits[faction] = std::max(rank, -1);
+    }
+
+    bool ActorState::listedInFaction(FormId actor, FormId faction)
+    {
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(actor);
+        knowFactions(actor, entry);
+        if (!entry.mFactionsKnown || faction == 0)
+            return false;
+        // A rank of the record below 0 is not a rank the actor has (mFactions leaves it out), but 0x47EBF0 does not
+        // look at the rank
+        if (entry.mFactions.contains(faction))
+            return true;
+        if (entry.mFactionEdits.contains(faction))
+            return false;
+        std::vector<std::pair<FormId, int>> factions;
+        return mRecords.initialFactions(actor, factions)
+            && std::any_of(factions.begin(), factions.end(), [faction](const auto& f) { return f.first == faction; });
     }
 
     void ActorState::removeFromFaction(FormId actor, FormId faction)

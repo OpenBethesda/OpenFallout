@@ -195,6 +195,9 @@ namespace FalloutScript
         /// Puts the actor in the faction at that rank, or changes its rank
         void setFactionRank(FormId actor, FormId faction, int rank);
         void removeFromFaction(FormId actor, FormId faction);
+        /// Whether the actor counts as in the faction by the rule of GetPCInFaction (FalloutNV.exe 0x8B8E90): its
+        /// record lists the faction at any rank and no script took it out, or a script put it in
+        bool listedInFaction(FormId actor, FormId faction);
 
     private:
         /// What scripts did to the count of an item before the records could be asked what the holder starts with: the
@@ -219,7 +222,9 @@ namespace FalloutScript
             std::map<FormId, std::map<int, int>> mWorn;
             std::map<FormId, ItemEdit> mItemEdits; // what scripts did until then
             std::map<FormId, int> mFactions; // the same for the factions
-            std::map<FormId, int> mFactionEdits; // until then: the rank scripts gave, -1 for out of the faction
+            /// Until then: the rank scripts gave, -1 for out of the faction. Once they are known, the factions scripts
+            /// took the actor out of (-1), which the exe keeps in its list of changes (0x437080)
+            std::map<FormId, int> mFactionEdits;
             bool mItemsKnown = false;
             bool mFactionsKnown = false;
         };

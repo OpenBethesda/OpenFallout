@@ -526,6 +526,21 @@ namespace
         run.call(OpRemoveFromAllFactions, 0);
     }
 
+    TEST(FalloutScriptStandingCommandsTest, the_player_is_in_a_faction_its_record_lists_at_any_rank_until_taken_out)
+    {
+        // FalloutNV.exe 0x8B8E90: the record's list is read without its rank, a removal of a script (rank -1 in the
+        // list of changes) takes the faction away, and a rank a script gave puts it back
+        Runner run;
+        run.mActorRecords.mFactions[player] = { { town, 0 }, { rangers, -1 } };
+        EXPECT_EQ(run.call(OpGetPCInFaction, 0, { rangers }), 1.0);
+        run.mActors.removeFromFaction(player, rangers);
+        EXPECT_EQ(run.call(OpGetPCInFaction, 0, { rangers }), 0.0);
+        run.mActors.setFactionRank(player, rangers, 0);
+        EXPECT_EQ(run.call(OpGetPCInFaction, 0, { rangers }), 1.0);
+        run.mActors.removeFromFaction(player, town);
+        EXPECT_EQ(run.call(OpGetPCInFaction, 0, { town }), 0.0);
+    }
+
     TEST(FalloutScriptStandingCommandsTest, characters_that_share_a_faction_race_or_sex_are_the_same_in_it)
     {
         Runner run;
