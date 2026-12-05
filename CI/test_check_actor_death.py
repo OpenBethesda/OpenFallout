@@ -13,6 +13,14 @@ class ActorDeathCheck(unittest.TestCase):
         text = "if (outOfHealth(values.current(actor, ActorValue::health))) die();\n"
         self.assertEqual(check.violations_in(text, "components/falloutscript/itemuse.cpp"), [])
 
+    def test_a_hit_after_comments_keeps_its_line(self):
+        text = "// a\n// b\n// c\nhealth < 1;\n"
+        found = check.violations_in(text, "components/falloutscript/itemuse.cpp")
+        self.assertEqual(found, ["components/falloutscript/itemuse.cpp:4: " + check.FIX])
+        text = "/* note */\nhealth < 1;\n"
+        found = check.violations_in(text, "components/falloutscript/itemuse.cpp")
+        self.assertEqual(found, ["components/falloutscript/itemuse.cpp:2: " + check.FIX])
+
     def test_a_comment_is_not_a_death_check_and_a_string_does_not_swallow_the_rest_of_the_line(self):
         self.assertEqual(check.violations_in("// health < 1\n", "components/falloutscript/itemuse.cpp"), [])
         self.assertEqual(

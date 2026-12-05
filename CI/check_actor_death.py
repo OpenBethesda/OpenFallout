@@ -56,11 +56,11 @@ def blank_comments_keep_strings(text):
         if state == "code":
             if c == "/" and nxt == "/":
                 state = "line"
-                out.append(" ")
+                out.append("  ")
                 i += 1
             elif c == "/" and nxt == "*":
                 state = "block"
-                out.append(" ")
+                out.append("  ")
                 i += 1
             elif c == '"':
                 state = "string"
