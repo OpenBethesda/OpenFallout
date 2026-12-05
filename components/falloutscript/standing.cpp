@@ -293,19 +293,32 @@ namespace FalloutScript
         interpreter.setHandler("GetDisposition", [dispositionOf](CallContext& call) {
             return static_cast<double>(dispositionOf(call.mReference, formArgument(call, 0)));
         });
-        // Changes what the character thinks of the other; the amount is kept between what 0 and 100 allow
-        interpreter.setHandler("ModDisposition", [&standing, dispositionOf](CallContext& call) {
+        // Changes what the character thinks of the player; the amount is kept between what 0 and 100 allow. The worker
+        // keeps a change only toward the player (0x87FB4C-0x87FB52); the exec fails for a reference that is not a
+        // character or creature, or no other (0x5C857C-0x5C8582), and answers the disposition after the change
+        // (0x5C85AD). (The eval's one-pair cache of 0x59FDB0, cleared once a frame, is not kept: open)
+        interpreter.setHandler("ModDisposition", [&standing, &world, &traits, dispositionOf](CallContext& call) {
             const FormId other = formArgument(call, 0);
-            if (call.mReference != 0 && other != 0)
-                standing.modifyDisposition(call.mReference, other, argument(call, 1), dispositionOf(call.mReference, other));
-            return 0.0;
+            ActorTraits self;
+            if (call.mReference == 0 || other == 0 || !traits.traitsOf(call.mReference, self))
+            {
+                call.mFailed = true;
+                return 0.0;
+            }
+            if (other == world.player())
+                standing.modifyDisposition(
+                    call.mReference, other, intArgument(call, 1), dispositionOf(call.mReference, other));
+            return static_cast<double>(dispositionOf(call.mReference, other));
         });
-        interpreter.setHandler("SetDisposition", [&standing, dispositionOf](CallContext& call) {
+        // 0x5D54A0: a whole value; a reference that is not a character or creature changes nothing; the change goes
+        // through the same worker (player only) and the result is not written
+        interpreter.setHandler("SetDisposition", [&standing, &world, &traits, dispositionOf](CallContext& call) {
             const FormId other = formArgument(call, 0);
-            if (call.mReference != 0 && other != 0)
+            ActorTraits self;
+            if (call.mReference != 0 && other != 0 && other == world.player() && traits.traitsOf(call.mReference, self))
             {
                 const int now = dispositionOf(call.mReference, other);
-                standing.modifyDisposition(call.mReference, other, argument(call, 1) - now, now);
+                standing.modifyDisposition(call.mReference, other, intArgument(call, 1) - now, now);
             }
             return 0.0;
         });

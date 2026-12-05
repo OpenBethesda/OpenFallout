@@ -381,16 +381,19 @@ namespace OFScript
         if (!mHost.traitsOf(self, mine) || !mHost.traitsOf(other, theirs))
             return false;
         ESM::FormId base;
+        // The record's word is read unsigned (0x87FEB3: movzx)
         if (mHost.baseOf(self, base) && !base.isZeroOrUnset())
             if (const ESM4::Npc* npc = mHost.mStore.get<ESM4::Npc>().search(base))
-                input.mBase = npc->mBaseConfig.fo3.dispositionBase;
+                input.mBase = static_cast<std::uint16_t>(npc->mBaseConfig.fo3.dispositionBase);
         input.mCreature = mine.mCreature;
         input.mCharisma = mHost.mActorValues.current(other, AV::charisma);
         input.mKarma = karmaOf(other);
         input.mResponsibility = mHost.mActorValues.current(self, responsibilityValue);
+        // The race term looks the character's own race up in its own race's list: both the list and the key are the
+        // race of the one asked (0x87FDD8, 0x87FE89 -> 0x88022B-0x880232; Fallout3.exe 0x70D1ED-0x70D223 the same)
         if (const ESM4::Race* race = mHost.mStore.get<ESM4::Race>().search(ESM::FormId::fromUint32(mine.mRace)))
         {
-            const auto found = race->mDisposition.find(ESM::FormId::fromUint32(theirs.mRace));
+            const auto found = race->mDisposition.find(ESM::FormId::fromUint32(mine.mRace));
             if (found != race->mDisposition.end())
                 input.mRace = found->second;
         }
@@ -399,8 +402,10 @@ namespace OFScript
         input.mFactionPair = pair.mFound;
         input.mFactionReaction = pair.mReaction;
         input.mWeaponDrawn = mHost.mEquipment.weaponDrawn(other);
-        // The same character is the same reference (two characters of one base record are not the same)
-        input.mSame = self == other;
+        // The same character is one of the same base record: two references of one record answer 100 to each other
+        // (0x87FF2D-0x87FF3F compares the base forms)
+        ESM::FormId otherBase;
+        input.mSame = self == other || (!base.isZeroOrUnset() && mHost.baseOf(other, otherBase) && otherBase == base);
         return true;
     }
 

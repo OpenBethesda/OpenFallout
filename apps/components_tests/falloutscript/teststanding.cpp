@@ -432,8 +432,14 @@ namespace
         EXPECT_EQ(run.call(OpGetDisposition, doc, { player }), 40.0);
         EXPECT_EQ(run.call(OpGetDisposition, sheriff, { player }), 0.0);
         EXPECT_EQ(run.call(OpGetDisposition, doc, {}), 0.0);
-        run.call(OpModDisposition, doc, { player, 15 });
+        // the answer is the disposition after the change (0x5C85AD)
+        EXPECT_EQ(run.call(OpModDisposition, doc, { player, 15 }), 55.0);
         EXPECT_EQ(run.call(OpGetDisposition, doc, { player }), 55.0);
+        // a change toward anyone but the player is not kept (0x87FB4C-0x87FB52)
+        const double before = run.call(OpGetDisposition, doc, { sheriff });
+        run.call(OpModDisposition, doc, { sheriff, 30 });
+        run.call(OpSetDisposition, doc, { sheriff, 90 });
+        EXPECT_EQ(run.call(OpGetDisposition, doc, { sheriff }), before);
         run.call(OpModDisposition, doc, { player, 100 });
         EXPECT_EQ(run.call(OpGetDisposition, doc, { player }), 100.0);
         run.call(OpSetDisposition, doc, { player, 20 });
