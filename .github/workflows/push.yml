@@ -81,7 +81,6 @@ jobs:
         "$RUNNER_TEMP/script-tests/bin/python" CI/check_format_changes.py "$BASE" \
           --clang-format "$RUNNER_TEMP/script-tests/bin/clang-format"
 
-    # .guard-*.json beside a round is what saferound writes during a run. It is not source.
     - name: Check that no round guard snapshot is tracked
       if: ${{ !cancelled() }}
       run: python3 CI/check_round_guard_files.py

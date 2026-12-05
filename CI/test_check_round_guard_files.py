@@ -1,5 +1,3 @@
-"""The guard-snapshot check fails on the two commits that added one, and passes on this tree."""
-
 import subprocess
 import unittest
 from pathlib import Path

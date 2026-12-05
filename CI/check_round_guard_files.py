@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a round-guard snapshot is tracked.
-
-saferound writes `.guard-<round>.json` beside a round while the round runs. It is a copy of the
-round that was running, not source. Two were committed and then removed: `.guard-s4-oldsave-nv.json`
-in 19cf15996d and `.guard-autoplay-fo3.json` in e9896aa894. `.gitignore` keeps `git add` from
-picking the next one up. This check fails if one is tracked anyway.
+"""Fail when a `.guard-*.json` file is tracked.
 
     python3 CI/check_round_guard_files.py
 

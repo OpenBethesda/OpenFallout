@@ -49,8 +49,6 @@ resources
 /openfallout_*_benchmark
 
 ## generated objects
-# saferound writes one of these beside a round while the round runs. Two were committed
-# (19cf15996d, e9896aa894) and taken back out.
 scripts/openfallout/round/rounds/.guard-*.json
 apps/openfallout/config.hpp
 apps/launcher/ui_contentselector.h
