@@ -480,7 +480,9 @@ namespace
 
         EXPECT_EQ(setup.variable(1), OpenState::closed);
         EXPECT_EQ(setup.variable(2), OpenState::opening);
-        EXPECT_THAT(setup.mAnimations.mPlayed, ElementsAre(Pair(gate, "Open")));
+        // The group is asked for each time (FalloutNV.exe 0x5CED9B), without turning the state again
+        EXPECT_THAT(setup.mAnimations.mPlayed, ElementsAre(Pair(gate, "Open"), Pair(gate, "Open")));
+        EXPECT_THAT(setup.mAnimations.mRestarted, ElementsAre(true, false));
 
         setup.mAnimations.finish(gate, "Open");
         EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::open);
