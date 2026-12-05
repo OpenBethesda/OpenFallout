@@ -371,6 +371,8 @@ namespace OFScript
         /// The name a script gave the base record of characters, creatures and containers (SetActorFullName): the full
         /// name of the form it named. The text stays valid until the game is cleared. Empty when the base has none.
         std::string_view nameGivenToBase(const ESM::FormId& base);
+        /// The sex SexChange gave the base of a character that is not the player (NV 0x5C66D6); none when no script did
+        std::optional<bool> femaleGivenToBase(const ESM::FormId& base) const;
         /// The value the trades use for an item: the one a script gave it (SetItemValue), else that of its record
         int itemValueOf(FalloutScript::FormId item) { return itemValue(item); }
         /// Whether the record of the container has the flag that makes it fill again when its cell resets

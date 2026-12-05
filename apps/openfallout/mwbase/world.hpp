@@ -283,6 +283,9 @@ namespace OFBase
         virtual void deleteObject(const OFWorld::Ptr& ptr) = 0;
         virtual void undeleteObject(const OFWorld::Ptr& ptr) = 0;
 
+        /// Makes the 3D of an object in the scene again (its base changed what it looks like)
+        virtual void rebuildObject(const OFWorld::Ptr& ptr) = 0;
+
         virtual OFWorld::Ptr moveObject(
             const OFWorld::Ptr& ptr, const osg::Vec3f& position, bool movePhysics = true, bool moveToActive = false)
             = 0;

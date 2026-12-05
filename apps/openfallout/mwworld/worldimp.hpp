@@ -340,6 +340,8 @@ namespace OFWorld
 
         void undeleteObject(const Ptr& ptr) override;
 
+        void rebuildObject(const Ptr& ptr) override;
+
         OFWorld::Ptr moveObject(
             const Ptr& ptr, const osg::Vec3f& position, bool movePhysics = true, bool moveToActive = false) override;
         ///< @return an updated Ptr in case the Ptr's cell changes

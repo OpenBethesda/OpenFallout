@@ -888,6 +888,15 @@ namespace OFWorld
         }
     }
 
+    void World::rebuildObject(const Ptr& ptr)
+    {
+        if (!ptr.isInCell() || !ptr.getRefData().isEnabled() || ptr.mRef->isDeleted()
+            || mWorldScene->getActiveCells().find(ptr.getCell()) == mWorldScene->getActiveCells().end())
+            return;
+        mWorldScene->removeObjectFromScene(ptr, true);
+        mWorldScene->addObjectToScene(ptr);
+    }
+
     OFWorld::Ptr World::moveObject(
         const Ptr& ptr, CellStore* newCell, const osg::Vec3f& position, bool movePhysics, bool keepActive)
     {

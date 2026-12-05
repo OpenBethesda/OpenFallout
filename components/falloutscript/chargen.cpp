@@ -94,6 +94,7 @@ namespace FalloutScript
         mLastUntagged.clear();
         mName.clear();
         mFemale.reset();
+        mBaseFemale.clear();
         mRace = 0;
         mLook.reset();
         ++mRevision;
@@ -285,6 +286,19 @@ namespace FalloutScript
     {
         const std::lock_guard lock(mMutex);
         return mName;
+    }
+
+    void Chargen::setBaseFemale(FormId base, bool female)
+    {
+        const std::lock_guard lock(mMutex);
+        mBaseFemale[base] = female;
+    }
+
+    std::optional<bool> Chargen::baseFemale(FormId base) const
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mBaseFemale.find(base);
+        return found != mBaseFemale.end() ? std::optional<bool>(found->second) : std::nullopt;
     }
 
     void Chargen::setFemale(bool female)
@@ -573,6 +587,13 @@ namespace FalloutScript
             writeLook(*mLook, out);
         // Version 2: the name the player typed, which the text of messages and lines puts in for &PCName;
         out.string(mName);
+        // Version 3: the sex that SexChange gave the bases of other characters
+        out.count(mBaseFemale.size());
+        for (const auto& [base, female] : mBaseFemale)
+        {
+            out.form(base);
+            out.boolean(female);
+        }
     }
 
     void Chargen::writeLook(const FaceLook& look, SaveWriter& out)
@@ -651,16 +672,31 @@ namespace FalloutScript
         std::string name;
         if (version >= 2)
             name = in.string();
+        std::map<FormId, bool> baseFemale;
+        if (version >= 3)
+        {
+            const std::size_t count = in.count(5);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const std::optional<FormId> base = in.form();
+                const bool female = in.boolean();
+                // (a base of a plugin that is not loaded any more is gone with it)
+                if (base)
+                    baseFemale[*base] = female;
+            }
+        }
         const std::lock_guard lock(mMutex);
         mFemale = female;
         mRace = race;
         mLook = std::move(look);
         mLostForms = lost;
         mName = std::move(name);
+        mBaseFemale = std::move(baseFemale);
         ++mRevision;
     }
 
-    void addChargenCommands(Interpreter& interpreter, Chargen& chargen, std::function<void()> opened)
+    void addChargenCommands(Interpreter& interpreter, Chargen& chargen, std::function<void()> opened,
+        CharacterBaseOf characterBase, std::function<void(FormId reference)> sexChanged)
     {
         using namespace ChargenMenu;
 
@@ -748,12 +784,38 @@ namespace FalloutScript
         interpreter.setHandler("ShowTraitMenu", open({ { ChargenPage::Traits }, traitMenu }));
         interpreter.setHandler("ShowTraitSelectMenu", open({ { ChargenPage::Traits }, traitSelectMenu }));
 
-        // The sex of the player, which a script picks from the answer of a message with two buttons
-        interpreter.setHandler("SexChange", [&chargen](CallContext& call) {
-            if (call.mArguments.empty() || call.mReference != call.mHost.player())
+        // NV 0x5C65A0: SexChange [sex] [face]. A character changes its base; a creature, another object or no reference
+        // changes the player (0x5C6616: vfunc 0x218 is true for a Character and the player only)
+        interpreter.setHandler("SexChange", [&chargen, characterBase, sexChanged](CallContext& call) {
+            const FormId player = call.mHost.player();
+            const auto baseOf = [&characterBase](FormId reference) -> std::optional<CharacterBase> {
+                return reference != 0 && characterBase ? characterBase(reference) : std::nullopt;
+            };
+            FormId target = call.mReference;
+            std::optional<CharacterBase> base = baseOf(target);
+            if (!base)
+            {
+                target = player;
+                base = baseOf(player);
+            }
+            if (!base)
                 return 0.0;
-            chargen.setFemale(intArgument(call, 0) != 0);
-            return 1.0;
+            // 0x87F4C0: the sex the base has now (the flag 1 of its ACBS, 0x5F0CC0)
+            const bool current
+                = (target == player ? chargen.female() : chargen.baseFemale(base->mBase)).value_or(base->mFemale);
+            // -1 without a number (0x5C65C5); the sex it has already does nothing (0x5C664B)
+            const int asked = call.mArguments.empty() ? -1 : intArgument(call, 0);
+            if (asked == (current ? 1 : 0))
+                return 0.0;
+            // 0x5C6699..0x5C66BA: no number turns it over; else only 1 is female
+            const bool female = asked == -1 ? !current : asked == 1;
+            if (target == player)
+                chargen.setFemale(female);
+            else
+                chargen.setBaseFemale(base->mBase, female);
+            if (sexChanged)
+                sexChanged(target);
+            return 0.0;
         });
         // The tests of the games fill the places of the tags one after the other, and the screen of the skills starts
         // from them

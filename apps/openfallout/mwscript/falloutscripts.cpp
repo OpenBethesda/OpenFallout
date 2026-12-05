@@ -416,7 +416,30 @@ namespace OFScript
         FalloutScript::addActorValueCommands(mInterpreter, mActorValues, mActors, mProgress);
         FalloutScript::addActorTraitCommands(mInterpreter, *this);
         FalloutScript::addDialogueCommands(mInterpreter, mDialogue);
-        FalloutScript::addChargenCommands(mInterpreter, mChargen, [this] { beginChargenPage(); });
+        FalloutScript::addChargenCommands(
+            mInterpreter, mChargen, [this] { beginChargenPage(); },
+            [this](FalloutScript::FormId reference) -> std::optional<FalloutScript::CharacterBase> {
+                // NV vfunc 0x218: true for a Character and the player (0x8D0360), false for a creature and any other
+                // object (0x47C850)
+                ESM::FormId base;
+                const ESM4::Npc* npc = baseOf(reference, base) ? mStore.get<ESM4::Npc>().search(base) : nullptr;
+                if (npc == nullptr)
+                    return std::nullopt;
+                // 0x5F0CC0: the flag 1 of the base's own ACBS
+                return FalloutScript::CharacterBase{ numberOf(base),
+                    (npc->mBaseConfig.fo3.flags & ESM4::Npc::FO3_Female) != 0 };
+            },
+            [this](FalloutScript::FormId reference) {
+                // (the player's body follows the revision of the making of the character)
+                if (reference == mPlayer)
+                    return;
+                // 0x5C674C: the 3D of the character is made again (0x8D3FA0)
+                runOnMainThread([this, reference] {
+                    const OFWorld::Ptr ptr = findReference(reference);
+                    if (!ptr.isEmpty())
+                        OFBase::Environment::get().getWorld()->rebuildObject(ptr);
+                });
+            });
         mDialogue.setGameHours([this] { return std::floor(gameDaysPassed()) * 24.0 + gameHour(); });
         mDialogue.setRandom([this](std::size_t count) {
             return std::uniform_int_distribution<std::size_t>(0, count - 1)(mDialogueRandom);
@@ -5356,6 +5379,11 @@ namespace OFScript
         return true;
     }
 
+    std::optional<bool> FalloutScripts::femaleGivenToBase(const ESM::FormId& base) const
+    {
+        return mChargen.baseFemale(numberOf(base));
+    }
+
     bool FalloutScripts::traitsOfRecord(FalloutScript::FormId reference, FalloutScript::ActorTraits& traits)
     {
         ESM::FormId base;
@@ -5383,6 +5411,9 @@ namespace OFScript
             found.mVoice = numberOf(traitsOwner->mVoice);
             female = traitsOwner->mIsFONV ? (traitsOwner->mBaseConfig.fo3.flags & ESM4::Npc::FO3_Female) != 0
                                           : (traitsOwner->mBaseConfig.tes5.flags & ESM4::Npc::TES5_Female) != 0;
+            // SexChange sets the flag of the base itself (0x5C66D6)
+            if (const std::optional<bool> given = femaleGivenToBase(base))
+                female = *given;
         }
         else if (const ESM4::Creature* creature = mStore.get<ESM4::Creature>().search(base))
         {

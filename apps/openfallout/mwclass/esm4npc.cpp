@@ -323,9 +323,23 @@ namespace OFClass
         return getCustomData(ptr).mRace;
     }
 
+    namespace
+    {
+        /// The sex of the record, or the one SexChange gave the base (NV 0x5C66D6 sets the flag of the base); a look
+        /// that was given (the player's body, the face screen) keeps its own
+        bool femaleOf(const OFWorld::ConstPtr& ptr, const ESM4NpcCustomData& data)
+        {
+            if (!data.mLookGiven)
+                if (const OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
+                    if (const std::optional<bool> given = scripts->femaleGivenToBase(ptr.get<ESM4::Npc>()->mBase->mId))
+                        return *given;
+            return data.mIsFemale;
+        }
+    }
+
     bool ESM4Npc::isFemale(const OFWorld::Ptr& ptr)
     {
-        return getCustomData(ptr).mIsFemale;
+        return femaleOf(ptr, getCustomData(ptr));
     }
 
     bool ESM4Npc::isLookGiven(const OFWorld::Ptr& ptr)
@@ -362,7 +376,7 @@ namespace OFClass
             return {};
         if (data.mTraits->mIsTES4)
             return data.mTraits->mModel.getNormalized();
-        const ESM::Path& raceModel = data.mIsFemale ? data.mRace->mModelFemale : data.mRace->mModelMale;
+        const ESM::Path& raceModel = femaleOf(ptr, data) ? data.mRace->mModelFemale : data.mRace->mModelMale;
         if (!raceModel.empty())
             return raceModel.getNormalized();
         // Fallout: the skeleton is in the record of the character
