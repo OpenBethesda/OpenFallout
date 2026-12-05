@@ -310,7 +310,7 @@ namespace FalloutScript
         const auto progressValue
             = [&progress](int value) { return value == ActorValue::karma ? progress.karma() : progress.experience(); };
         // What the actor value is now. A death does not touch the health: the current value has no test of life
-        // (0x8805F0), and the death routine 0x89D900 and KillActor write no health, so one killed at full health keeps it
+        // (0x8805F0), and the death routine 0x89D900 and KillActor write no health: a full health stays full
         const auto currentOf = [&values, isPlayersProgress, progressValue](const CallContext& call, int value) {
             if (isPlayersProgress(call, value))
                 return static_cast<double>(progressValue(value));
