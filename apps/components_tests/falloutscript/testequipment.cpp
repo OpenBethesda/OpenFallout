@@ -742,6 +742,49 @@ namespace
         EXPECT_EQ(setup.mState.conditions(guard, stimpak).front().mCondition, 1000);
     }
 
+    TEST(FalloutScriptEquipmentCommandsTest, a_weapon_given_by_add_item_is_at_0_999_of_its_health)
+    {
+        // FalloutNV.exe 0x5B4DCD-0x5B4DE4: a weapon of a type below 10 that is the argument itself; others are whole
+        Runner setup;
+        setup.mSetup.mRecords.mInfo[pistol].mHealth = 500;
+        setup.mSetup.mRecords.mInfo[ghost] = { ItemKind::Weapon, 0, 10, 0, 0 };
+        setup.mSetup.mRecords.mInfo[ghost].mHealth = 100;
+        setup.mSetup.mRecords.mInfo[vest].mHealth = 400;
+        const auto add = [&setup](FormId item, int count) {
+            setup.mInterpreter.call(0x1002, guard, true,
+                { FalloutScript::Value{ static_cast<double>(item) },
+                    FalloutScript::Value{ static_cast<double>(count) } });
+        };
+        add(pistol, 2);
+        add(ghost, 1);
+        add(vest, 1);
+        const std::vector<ActorState::ConditionStack> pistols = setup.mSetup.mState.conditions(guard, pistol);
+        ASSERT_EQ(pistols.size(), 2u);
+        EXPECT_EQ(pistols[0].mCondition, 1000); // the one the wardrobe gave
+        EXPECT_EQ(pistols[1].mCondition, 999);
+        EXPECT_EQ(pistols[1].mCount, 2);
+        for (const FormId whole : { ghost, vest })
+            for (const ActorState::ConditionStack& stack : setup.mSetup.mState.conditions(guard, whole))
+                EXPECT_EQ(stack.mCondition, 1000);
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, remove_item_takes_off_what_is_worn_even_when_copies_stay)
+    {
+        // 0x5B50F2 to 0x5B511x: the worn mark goes before any copy does
+        Runner setup;
+        setup.mSetup.mState.addItem(guard, pistol, 1);
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mInterpreter.call(
+            0x1052, guard, true, { FalloutScript::Value{ static_cast<double>(pistol) }, FalloutScript::Value{ 1 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, pistol), 1);
+        EXPECT_FALSE(setup.mSetup.mEquipment.isEquipped(guard, pistol));
+        // nothing to take: nothing comes off
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mInterpreter.call(
+            0x1052, guard, true, { FalloutScript::Value{ static_cast<double>(pistol) }, FalloutScript::Value{ 0 } });
+        EXPECT_TRUE(setup.mSetup.mEquipment.isEquipped(guard, pistol));
+    }
+
     TEST(FalloutScriptEquipmentWearTest, the_commands_of_the_weapon_in_the_hands_follow_the_executable)
     {
         Wardrobe setup;

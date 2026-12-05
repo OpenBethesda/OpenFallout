@@ -82,14 +82,15 @@ namespace FalloutScript
         if (!mRecords.initialItems(id, items))
             return;
         entry.mItemsKnown = true;
+        // The entries of the record are summed with their signs for each form, and the sum counts by its size
+        // (FalloutNV.exe 0x4C8F30: 0x482A90 sums, 0x4C8F6F-0x4C8F7B takes the absolute value)
+        std::map<FormId, std::int64_t> sums;
         for (const auto& [item, count] : items)
-        {
-            if (item != 0 && count > 0)
-            {
-                int& held = entry.mItems[item];
-                held = static_cast<int>(std::min<std::int64_t>(std::int64_t(held) + count, mostItems));
-            }
-        }
+            if (item != 0)
+                sums[item] += count;
+        for (const auto& [item, sum] : sums)
+            if (sum != 0)
+                entry.mItems[item] = static_cast<int>(std::min<std::int64_t>(sum < 0 ? -sum : sum, mostItems));
         // What scripts did before the records could be asked is done to what the records say
         for (const auto& [item, edit] : entry.mItemEdits)
         {

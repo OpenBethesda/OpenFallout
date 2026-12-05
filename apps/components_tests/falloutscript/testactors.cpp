@@ -144,6 +144,16 @@ namespace
         return arguments(2).add(refArg(item)).add(intArg(count));
     }
 
+    TEST(FalloutScriptActorStateTest, the_entries_of_a_record_are_summed_with_their_signs_and_count_by_size)
+    {
+        // FalloutNV.exe 0x4C8F30: a signed sum per form (0x482A90), then its absolute value (0x4C8F6F-0x4C8F7B)
+        FakeRecords records;
+        records.mItems[guard] = { { caps, -3 }, { stimpak, 2 }, { stimpak, -5 }, { caps, 0 } };
+        ActorState state(records);
+        EXPECT_EQ(state.itemCount(guard, caps), 3);
+        EXPECT_EQ(state.itemCount(guard, stimpak), 3);
+    }
+
     TEST(FalloutScriptActorStateTest, a_holder_has_what_its_record_holds_until_a_script_changes_it)
     {
         FakeRecords records;

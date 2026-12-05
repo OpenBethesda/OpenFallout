@@ -135,6 +135,8 @@ namespace FalloutScript
         bool setHandler(std::string_view name, Handler handler);
         void setHandler(std::uint16_t opcode, Handler handler);
         bool hasHandler(std::uint16_t opcode) const { return mHandlers.count(opcode) != 0; }
+        /// The handler of the command of that name so far (empty for none), for one that a later part runs first
+        Handler handlerOf(std::string_view name) const;
 
         const CommandTable& commands() const { return mCommands; }
         Host& host() { return mHost; }

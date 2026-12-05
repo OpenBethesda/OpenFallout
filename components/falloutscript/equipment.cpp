@@ -581,6 +581,32 @@ namespace FalloutScript
             equipment.unequip(call.mReference, formArgument(call, 0));
             return 0.0;
         });
+        // AddItem of a weapon itself (not out of a list) of a type below 10 gives copies at 0.999 of their health
+        // (FalloutNV.exe 0x5B4CC6 marks the weapon, 0x5B4DCD-0x5B4DE4: the type byte of 0x446390 below 10, the float
+        // 0.999 at 0x10231E0); everything else is the actor command
+        if (Handler adding = interpreter.handlerOf("AddItem"))
+            interpreter.setHandler("AddItem", [&equipment, adding](CallContext& call) {
+                ItemInfo info;
+                const FormId item = formArgument(call, 0);
+                if (call.mReference != 0 && equipment.records().itemInfo(item, info) && info.mKind == ItemKind::Weapon
+                    && info.mAnimationType < 10)
+                {
+                    equipment.addWithHealth(call.mReference, item, intArgument(call, 1), 0.999);
+                    return 0.0;
+                }
+                return adding(call);
+            });
+        // RemoveItem takes the worn mark off the item before it takes any away, even when some copies stay (0x5B50F2 to
+        // 0x5B511x: when the count left after the clamp to what is held is above 0)
+        if (Handler removing = interpreter.handlerOf("RemoveItem"))
+            interpreter.setHandler("RemoveItem", [&equipment, removing](CallContext& call) {
+                const FormId item = formArgument(call, 0);
+                if (call.mReference != 0 && item != 0 && intArgument(call, 1) > 0
+                    && equipment.state().itemCount(call.mReference, item) > 0
+                    && equipment.isEquipped(call.mReference, item))
+                    equipment.unequip(call.mReference, item);
+                return removing(call);
+            });
         // The health that a command gives an item is a fraction of the most it has (the name says percent; the executable
         // reads 0 to 1, Mac round 12AW S12). A copy that is not whole is a copy of its own.
         interpreter.setHandler("AddItemHealthPercent", [&equipment](CallContext& call) {

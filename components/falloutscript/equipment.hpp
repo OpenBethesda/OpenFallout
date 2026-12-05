@@ -149,6 +149,8 @@ namespace FalloutScript
         void setWearSettings(WearSettings settings);
         /// Gives copies of an item with a share of its health (1 is whole); an item that does not wear out is whole
         void addWithHealth(FormId actor, FormId item, int count, double fraction);
+        ItemRecords& records() { return mRecords; }
+        ActorState& state() { return mState; }
         /// The health of the weapon in the hands in percent, 100 for the hands
         double weaponPercent(FormId actor);
         /// What SetWeaponHealthPerc and ModWeaponHealthPerc do to the weapon in the hands (0xA20..: the executable lowers
