@@ -243,6 +243,9 @@ namespace FalloutScript
         /// anyone else (a faction's flag has no part in it). The crimes that the character is the victim of or a witness
         /// to are those (that a witness is put in the list was not read, the victim's entry was: 0x8C05C8 and 0x972134).
         bool crimeListed(FormId actor);
+        /// The factions of the crimes in the character's list (the same crimes as crimeListed), in the order of the
+        /// crimes and without repeats: those that ClearActorsFactionsPlayerEnemyFlag clears (0x8BCB40, field +0x38)
+        std::vector<FormId> crimeFactions(FormId actor);
 
         /// The clock of the crimes, in seconds of play (the executables keep a clock that the frames add their length
         /// to, FalloutNV.exe 0x11F1BF0 with the adder at 0x9915E0, and stamp each crime with it in the constructor,
@@ -483,6 +486,12 @@ namespace FalloutScript
         virtual FormId ownerForm(FormId form) = 0;
         /// The cell that the reference is in, 0 when it is in none
         virtual FormId cellOf(FormId reference) = 0;
+        /// Whether the reference is a character or a creature (actor vfunc 0x100)
+        virtual bool isActor(FormId reference) = 0;
+        /// Whether the form is a reference placed in the world, not a base form (form types 0x3A..0x40 and 0x69)
+        virtual bool isReference(FormId form) = 0;
+        /// Whether the character is a creature (the actor vfunc 0x218 is false for one)
+        virtual bool isCreature(FormId actor) = 0;
         /// Whether the base of the character is a guard
         virtual bool isGuard(FormId actor) = 0;
         /// How much the watcher notices the target: 0 when it does not

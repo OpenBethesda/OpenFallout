@@ -165,6 +165,24 @@ namespace OFScript
         return mHost.cellOf(reference);
     }
 
+    bool LawGlue::isActor(FormId reference)
+    {
+        return reference != 0 && mHost.isActor(reference);
+    }
+
+    bool LawGlue::isReference(FormId form)
+    {
+        // Only a reference has a base form: the records of placed objects, the objects made in play and the player
+        ESM::FormId base;
+        return form != 0 && mHost.baseOf(form, base) && !base.isZeroOrUnset();
+    }
+
+    bool LawGlue::isCreature(FormId actor)
+    {
+        FalloutScript::ActorTraits traits;
+        return mHost.traitsOf(actor, traits) && traits.mCreature;
+    }
+
     bool LawGlue::isGuard(FormId actor)
     {
         ESM::FormId base;
@@ -187,10 +205,9 @@ namespace OFScript
             return 0;
         switch (mHost.sightOf(from, to))
         {
+            // The exe stores only 0 or 3 (the writers 0x8989CD, 0x8A155A, 0x8C02AA, 0x8F05C6)
             case Sighting::Seen:
                 return 3;
-            case Sighting::Noticed:
-                return 2;
             default:
                 return 0;
         }

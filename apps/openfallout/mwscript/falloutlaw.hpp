@@ -76,6 +76,9 @@ namespace OFScript
         std::vector<FalloutScript::FormId> factionsOf(FalloutScript::FormId actor) override;
         FalloutScript::FormId ownerForm(FalloutScript::FormId form) override;
         FalloutScript::FormId cellOf(FalloutScript::FormId reference) override;
+        bool isActor(FalloutScript::FormId reference) override;
+        bool isReference(FalloutScript::FormId form) override;
+        bool isCreature(FalloutScript::FormId actor) override;
         bool isGuard(FalloutScript::FormId actor) override;
         int detectionLevel(FalloutScript::FormId watcher, FalloutScript::FormId target) override;
         bool alarmed(FalloutScript::FormId actor) override;

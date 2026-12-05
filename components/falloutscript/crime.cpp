@@ -338,6 +338,20 @@ namespace FalloutScript
             [actor](const Crime& crime) { return crime.mVictim == actor || contains(crime.mWitnesses, actor); });
     }
 
+    std::vector<FormId> Law::crimeFactions(FormId actor)
+    {
+        std::vector<FormId> factions;
+        if (actor == 0)
+            return factions;
+        const std::lock_guard lock(mMutex);
+        for (const Crime& crime : mCrimes)
+            if (crime.mVictim == actor || contains(crime.mWitnesses, actor))
+                for (const FormId faction : crime.mFactions)
+                    if (!contains(factions, faction))
+                        factions.push_back(faction);
+        return factions;
+    }
+
     void Law::advance(double seconds)
     {
         const std::lock_guard lock(mMutex);
@@ -963,20 +977,25 @@ namespace FalloutScript
             return static_cast<double>(isPlayer(call.mReference) ? law.playerMajorCrimes()
                                                                   : law.majorCrimes(world.factionsOf(call.mReference)));
         });
-        // The one that is asked is the victim and a witness; the criminal is the character that the script names; without
-        // a kind any kind counts
-        interpreter.setHandler("GetCrime", [&law](CallContext& call) {
-            if (call.mReference == 0)
-                return 0.0;
+        // The one that is asked is the victim and a witness; the criminal is the character that the script names;
+        // without a kind any kind counts 0x5A0F90: the criminal is a reference (0x5A0FBB-0x5A0FCB) and the victim, who
+        // is also the witness, a character (vfunc 0x100); a kind of crime outside 0..4, the -1 of no kind given
+        // included, is never found (0x5A100B-0x5A1015, then 0x972609)
+        interpreter.setHandler("GetCrime", [&law, &world](CallContext& call) {
+            const FormId criminal = formArgument(call, 0);
             const int kind = call.mArguments.size() > 1 ? intArgument(call, 1) : -1;
-            return law.hasCrime(call.mReference, formArgument(call, 0), kind, call.mReference) ? 1.0 : 0.0;
-        });
-        interpreter.setHandler("GetCrimeKnown", [&law](CallContext& call) {
-            if (call.mReference == 0)
+            if (kind < 0 || kind > 4 || !world.isReference(criminal) || !world.isActor(call.mReference))
                 return 0.0;
-            return law.hasCrime(formArgument(call, 2), formArgument(call, 1), intArgument(call, 0), call.mReference)
-                ? 1.0
-                : 0.0;
+            return law.hasCrime(call.mReference, criminal, kind, call.mReference) ? 1.0 : 0.0;
+        });
+        // 0x5CC240: the kind is searched as given, and 0x972600 finds nothing for one outside 0..5 (0x972609-0x972615);
+        // the witness is the reference when it is a character, else anyone (0x5CC2A7-0x5CC2B7)
+        interpreter.setHandler("GetCrimeKnown", [&law, &world](CallContext& call) {
+            const int kind = intArgument(call, 0);
+            if (call.mReference == 0 || kind < 0 || kind > 5)
+                return 0.0;
+            const FormId witness = world.isActor(call.mReference) ? call.mReference : 0;
+            return law.hasCrime(formArgument(call, 2), formArgument(call, 1), kind, witness) ? 1.0 : 0.0;
         });
         interpreter.setHandler("IsGuard", [&world](CallContext& call) {
             return call.mReference != 0 && world.isGuard(call.mReference) ? 1.0 : 0.0;
@@ -1038,9 +1057,10 @@ namespace FalloutScript
                 law.setFlag(faction, FactionFlag::PlayerEnemy, false);
             return 0.0;
         });
+        // 0x5D9550 -> 0x8BCB40: the factions of the crimes in the character's own list, not its factions
         interpreter.setHandler("ClearActorsFactionsPlayerEnemyFlag", [&law, &world](CallContext& call) {
-            if (call.mReference != 0)
-                law.clearEnemyFlags(world.factionsOf(call.mReference));
+            if (world.isActor(call.mReference))
+                law.clearEnemyFlags(law.crimeFactions(call.mReference));
             return 0.0;
         });
         // Whether a faction of the character is an enemy of the player. The other command, that asks about the crimes of
@@ -1070,19 +1090,21 @@ namespace FalloutScript
                 : 0.0;
         });
         // The owner of the cell is the character or faction named (0x546A40 and the form compared at 0x5A2ED0)
-        interpreter.setHandler("IsCellOwner", [&objects, &world](CallContext& call) {
-            FormId cell = formArgument(call, 0);
-            if (cell == 0 && call.mReference != 0)
-                cell = world.cellOf(call.mReference);
-            const FormId owner = call.mArguments.size() > 1 ? formArgument(call, 1)
-                                                            : world.ownerForm(call.mReference);
+        // 0x5D1760: no owner (or 0) is the base form of the player (0x5D17B2-0x5D17C3), and the eval 0x5A2ED0 compares
+        // it with the owner of the cell (0x546A40); a cell is required (the exe has no fallback)
+        interpreter.setHandler("IsCellOwner", [&objects, &world, &records](CallContext& call) {
+            const FormId cell = formArgument(call, 0);
+            FormId owner = call.mArguments.size() > 1 ? formArgument(call, 1) : 0;
+            if (owner == 0)
+                owner = world.ownerForm(records.player());
             return cell != 0 && owner != 0 && objects.cellOwner(cell) == owner ? 1.0 : 0.0;
         });
-        // The character is the victim of the crime whose line is being said (0x5A3460)
+        // The character is the victim of the crime whose line is being said (0x5A3460): a character, not a creature
+        // (vfunc 0x218, 0x5A34A9), whose base form is the victim's (0x5A34BF-0x5A34DF)
         interpreter.setHandler("IsActorAVictim", [&law, &world](CallContext& call) {
             const FormId victim = law.lineVictim();
-            return call.mReference != 0 && victim != 0
-                    && (call.mReference == victim || world.ownerForm(call.mReference) == victim)
+            return victim != 0 && world.isActor(call.mReference) && !world.isCreature(call.mReference)
+                    && world.ownerForm(call.mReference) == world.ownerForm(victim)
                 ? 1.0
                 : 0.0;
         });

@@ -97,6 +97,12 @@ namespace
             const auto found = mCells.find(reference);
             return found == mCells.end() ? 0 : found->second;
         }
+        std::set<FormId> mNotActors;
+        std::set<FormId> mBaseForms;
+        bool isActor(FormId reference) override { return reference != 0 && mNotActors.count(reference) == 0; }
+        bool isReference(FormId form) override { return form != 0 && mBaseForms.count(form) == 0; }
+        std::set<FormId> mCreatures;
+        bool isCreature(FormId actor) override { return mCreatures.count(actor) != 0; }
         bool isGuard(FormId actor) override { return mGuards.count(actor) != 0; }
         int detectionLevel(FormId watcher, FormId target) override { return watcher == doc && target == player ? 3 : 0; }
         bool alarmed(FormId actor) override { return mAlarmed.count(actor) != 0; }
@@ -1026,7 +1032,16 @@ namespace
         run.mFixture.mLaw.attack(blow, { watcher(trudy, { town }) });
         const double attack = static_cast<double>(CrimeKind::Attack);
         EXPECT_EQ(run.call(OpGetCrime, doc, { player, attack }), 1.0);
-        EXPECT_EQ(run.call(OpGetCrime, doc, { player }), 1.0);
+        // no kind is the -1 that is never found (FalloutNV.exe 0x5A100B), nor a kind above 4
+        EXPECT_EQ(run.call(OpGetCrime, doc, { player }), 0.0);
+        EXPECT_EQ(run.call(OpGetCrime, doc, { player, 5 }), 0.0);
+        // the criminal is a reference and the victim a character (0x5A0FBB, vfunc 0x100)
+        run.mFixture.mWorld.mBaseForms.insert(player);
+        EXPECT_EQ(run.call(OpGetCrime, doc, { player, attack }), 0.0);
+        run.mFixture.mWorld.mBaseForms.clear();
+        run.mFixture.mWorld.mNotActors.insert(doc);
+        EXPECT_EQ(run.call(OpGetCrime, doc, { player, attack }), 0.0);
+        run.mFixture.mWorld.mNotActors.clear();
         EXPECT_EQ(run.call(OpGetCrime, doc, { player, static_cast<double>(CrimeKind::Murder) }), 0.0);
         EXPECT_EQ(run.call(OpGetCrime, trudy, { player, attack }), 0.0);
         EXPECT_EQ(run.call(OpGetCrime, 0, { player }), 0.0);
@@ -1034,6 +1049,10 @@ namespace
         EXPECT_EQ(run.call(OpGetCrimeKnown, trudy, { attack, player, doc }), 1.0);
         EXPECT_EQ(run.call(OpGetCrimeKnown, sheriff, { attack, player, doc }), 0.0);
         EXPECT_EQ(run.call(OpGetCrimeKnown, 0, { attack, player, doc }), 0.0);
+        // a kind outside 0..5 is never found (0x972609), and a reference that is no character asks for any witness
+        EXPECT_EQ(run.call(OpGetCrimeKnown, trudy, { -1, player, doc }), 0.0);
+        run.mFixture.mWorld.mNotActors.insert(sheriff);
+        EXPECT_EQ(run.call(OpGetCrimeKnown, sheriff, { attack, player, doc }), 1.0);
     }
 
     TEST(FalloutScriptCrimeCommandsTest, the_flags_the_marks_and_the_questions_about_characters_answer_from_the_rule)
@@ -1098,6 +1117,9 @@ namespace
         run.call(OpClearActorsFactionsPlayerEnemyFlag, 0);
         run.call(OpClearFactionPlayerEnemyFlag, 0, { 0 });
         EXPECT_TRUE(run.mFixture.mObjects.enemyOfFaction(gang));
+        // The raider is of the gang but holds no crime: its own factions are not what the command clears (0x8BCB40)
+        run.call(OpClearActorsFactionsPlayerEnemyFlag, raider);
+        EXPECT_TRUE(run.mFixture.mObjects.enemyOfFaction(gang));
     }
 
     TEST(FalloutScriptCrimeCommandsTest, the_alarms_go_through_the_rule_and_the_world_carries_out_what_it_decides)
@@ -1145,12 +1167,14 @@ namespace
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { cell, town }), 1.0);
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { cell, gang }), 0.0);
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { 0, town }), 0.0);
+        // Without an owner named (or 0) the owner is the player's base form, whoever asks (FalloutNV.exe 0x5D17B2)
         run.mFixture.mObjects.setCellOwner(cell, doc);
-        // Without an owner named the owner is the character that is asked
+        EXPECT_EQ(run.call(OpIsCellOwner, doc, { cell }), 0.0);
+        run.mFixture.mObjects.setCellOwner(cell, player);
         EXPECT_EQ(run.call(OpIsCellOwner, doc, { cell }), 1.0);
-        EXPECT_EQ(run.call(OpIsCellOwner, raider, { cell }), 0.0);
-        // Without a cell named, the cell of the character
-        EXPECT_EQ(run.call(OpIsCellOwner, doc), 1.0);
+        EXPECT_EQ(run.call(OpIsCellOwner, raider, { cell, 0 }), 1.0);
+        // and a cell must be named: there is no fallback to the cell of the character
+        EXPECT_EQ(run.call(OpIsCellOwner, doc), 0.0);
 
         run.mFixture.mObjects.setOwner(crate, doc);
         EXPECT_EQ(run.mFixture.mObjects.owner(crate), doc);
@@ -1169,6 +1193,10 @@ namespace
         EXPECT_EQ(run.call(OpIsActorAVictim, doc), 1.0);
         EXPECT_EQ(run.call(OpIsActorAVictim, trudy), 0.0);
         EXPECT_EQ(run.call(OpIsActorAVictim, 0), 0.0);
+        // a creature never is (vfunc 0x218 at 0x5A34A9)
+        run.mFixture.mWorld.mCreatures.insert(doc);
+        EXPECT_EQ(run.call(OpIsActorAVictim, doc), 0.0);
+        run.mFixture.mWorld.mCreatures.clear();
         run.mFixture.mLaw.clear();
         EXPECT_EQ(run.call(OpIsActorAVictim, doc), 0.0);
     }
