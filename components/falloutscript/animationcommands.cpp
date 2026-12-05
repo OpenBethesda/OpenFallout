@@ -103,15 +103,10 @@ namespace FalloutScript
             return world.isGroupPlaying(call.mReference, group) ? 1.0 : 0.0;
         });
         // The compiled call holds the editor id of the idle as a string, which the executable looks up when the command
-        // runs (a form is accepted too). It gives no value to scripts.
+        // runs (0x483A00 at 0x5CB35A); it takes no form. It gives no value to scripts.
         interpreter.setHandler("PlayIdle", [&world](CallContext& call) {
-            if (call.mReference == 0 || call.mArguments.empty())
-                return 0.0;
-            const Value& idle = call.mArguments[0];
-            if (idle.mIsText)
-                world.playIdle(call.mReference, idle.mText, 0);
-            else if (const FormId form = formArgument(call, 0); form != 0)
-                world.playIdle(call.mReference, {}, form);
+            if (call.mReference != 0 && !call.mArguments.empty() && call.mArguments[0].mIsText)
+                world.playIdle(call.mReference, call.mArguments[0].mText, 0);
             return 0.0;
         });
         // SwapTexture reference "shape" "texture": the reference is the first argument, not the one the command is
