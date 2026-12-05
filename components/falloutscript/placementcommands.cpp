@@ -13,23 +13,17 @@ namespace FalloutScript
     {
         constexpr double pi = 3.14159265358979323846;
 
-        /// The axis a script names: the letter X, Y or Z in either case (as the games write it), or 0, 1 and 2.
-        /// -1 for anything else.
+        /// The axis a script names: the byte X, Y or Z, upper case only (FalloutNV.exe 0x59C0FD-0x59C10D for GetPos,
+        /// 0x5C0777-0x5C0787 for SetPos); -1 for anything else
         int axisOf(const CallContext& call, std::size_t index)
         {
             switch (intArgument(call, index))
             {
                 case 'X':
-                case 'x':
-                case 0:
                     return 0;
                 case 'Y':
-                case 'y':
-                case 1:
                     return 1;
                 case 'Z':
-                case 'z':
-                case 2:
                     return 2;
                 default:
                     return -1;

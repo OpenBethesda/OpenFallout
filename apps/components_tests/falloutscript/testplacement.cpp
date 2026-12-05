@@ -180,7 +180,7 @@ namespace
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('f', 1), callToken(OpGetPos, arguments(1).add(axis('X'))))
-            + setTo(var('f', 2), callToken(OpGetPos, arguments(1).add(axis('y'))))
+            + setTo(var('f', 2), callToken(OpGetPos, arguments(1).add(axis('Y'))))
             + setTo(var('f', 3), callToken(OpGetPos, arguments(1).add(axis('Z'))))
             + setTo(var('f', 4), callToken(OpGetAngle, arguments(1).add(axis('X'))))
             + setTo(var('f', 5), callToken(OpGetAngle, arguments(1).add(axis('Z')))) + end());
@@ -195,6 +195,24 @@ namespace
         EXPECT_NEAR(setup.variable(4), 90.0, 1e-4);
         // The angle as it is stored, with no wrap (0x59c1d9)
         EXPECT_NEAR(setup.variable(5), -90.0, 1e-4);
+    }
+
+    // Only an upper-case X, Y or Z names an axis (FalloutNV.exe 0x59C0FD, 0x5C0777): anything else reads nothing and
+    // moves nothing
+    TEST(FalloutScriptPlacementTest, a_lower_case_axis_names_none)
+    {
+        Runner setup;
+        Placement where;
+        where.mPosition = { 100.5, -200, 300 };
+        setup.mWorld.mPlaces[guard] = where;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('f', 1), callToken(OpGetPos, arguments(1).add(axis('y')))) + end());
+        builder.variable(1, floatVariable, "v1");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), 0.0);
     }
 
     double headingAngle(
