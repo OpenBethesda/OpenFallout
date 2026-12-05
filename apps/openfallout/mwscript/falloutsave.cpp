@@ -756,7 +756,8 @@ namespace FalloutScript
                     request.mRing = in.u8();
                     request.mRingStart = in.f32();
                 }
-                if (!id || !base || !near || request.mDirection > 3 || request.mRing > 8)
+                if (!id || !base || !near || request.mDirection > 3
+                    || request.mRing > OFScript::FalloutScripts::ringCentre)
                     continue;
                 // A cell of a plugin that is not loaded now makes the place of the request unknown; a stack that a drop took
                 // out of its holder is still owed to the holder, which is where the request gives it back

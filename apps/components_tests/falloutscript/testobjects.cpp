@@ -1100,7 +1100,7 @@ namespace
         EXPECT_EQ(placement.mDirection, 0);
     }
 
-    TEST(FalloutScriptObjectsTest, place_at_me_has_no_upper_limit_and_makes_nothing_below_one)
+    TEST(FalloutScriptObjectsTest, place_at_me_passes_any_count_to_the_placer)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1114,8 +1114,11 @@ namespace
 
         setup.mObjects.setLoaded(crate, true);
 
-        ASSERT_EQ(setup.mWorld.mPlacements.size(), 1u);
+        // (the placer makes nothing for a count below 1 unless the base is a leveled list, 0x5C4E0F)
+        ASSERT_EQ(setup.mWorld.mPlacements.size(), 3u);
         EXPECT_EQ(setup.mWorld.mPlacements[0].mCount, 100000);
+        EXPECT_EQ(setup.mWorld.mPlacements[1].mCount, 0);
+        EXPECT_EQ(setup.mWorld.mPlacements[2].mCount, -4);
     }
 
     TEST(FalloutScriptObjectsTest, get_current_time_tells_the_hour_of_the_clock_of_the_game)

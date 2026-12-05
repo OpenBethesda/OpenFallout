@@ -75,6 +75,23 @@ namespace OFScript
         {
         }
 
+        /// The level of the zone the reference is in (that of its cell, else of the worldspace), or of the player when
+        /// there is none: a zone that fixed its level keeps it, else it is worked out for the player as he is
+        int zoneLevelOf(FalloutScript::FormId reference, ESM::FormId zoneForm = ESM::FormId())
+        {
+            if (zoneForm.isZeroOrUnset())
+                zoneForm = zoneOfReference(reference);
+            const ESM4::EncounterZone* record
+                = zoneForm.isZeroOrUnset() ? nullptr : mHost.mStore.get<ESM4::EncounterZone>().search(zoneForm);
+            const int playerLevel = mHost.mProgress.level();
+            if (record == nullptr)
+                return playerLevel;
+            const int locked = mHost.mSpawnLevels.lockedZoneLevel(numberFor(zoneForm));
+            return locked != 0 ? locked
+                               : FalloutScript::zoneLevel(playerLevel, record->mData.mMinimumLevel,
+                                   record->mData.mFlags, mHost.mSpawnLevels.settings().mLevelScaling);
+        }
+
         Kind kindOf(FalloutScript::FormId form) override
         {
             const ESM::RefId id = refIdOf(form);
@@ -164,23 +181,10 @@ namespace OFScript
 
             // The level of the zone the actor comes into (the one that the command names, else that of the cell the
             // reference is in, else that of the worldspace), or the level of the player when there is none
-            ESM::FormId zoneForm = ESM::FormId::fromUint32(zone);
-            if (zoneForm.isZeroOrUnset())
-                zoneForm = zoneOfReference(near);
-            const ESM4::EncounterZone* record
-                = zoneForm.isZeroOrUnset() ? nullptr : store.get<ESM4::EncounterZone>().search(zoneForm);
+            // (Fallout3.exe 0x4EC070, 0x4BFB20)
             const SpawnSettings& settings = mHost.mSpawnLevels.settings();
             const int playerLevel = mHost.mProgress.level();
-            // A zone that has fixed its level keeps it (the cell that came into the game first fixed it: see
-            // spawnCellLoaded); one that has not is worked out for the player as he is (Fallout3.exe 0x4EC070, 0x4BFB20)
-            int baseLevel = playerLevel;
-            if (record != nullptr)
-            {
-                baseLevel = mHost.mSpawnLevels.lockedZoneLevel(numberFor(zoneForm));
-                if (baseLevel == 0)
-                    baseLevel = zoneLevel(
-                        playerLevel, record->mData.mMinimumLevel, record->mData.mFlags, settings.mLevelScaling);
-            }
+            const int baseLevel = zoneLevelOf(near, ESM::FormId::fromUint32(zone));
             const int level = mHost.mSpawnLevels.placementLevel(baseLevel, true);
             const int scaled = scaledSpawnLevel(level, levelMod, settings);
             const int storedMod = storedLevelMod(levelMod);
@@ -312,6 +316,69 @@ namespace OFScript
 
         FalloutScripts& mHost;
     };
+
+    namespace
+    {
+        /// What 0x487F70 gives of a list of characters (LVLN) or creatures (LVLC) in the place of a PlaceAtMe base:
+        /// each character or creature with how many of it. A list with the flag 0x2 is rolled once for each of the
+        /// count; another is rolled once and each entry it gives counts the count times; a list with the flag 0x4
+        /// gives all its entries (after its chance of none). A list among the entries is rolled in turn.
+        void rollActorList(const OFWorld::ESMStore& store, const ESM::FormId& form, int level, int count,
+            ESM4::LevelledRandom& random, std::vector<std::pair<ESM::FormId, int>>& out, std::size_t depth)
+        {
+            const ESM4::LevelledNpc* npcs = store.get<ESM4::LevelledNpc>().search(form);
+            const ESM4::LevelledCreature* creatures
+                = npcs == nullptr ? store.get<ESM4::LevelledCreature>().search(form) : nullptr;
+            if (npcs == nullptr && creatures == nullptr)
+            {
+                if (count > 0)
+                    out.emplace_back(form, count);
+                return;
+            }
+            if (count <= 0 || depth >= ESM4::maxLevelledDepth)
+                return;
+            const std::uint8_t flags = npcs != nullptr ? npcs->mLvlActorFlags : creatures->mLvlCreaFlags;
+            ESM4::LevelledRules rules;
+            rules.mChanceNone = npcs != nullptr ? npcs->chanceNone() : creatures->chanceNone();
+            rules.mAllLevels = (flags & 0x1) != 0;
+            rules.mUseAll = (flags & 0x4) != 0;
+            const bool eachOne = (flags & 0x2) != 0;
+            const std::vector<ESM4::LVLO>& own = npcs != nullptr ? npcs->mLvlObject : creatures->mLvlObject;
+            for (int roll = 0; roll < (eachOne ? count : 1); ++roll)
+            {
+                std::vector<ESM4::LVLO> storage;
+                std::vector<ESM4::LevelledChoice> chosen;
+                ESM4::chooseLevelledEntries(ESM4::levelledEntriesOf(form, own, storage), rules, level, random, chosen);
+                for (const ESM4::LevelledChoice& entry : chosen)
+                    rollActorList(store, entry.mItem, level, eachOne ? entry.mCount : entry.mCount * count, random, out,
+                        depth + 1);
+            }
+        }
+    }
+
+    bool FalloutScripts::rollPlacedList(FalloutScript::FormId near, FalloutScript::FormId base, int count,
+        std::vector<std::pair<FalloutScript::FormId, int>>& made)
+    {
+        const ESM::FormId form = ESM::FormId::fromUint32(base);
+        if (mStore.get<ESM4::LevelledNpc>().search(form) == nullptr
+            && mStore.get<ESM4::LevelledCreature>().search(form) == nullptr)
+            return false;
+        // NV 0x5C4E2F: the level of the placer's zone (0x567E10), not of the placer; the count as 16 bits (0x5C4E6B)
+        const int level = std::max(mSpawnAdapter->zoneLevelOf(near), 1);
+        const int copies = static_cast<std::uint16_t>(count);
+        FalloutScript::FormId peek = 0;
+        {
+            const std::lock_guard lock(mMadeMutex);
+            peek = mMadeCount + 1;
+        }
+        ESM4::LevelledRandom random(0x9E3779B97F4A7C15ull * (static_cast<std::uint64_t>(peek) + 1)
+            + (static_cast<std::uint64_t>(base) << 20) + static_cast<std::uint64_t>(level));
+        std::vector<std::pair<ESM::FormId, int>> rolled;
+        rollActorList(mStore, form, level, copies, random, rolled, 0);
+        for (const auto& [actor, number] : rolled)
+            made.emplace_back(numberFor(actor), number);
+        return true;
+    }
 
     void FalloutScripts::setupSpawn()
     {

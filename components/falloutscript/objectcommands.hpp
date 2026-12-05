@@ -53,10 +53,10 @@ namespace FalloutScript
         /// The kind of use of the furniture that the actor uses, the number the entry of its marker has: 1 to 9
         /// sleeping, 10 to 20 sitting, more is leaning or standing at it. 0 when the actor uses none.
         virtual int currentFurnitureKind(FormId /*actor*/) { return 0; }
-        /// Makes `count` objects of the base form (count at least 1) by the reference, as the placer of NV 0x5C4B30
-        /// does: the first, the tenth and so on at the reference, the others around a point `distance` units from it
-        /// in the direction (0 in front of it, 1 behind, 2 and 3 to its sides). Tells the reference of the last one
-        /// made; 0 when nothing is made.
+        /// Makes `count` objects of the base form by the reference, as the placer of NV 0x5C4B30 does (none for a count
+        /// below 1; a leveled list of characters or creatures gives what it rolls at the centre): the first, the tenth
+        /// and so on at the reference, the others around a point `distance` units from it in the direction (0 in front
+        /// of it, 1 behind, 2 and 3 to its sides). Tells the reference of the last one made; 0 when nothing is made.
         virtual FormId placeAtMe(
             FormId /*reference*/, FormId /*base*/, int /*count*/, double /*distance*/, int /*direction*/)
         {

@@ -6924,13 +6924,24 @@ namespace OFScript
             log("PlaceAtMe: " + FalloutScript::hex(reference) + " has no place the game knows");
             return 0;
         }
+        // NV 0x5C4E0F: a leveled list of characters or creatures gives what it rolls, all at the centre of the ring;
+        // anything else is `count` objects of the base, none for a count below 1 (0x5C5087)
+        std::vector<std::pair<FalloutScript::FormId, int>> objects;
+        const bool rolled = stack == nullptr && rollPlacedList(reference, base, count, objects);
+        if (!rolled)
+        {
+            if (count < 1)
+                return 0;
+            objects.emplace_back(base, count);
+        }
         // NV 0x5C4D30: the ring of the call starts at a random angle below an eighth of a turn
         thread_local std::mt19937 random{ std::random_device{}() };
         const float ringStart = std::uniform_real_distribution<float>(0.f, osg::PI_4f)(random);
         FalloutScript::FormId last = 0;
-        {
-            const std::lock_guard lock(mMadeMutex);
-            for (int i = 0; i < count && mMadeCount < 0x00ffffff; ++i)
+        int i = 0;
+        const std::lock_guard lock(mMadeMutex);
+        for (const auto& [object, copies] : objects)
+            for (int copy = 0; copy < copies && mMadeCount < 0x00ffffff; ++copy, ++i)
             {
                 // The numbers of objects made while the game runs begin with 0xFF, as in the games
                 const FalloutScript::FormId id = 0xff000000u | ++mMadeCount;
@@ -6939,16 +6950,16 @@ namespace OFScript
                 // (the stack of a drop is part of the request from the start: the frame can make the object as soon as the
                 // lock is let go)
                 MadeObject& made = mPendingMade[id];
-                made = MadeObject{ base, reference, direction >= 0 && direction <= 3 ? direction : 0,
+                made = MadeObject{ object, reference, direction >= 0 && direction <= 3 ? direction : 0,
                     static_cast<float>(distance), near, stack != nullptr ? stack->mCount : 1, stack != nullptr,
                     stack != nullptr ? stack->mCondition : 1000, stack != nullptr ? stack->mMods : 0 };
-                // 0x5C5395: the point goes round the nine of the ring, the place of the reference first
-                made.mRing = i % 9;
+                // 0x5C5395: the point goes round the nine of the ring, the place of the reference first; what a list
+                // gave stands at the centre (0x5C4F52)
+                made.mRing = rolled ? ringCentre : i % 9;
                 made.mRingStart = ringStart;
-                mMadeBases[id] = base;
+                mMadeBases[id] = object;
                 last = id;
             }
-        }
         if (last == 0)
         {
             log("PlaceAtMe: no more objects can be made");
@@ -7007,15 +7018,23 @@ namespace OFScript
         {
             ESM::Position where = near.getRefData().getPosition();
             const osg::Vec3f placer = where.asVec3();
-            // 0x5C5043, 0x5C5090: the place of the reference for the point 0 and while the reference is outside the
-            // grid
-            if (ring == 0 || !inLoadedGrid(world, *near.getCell(), placer))
-                return where;
             // 0x5C4BC6: without a distance or a 3D the centre is the place of the reference
             const SceneUtil::PositionAttitudeTransform* node = near.getRefData().getBaseNode();
             const osg::Vec3f centre = distance != 0 && node != nullptr
                 ? placeAtMeRingCentre(node->getPosition(), node->getAttitude(), distance, direction)
                 : placer;
+            // 0x5C4F52: what a leveled list gave stands at the centre, with no test
+            if (ring == FalloutScripts::ringCentre)
+            {
+                where.pos[0] = centre.x();
+                where.pos[1] = centre.y();
+                where.pos[2] = centre.z();
+                return where;
+            }
+            // 0x5C5043, 0x5C5090: the place of the reference for the point 0 and while the reference is outside the
+            // grid
+            if (ring == 0 || !inLoadedGrid(world, *near.getCell(), placer))
+                return where;
             const osg::Vec3f point = placeAtMeRingPoint(centre, ring, ringStart);
             // 0x5C50BD: a point outside the grid is the place of the reference
             if (!inLoadedGrid(world, *near.getCell(), point))

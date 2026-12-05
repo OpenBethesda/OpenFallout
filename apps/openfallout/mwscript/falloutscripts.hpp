@@ -2506,6 +2506,8 @@ namespace OFScript
         FalloutScript::FormId soundByEditorId(std::string_view name);
 
     public:
+        /// The ring point of a placed object that stands at the centre of the ring (what a leveled list gave)
+        static constexpr int ringCentre = 9;
         /// Play the sound the interface names by its editor id ("UIMenuOK"), in 2D, as the games' interface does; false
         /// when there is no such sound record or it has no file
         bool playInterfaceSound(std::string_view name);
@@ -2849,8 +2851,8 @@ namespace OFScript
             bool mDropped = false;
             int mCondition = 1000;
             int mMods = 0;
-            /// The point of the ring of NV 0x5C4B30 the object goes to (0 the place of the reference, 1 to 8 around),
-            /// and the angle the ring of its call starts at
+            /// The point of the ring of NV 0x5C4B30 the object goes to (0 the place of the reference, 1 to 8 around,
+            /// ringCentre the centre for what a leveled list gave), and the angle the ring of its call starts at
             int mRing = 0;
             float mRingStart = 0;
         };
@@ -2861,6 +2863,10 @@ namespace OFScript
             int mCondition = 1000;
             int mMods = 0;
         };
+        /// The characters and creatures, with how many of each, that a leveled list of them in the place of a PlaceAtMe
+        /// base gives (NV 0x5C4E0F..0x5C4FB0); false when the base is no such list
+        bool rollPlacedList(FalloutScript::FormId near, FalloutScript::FormId base, int count,
+            std::vector<std::pair<FalloutScript::FormId, int>>& made);
         /// PlaceAtMe, with the stack that a drop stands for published in the same request (null for an ordinary object)
         FalloutScript::FormId placeObjects(FalloutScript::FormId reference, FalloutScript::FormId base, int count,
             double distance, int direction, const DroppedStack* stack);
