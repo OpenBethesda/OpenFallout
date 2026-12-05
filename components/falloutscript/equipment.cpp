@@ -527,6 +527,18 @@ namespace FalloutScript
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mRating; });
     }
 
+    double Equipment::cappedArmorRating(FormId actor)
+    {
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const double cap = provider ? provider().mMaxRating : Wear::Settings().mMaxRating;
+        const double rating = armorRating(actor);
+        return cap > 0 ? std::min(rating, cap) : rating;
+    }
+
     double Equipment::damageThreshold(FormId actor)
     {
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mThreshold; });
@@ -646,7 +658,7 @@ namespace FalloutScript
             return type < std::size(numbers) ? static_cast<double>(numbers[type]) : 0.0;
         });
         interpreter.setHandler("GetArmorRating", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.armorRating(call.mReference) : 0.0;
+            return call.mReference != 0 ? equipment.cappedArmorRating(call.mReference) : 0.0;
         });
         interpreter.setHandler("GetArmorRatingUpperBody", [&equipment](CallContext& call) {
             return call.mReference != 0 ? equipment.upperBodyRating(call.mReference) : 0.0;

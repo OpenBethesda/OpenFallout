@@ -701,6 +701,20 @@ namespace
         EXPECT_EQ(setup.mEquipment.wornArmor(guard).front().mCondition, 250);
     }
 
+    TEST(FalloutScriptEquipmentWearTest, get_armor_rating_is_held_to_the_most_the_setting_allows)
+    {
+        // FalloutNV.exe 0x8D243D-0x8D2492: min(sum, fMaxArmorRating) when the setting is above 0, else the sum
+        Wardrobe setup;
+        FalloutScript::Wear::Settings settings;
+        settings.mMaxRating = 30;
+        setup.mEquipment.setWearSettings([&settings]() -> const FalloutScript::Wear::Settings& { return settings; });
+        ASSERT_EQ(setup.mEquipment.equip(guard, armoredSuit), Equipment::Outcome::Equipped);
+        EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 40);
+        EXPECT_DOUBLE_EQ(setup.mEquipment.cappedArmorRating(guard), 30);
+        settings.mMaxRating = 0;
+        EXPECT_DOUBLE_EQ(setup.mEquipment.cappedArmorRating(guard), 40);
+    }
+
     TEST(FalloutScriptEquipmentWearTest, fallout_3_armor_gives_less_all_the_way_down_to_a_fifth)
     {
         Wardrobe setup;

@@ -178,6 +178,8 @@ namespace FalloutScript
         /// The rating and damage threshold of all that is worn, and of what covers the upper body. A piece that is worn
         /// below half its health gives less in New Vegas, below its whole in Fallout 3 (`Wear::armorFactor`).
         double armorRating(FormId actor);
+        /// GetArmorRating: the rating held to fMaxArmorRating when that is above 0 (FalloutNV.exe 0x8D243D-0x8D2492)
+        double cappedArmorRating(FormId actor);
         double damageThreshold(FormId actor);
         double upperBodyRating(FormId actor);
 
