@@ -111,6 +111,27 @@ namespace
         }
     };
 
+    TEST(FalloutScriptEquipmentTest, the_player_needs_the_training_for_power_armor_and_others_do_not)
+    {
+        Wardrobe setup;
+        setup.mRecords.mInfo[vest].mPowerArmor = true;
+        setup.mState.addItem(guard + 1, vest, 1);
+        setup.mEquipment.setPlayer(guard);
+        int refused = 0;
+        setup.mEquipment.setPowerArmorRefusedListener([&] { ++refused; });
+        // 0x88C8DA: the player without the training is refused, with the message
+        EXPECT_EQ(setup.mEquipment.equip(guard, vest), Equipment::Outcome::NeedsPowerArmorTraining);
+        EXPECT_EQ(refused, 1);
+        // any other character wears it
+        EXPECT_EQ(setup.mEquipment.equip(guard + 1, vest), Equipment::Outcome::Equipped);
+        // SetPCCanUsePowerArmor 1 (0x5DC6A0), and a new game forgets it
+        setup.mEquipment.setPowerArmorTraining(true);
+        EXPECT_EQ(setup.mEquipment.equip(guard, vest), Equipment::Outcome::Equipped);
+        setup.mEquipment.clear();
+        EXPECT_FALSE(setup.mEquipment.powerArmorTraining());
+        EXPECT_EQ(refused, 1);
+    }
+
     TEST(FalloutScriptEquipmentTest, a_character_holds_one_weapon_and_changes_it_for_another)
     {
         Wardrobe setup;

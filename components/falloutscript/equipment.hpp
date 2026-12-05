@@ -43,6 +43,8 @@ namespace FalloutScript
         double mWeight = 0;
         /// Weapons and armor: the most health a copy has (the record's health; 0 for an item that does not wear out)
         double mHealth = 0;
+        /// Armor: power armor (the general flag 0x20 of its record, FalloutNV.exe 0x480D10 on item+0x70)
+        bool mPowerArmor = false;
     };
 
     /// The biped flags that armor covers a body part with that the rest of this component has to know by name
@@ -101,7 +103,18 @@ namespace FalloutScript
             NotCarried, // the character does not have the item
             NotEquippable, // no weapon, armor or ammunition
             Broken, // the copy has no health left (the executable's EquipItem refuses it: sCantEquipBrokenItem)
+            NeedsPowerArmorTraining, // the player may not wear power armor yet (sCantEquipPowerArmor)
         };
+
+        /// The player, whom SetPCCanUsePowerArmor is about
+        void setPlayer(FormId player) { mPlayer = player; }
+        /// SetPCCanUsePowerArmor (NV 0x5DC6A0: [player+0x7C7]); false for a new game and after a load, as the exe's
+        /// player starts with it and its reset clears it (0x938FC8, 0x95CB63) and no save holds it
+        void setPowerArmorTraining(bool can);
+        bool powerArmorTraining() const;
+        /// What the host does when EquipItem refuses power armor to the player: the exe shows sCantEquipPowerArmor
+        /// for 2 seconds with the sad face (0x88C911 to 0x88C931)
+        void setPowerArmorRefusedListener(std::function<void()> listener) { mPowerArmorRefused = std::move(listener); }
 
         /// Puts the item on. A weapon takes the place of the weapon held, armor the place of the armor that covers
         /// any of the same body parts, and ammunition the place of the ammunition chosen. `condition` says which copy of
@@ -245,6 +258,9 @@ namespace FalloutScript
 
         ItemRecords& mRecords;
         ActorState& mState;
+        FormId mPlayer = 0;
+        bool mPowerArmorTraining = false;
+        std::function<void()> mPowerArmorRefused;
         mutable std::mutex mMutex;
         std::map<FormId, Worn> mWorn;
         std::vector<WornChange> mChanges;

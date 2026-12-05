@@ -276,6 +276,12 @@ namespace OFScript
         mEquipment.setWearListener([this](FalloutScript::FormId holder, FalloutScript::FormId item, int before,
                                        int after) { itemWorn(holder, item, before, after); });
         mEquipment.setWearSettings([this]() -> const FalloutScript::Wear::Settings& { return wearSettings(); });
+        mEquipment.setPlayer(mPlayer);
+        mEquipment.setPowerArmorRefusedListener([this] {
+            const std::string text = gameSettingText("sCantEquipPowerArmor");
+            if (!text.empty())
+                tellPlayer(text, 2, 2.f);
+        });
         FalloutScript::addCombatCommands(mInterpreter, mCombat, mActors, *this);
         FalloutScript::addAnimationCommands(mInterpreter, mOpenStates, *this, game);
         // The container of an item is the holder its script was last run for
@@ -2532,6 +2538,7 @@ namespace OFScript
         {
             info.mKind = FalloutScript::ItemKind::Armor;
             info.mSlots = armor->mArmorFlags;
+            info.mPowerArmor = (armor->mGeneralFlags & ESM4::Armor::FO3_PowerArmor) != 0;
             // The rating of a piece is a whole number: the executables cut the fraction off (a rating of 45.5 is 45)
             info.mRating = armor->mHasRating ? std::trunc(armor->mRating) : 0.0;
             info.mThreshold = armor->mDamageThreshold;

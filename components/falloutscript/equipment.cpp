@@ -20,6 +20,7 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         mWorn.clear();
         mChanges.clear();
+        mPowerArmorTraining = false;
         ++mRevision;
     }
 
@@ -192,6 +193,13 @@ namespace FalloutScript
             return Outcome::NotEquippable;
         if (info.mKind != ItemKind::Weapon && info.mKind != ItemKind::Armor && info.mKind != ItemKind::Ammo)
             return Outcome::NotEquippable;
+        // NV 0x88C8CC to 0x88C939: the player without the training does not put power armor on
+        if (actor == mPlayer && info.mKind == ItemKind::Armor && info.mPowerArmor && !powerArmorTraining())
+        {
+            if (mPowerArmorRefused)
+                mPowerArmorRefused();
+            return Outcome::NeedsPowerArmorTraining;
+        }
         if (mState.itemCount(actor, item) <= 0)
             return Outcome::NotCarried;
 
@@ -570,8 +578,25 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
+    void Equipment::setPowerArmorTraining(bool can)
+    {
+        const std::lock_guard lock(mMutex);
+        mPowerArmorTraining = can;
+    }
+
+    bool Equipment::powerArmorTraining() const
+    {
+        const std::lock_guard lock(mMutex);
+        return mPowerArmorTraining;
+    }
+
     void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment)
     {
+        // NV 0x5DC6A0: any value but 0 lets the player wear power armor; no result
+        interpreter.setHandler("SetPCCanUsePowerArmor", [&equipment](CallContext& call) {
+            equipment.setPowerArmorTraining(intArgument(call, 0) != 0);
+            return 0.0;
+        });
         interpreter.setHandler("EquipItem", [&equipment](CallContext& call) {
             equipment.equip(call.mReference, formArgument(call, 0));
             return 0.0;
