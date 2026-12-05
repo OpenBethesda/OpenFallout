@@ -1,5 +1,7 @@
 #include "derivedstats.hpp"
 
+#include "actorvalues.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -151,7 +153,7 @@ namespace FalloutScript
         if (step.mRemaining < 0)
         {
             step.mDamage = settings.mSwimBreathDamage * std::trunc(health) * seconds;
-            step.mFatal = health < 1;
+            step.mFatal = outOfHealth(health);
             step.mRemaining = 0;
         }
         return step;

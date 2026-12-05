@@ -1,0 +1,50 @@
+"""The death check fails on the comparisons 0c9012c76f replaced, and passes on this tree."""
+
+import subprocess
+import unittest
+from pathlib import Path
+
+import check_actor_death as check
+
+ROOT = Path(__file__).resolve().parents[1]
+PAST = "0c9012c76f^"
+
+
+class ActorDeathCheck(unittest.TestCase):
+    def test_out_of_health_passes(self):
+        text = "if (outOfHealth(values.current(actor, ActorValue::health))) die();\n"
+        self.assertEqual(check.violations_in(text, "components/falloutscript/itemuse.cpp"), [])
+
+    def test_a_comparison_with_zero_fails_and_names_out_of_health(self):
+        text = "if (mValues.current(actor, ActorValue::health) <= 0 && !dead)\n    die();\n"
+        found = check.violations_in(text, "components/falloutscript/itemuse.cpp")
+        self.assertEqual(len(found), 1)
+        self.assertIn("FalloutScript::outOfHealth", found[0])
+        self.assertIn("itemuse.cpp:1:", found[0])
+
+    def test_the_owner_of_the_predicate_may_name_the_threshold(self):
+        text = "constexpr bool outOfHealth(double health) { constexpr double deathHealth = 1.0; return health < deathHealth; }\n"
+        self.assertEqual(check.violations_in(text, check.OWNER), [])
+
+    def test_the_files_from_before_the_death_fix_fail(self):
+        past_files = (
+            "components/falloutscript/itemuse.cpp",
+            "components/falloutscript/hitreactions.cpp",
+            "apps/openfallout/mwscript/falloutinterface.cpp",
+            "apps/openfallout/mwscript/falloutmines.cpp",
+            "apps/openfallout/mwscript/falloutscripts.cpp",
+        )
+        for path in past_files:
+            shown = subprocess.run(["git", "show", f"{PAST}:{path}"], cwd=ROOT, text=True, capture_output=True, check=False)
+            if shown.returncode != 0:
+                self.skipTest(f"{PAST} is not in this clone")
+            found = check.violations_in(shown.stdout, path)
+            self.assertTrue(found, path)
+            self.assertIn("FalloutScript::outOfHealth", found[0])
+
+    def test_this_tree_uses_the_one_predicate(self):
+        self.assertEqual(check.main(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
