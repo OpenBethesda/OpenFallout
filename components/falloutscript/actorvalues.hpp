@@ -102,6 +102,10 @@ namespace FalloutScript
         {
             return std::nullopt;
         }
+
+        /// The least that damage leaves of the fatigue (fMinFatigue, FalloutNV.exe 0x8811F6); none for a game that has
+        /// no such floor (Fallout 3)
+        virtual std::optional<double> fatigueFloor() { return std::nullopt; }
     };
 
     /// The actor values of characters and creatures, as far as nothing else in the game keeps them yet. An actor value

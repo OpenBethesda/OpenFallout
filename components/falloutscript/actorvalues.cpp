@@ -214,7 +214,18 @@ namespace FalloutScript
     {
         if (actor == 0 || !isValid(value))
             return;
+        // NV 0x8811E0 to 0x881243: damage to the fatigue stops at the floor, and does nothing to fatigue at it or below
+        const std::optional<double> floor = value == ActorValue::fatigue && amount > 0 && mRecords != nullptr
+            ? mRecords->fatigueFloor()
+            : std::nullopt;
         const std::lock_guard lock(mMutex);
+        if (floor)
+        {
+            const double current = currentOf(actor, value);
+            if (current <= *floor)
+                return;
+            amount = std::min(amount, current - *floor);
+        }
         Entry& entry = mEntries[{ actor, value }];
         // Damage is never below nothing: a negative amount takes damage back, up to what there is
         entry.mDamage = std::max(bounded(entry.mDamage + bounded(amount)), 0.0);

@@ -1893,10 +1893,12 @@ namespace OFScript
         if (!text.empty())
         {
             Log(Debug::Info) << "Reputation: " << text;
-            // The picture is the setting's (sRepPositiveGainIcon, sRepNegativeGainIcon: the plugins have none, and the
-            // executable's default faces are very happy for the positive side and sad for the negative, Mac round
-            // 12BA E)
-            tellPlayer(escapeTags(text), bump.mSide == 1 ? 1 : 2);
+            // The picture is a setting's, whose default face is very happy (1) or sad (2); the plugins set none. A gain
+            // has sRepPositiveGainIcon (happy) or sRepNegativeGainIcon (sad) (0x615C90, 0x615730); a loss on the
+            // positive side sRepPositiveLossIcon (sad); one on the negative side sRepNegativeLossIcon (happy) by points
+            // (0x615A00), but sRepNegativeGainIcon (sad) by steps (RemoveReputation, 0x6161FE)
+            const bool happy = bump.mLoss ? (bump.mSide != 1 && !bump.mStep) : bump.mSide == 1;
+            tellPlayer(escapeTags(text), happy ? 1 : 2);
         }
         if (!bump.mLevelChanged)
             return;

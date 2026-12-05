@@ -2623,6 +2623,10 @@ namespace OFScript
         bool fallsInsteadOfDying(FalloutScript::FormId victim);
         bool initialValues(FalloutScript::FormId actor, std::vector<std::pair<int, double>>& values) override;
         bool levelOf(FalloutScript::FormId actor, int playerLevel, int& level) override;
+        std::optional<double> fatigueFloor() override
+        {
+            return isNewVegas() ? gameSetting("fMinFatigue") : std::nullopt;
+        }
         std::optional<double> derivedValue(FalloutScript::FormId actor, int value,
             const std::function<double(int)>& permanent, const std::function<double(int)>& current) override;
         /// The settings of the files for the actor values that are worked out, read when the first is asked for
