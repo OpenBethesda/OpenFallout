@@ -1035,9 +1035,20 @@ namespace FalloutScript
         });
         // The alarm of an assault: the crime of attack against the character that calls (or the one named), which that
         // character answers by fighting
-        interpreter.setHandler("SendAssaultAlarm", [&law, &world](CallContext& call) {
-            const FormId victim = call.mArguments.empty() || formArgument(call, 0) == 0 ? call.mReference
-                                                                                          : formArgument(call, 0);
+        // 0x5DA2E0: a caller that is no character does nothing (0x5DA2FC). The victim is the caller when neither an
+        // actor nor a faction is named (0x5DA30E), the actor when it is not the player and is in the world (0x5DA36E),
+        // and else the nearest member of the faction that sees the player (0x970B30), which is not done here: nothing
+        // then
+        interpreter.setHandler("SendAssaultAlarm", [&law, &world, &records](CallContext& call) {
+            if (!world.isActor(call.mReference))
+                return 0.0;
+            const FormId named = formArgument(call, 0);
+            const FormId faction = call.mArguments.size() > 1 ? formArgument(call, 1) : 0;
+            FormId victim = 0;
+            if (named == 0 && faction == 0)
+                victim = call.mReference;
+            else if (named != 0 && named != records.player() && world.isActor(named))
+                victim = named;
             if (victim == 0)
                 return 0.0;
             const Outcome outcome = law.assaultAlarm(victim, world.factionsOf(victim), world.watchers(victim));
@@ -1075,16 +1086,17 @@ namespace FalloutScript
         interpreter.setHandler("GetActorCrimePlayerEnemy", [&law](CallContext& call) {
             return call.mReference != 0 && law.crimeListed(call.mReference) ? 1.0 : 0.0;
         });
-        interpreter.setHandler("GetTrespassWarningLevel", [&law](CallContext& call) {
-            return call.mReference != 0 ? static_cast<double>(law.trespassLevel(call.mReference)) : -1.0;
+        // 0x5A1770: -1 first, and for a reference that is no character (vfunc 0x100, 0x5A1788-0x5A17AB)
+        interpreter.setHandler("GetTrespassWarningLevel", [&law, &world](CallContext& call) {
+            return world.isActor(call.mReference) ? static_cast<double>(law.trespassLevel(call.mReference)) : -1.0;
         });
         interpreter.setHandler("IsTrespassing", [&world](CallContext& call) {
             return call.mReference != 0 && world.trespassingNow(call.mReference) ? 1.0 : 0.0;
         });
-        // Whether the cell the character is in is the character's own (0x546CA0): its owner is the character or a faction
-        // that it is in
+        // Whether the cell the character is in is the character's own (0x546CA0): its owner is the character or a
+        // faction that it is in (a creature never is, vfunc 0x218 at 0x546CC5-0x546CD7)
         interpreter.setHandler("IsInMyOwnedCell", [&objects, &world](CallContext& call) {
-            if (call.mReference == 0)
+            if (!world.isActor(call.mReference) || world.isCreature(call.mReference))
                 return 0.0;
             const FormId cell = world.cellOf(call.mReference);
             const FormId owner = cell != 0 ? objects.cellOwner(cell) : 0;

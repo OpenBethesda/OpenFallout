@@ -1132,10 +1132,14 @@ namespace
         EXPECT_TRUE(said(run.mFixture.mWorld.mApplied[0], doc, Reaction::Kind::Attack));
         EXPECT_EQ(run.mFixture.mLaw.playerMajorCrimes(), 1);
         // With a character named, the alarm is about that one
-        run.call(OpSendAssaultAlarm, 0, { trudy });
+        run.call(OpSendAssaultAlarm, doc, { trudy });
         EXPECT_EQ(run.mFixture.mWorld.mAppliedVictim, trudy);
         EXPECT_EQ(run.mFixture.mLaw.playerMajorCrimes(), 2);
+        // nothing without a character to call it (FalloutNV.exe 0x5DA2FC), for the player named, or for a faction alone
+        // (the nearest member that sees the player, 0x970B30, is not looked for)
         run.call(OpSendAssaultAlarm, 0);
+        run.call(OpSendAssaultAlarm, doc, { player });
+        run.call(OpSendAssaultAlarm, doc, { 0, town });
         EXPECT_EQ(run.mFixture.mWorld.mApplied.size(), 2u);
 
         run.mFixture.mWorld.mResponders = { watcher(sheriff, { town, rangers }) };
@@ -1158,6 +1162,9 @@ namespace
         run.mFixture.mLaw.trespass(doc, 0.0, false);
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, doc), 1.0);
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, 0), -1.0);
+        run.mFixture.mWorld.mNotActors.insert(doc);
+        EXPECT_EQ(run.call(OpGetTrespassWarningLevel, doc), -1.0);
+        run.mFixture.mWorld.mNotActors.clear();
         EXPECT_EQ(run.call(OpIsTrespassing, doc), 0.0);
         run.mFixture.mWorld.mTrespassing.insert(doc);
         EXPECT_EQ(run.call(OpIsTrespassing, doc), 1.0);
@@ -1170,6 +1177,9 @@ namespace
         EXPECT_EQ(run.call(OpIsInMyOwnedCell, raider), 0.0);
         EXPECT_EQ(run.call(OpIsInMyOwnedCell, trudy), 0.0);
         EXPECT_EQ(run.call(OpIsInMyOwnedCell, 0), 0.0);
+        run.mFixture.mWorld.mCreatures.insert(doc);
+        EXPECT_EQ(run.call(OpIsInMyOwnedCell, doc), 0.0);
+        run.mFixture.mWorld.mCreatures.clear();
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { cell, town }), 1.0);
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { cell, gang }), 0.0);
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { 0, town }), 0.0);
