@@ -114,6 +114,7 @@
 #include <components/falloutscript/sayings.hpp>
 
 #include <osg/Node>
+#include <osg/Quat>
 #include <osg/Vec3f>
 #include <osg/observer_ptr>
 
@@ -184,6 +185,16 @@ namespace OFScript
     /// first plugin (the scripts the engine adds come first in the list and are not plugins). Without a plugin it is
     /// 0x14.
     FalloutScript::FormId playerReferenceOf(const std::vector<std::string>& contentFiles);
+
+    /// The placer of PlaceAtMe (NV 0x5C4B30), in parts. The centre of the ring: with a distance, the place of the 3D of
+    /// the reference moved along its axis Y (direction 0 forward, 1 back) or X (2 minus, 3 plus) (0x5C4BC6..0x5C4CDC).
+    osg::Vec3f placeAtMeRingCentre(const osg::Vec3f& position, const osg::Quat& attitude, int distance, int direction);
+    /// The point 1 to 8 of the ring: 100 units from the centre at the start angle and an eighth of a turn more for each
+    /// point after the first, x the cosine (0xEC9F30) and y the sine (0xECA060) (0x5C4D69..0x5C4E07)
+    osg::Vec3f placeAtMeRingPoint(const osg::Vec3f& centre, int ring, float ringStart);
+    /// A point with something between it and the reference, moved back towards the reference by half the size of the
+    /// object (0x5C51E5..0x5C524B)
+    osg::Vec3f placeAtMePullBack(const osg::Vec3f& point, const osg::Vec3f& placer, float halfSize);
 
     /// The compiled scripts of Fallout 3 and New Vegas at work: the global variables, the quests with their stages and
     /// the scripts of the quests, the scripts of the objects in the loaded cells, and the virtual machine that runs
@@ -2836,6 +2847,10 @@ namespace OFScript
             bool mDropped = false;
             int mCondition = 1000;
             int mMods = 0;
+            /// The point of the ring of NV 0x5C4B30 the object goes to (0 the place of the reference, 1 to 8 around),
+            /// and the angle the ring of its call starts at
+            int mRing = 0;
+            float mRingStart = 0;
         };
         /// The stack that a Drop or DropMe puts into the world
         struct DroppedStack

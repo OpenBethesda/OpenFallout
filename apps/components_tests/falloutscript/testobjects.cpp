@@ -1054,7 +1054,7 @@ namespace
         EXPECT_EQ(setup.variable(crate, 1), 0);
     }
 
-    TEST(FalloutScriptObjectsTest, place_at_me_asks_for_the_objects_next_to_the_reference_and_tells_the_first)
+    TEST(FalloutScriptObjectsTest, place_at_me_asks_for_the_objects_next_to_the_reference_and_tells_what_the_world_made)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1076,7 +1076,7 @@ namespace
         EXPECT_EQ(placement.mReference, crate);
         EXPECT_EQ(placement.mBase, otherCrate);
         EXPECT_EQ(placement.mCount, 3);
-        EXPECT_EQ(placement.mDistance, 120.5);
+        EXPECT_EQ(placement.mDistance, 120.0); // an integer in the exe (0x5C4A70)
         EXPECT_EQ(placement.mDirection, 2);
         EXPECT_EQ(setup.variable(crate, 1), static_cast<double>(0xFF000100));
     }
@@ -1100,22 +1100,22 @@ namespace
         EXPECT_EQ(placement.mDirection, 0);
     }
 
-    TEST(FalloutScriptObjectsTest, place_at_me_keeps_the_count_within_what_a_script_may_ask_for)
+    TEST(FalloutScriptObjectsTest, place_at_me_has_no_upper_limit_and_makes_nothing_below_one)
     {
         Runner setup;
         ScriptBuilder builder;
         const std::uint16_t base = builder.form(otherCrate);
         builder.code(scriptName() + begin(BlockType::OnLoad)
             + command(OpPlaceAtMe, arguments(2).add(refArg(base)).add(intArg(100000)))
+            + command(OpPlaceAtMe, arguments(2).add(refArg(base)).add(intArg(0)))
             + command(OpPlaceAtMe, arguments(2).add(refArg(base)).add(intArg(-4))) + end());
         setup.addScript(scriptOfCrates, builder);
         setup.mObjects.add(crate, scriptOfCrates);
 
         setup.mObjects.setLoaded(crate, true);
 
-        ASSERT_EQ(setup.mWorld.mPlacements.size(), 2u);
-        EXPECT_EQ(setup.mWorld.mPlacements[0].mCount, 100);
-        EXPECT_EQ(setup.mWorld.mPlacements[1].mCount, 1);
+        ASSERT_EQ(setup.mWorld.mPlacements.size(), 1u);
+        EXPECT_EQ(setup.mWorld.mPlacements[0].mCount, 100000);
     }
 
     TEST(FalloutScriptObjectsTest, get_current_time_tells_the_hour_of_the_clock_of_the_game)

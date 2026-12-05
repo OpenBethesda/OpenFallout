@@ -59,6 +59,8 @@ namespace OFScript
             FalloutScript::FormId mNear = 0;
             int mDirection = 0;
             float mDistance = 0;
+            int mRing = 0;
+            float mRingStart = 0;
             ESM::RefId mCell;
             osg::Vec3f mPosition;
             osg::Vec3f mAngle;

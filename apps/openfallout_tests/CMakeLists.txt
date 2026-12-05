@@ -44,6 +44,7 @@ file(GLOB UNITTEST_SRC_FILES
 
     mwscript/testactorvaluetext.cpp
     mwscript/testgameoptions.cpp
+    mwscript/testplaceatme.cpp
 
     mwsound/testfalloutsound.cpp
     mwsound/testfalloutmusic.cpp

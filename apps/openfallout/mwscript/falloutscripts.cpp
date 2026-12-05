@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <sstream>
 
@@ -31,6 +32,7 @@
 #include <components/esm4/loadcsty.hpp>
 #include <components/esm4/loaddoor.hpp>
 #include <components/esm4/loadfact.hpp>
+#include <components/esm4/loadflor.hpp>
 #include <components/esm4/loadflst.hpp>
 #include <components/esm4/loadfurn.hpp>
 #include <components/esm4/loadglob.hpp>
@@ -38,8 +40,10 @@
 #include <components/esm4/loadidle.hpp>
 #include <components/esm4/loadimod.hpp>
 #include <components/esm4/loadingr.hpp>
+#include <components/esm4/loadligh.hpp>
 #include <components/esm4/loadmesg.hpp>
 #include <components/esm4/loadmisc.hpp>
+#include <components/esm4/loadmstt.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadpack.hpp>
 #include <components/esm4/loadperk.hpp>
@@ -48,9 +52,13 @@
 #include <components/esm4/loadrace.hpp>
 #include <components/esm4/loadrefr.hpp>
 #include <components/esm4/loadregn.hpp>
+#include <components/esm4/loadscol.hpp>
 #include <components/esm4/loadscpt.hpp>
 #include <components/esm4/loadsoun.hpp>
+#include <components/esm4/loadstat.hpp>
+#include <components/esm4/loadtact.hpp>
 #include <components/esm4/loadterm.hpp>
+#include <components/esm4/loadtree.hpp>
 #include <components/esm4/loadvtyp.hpp>
 #include <components/esm4/loadwatr.hpp>
 #include <components/esm4/loadweap.hpp>
@@ -91,6 +99,8 @@
 #include "../mwclass/esm4sources.hpp"
 #include "../mwinput/actions.hpp"
 #include "../mwmechanics/falloutpackages.hpp"
+#include "../mwphysics/collisiontype.hpp"
+#include "../mwphysics/raycasting.hpp"
 #include "../mwrender/animation.hpp"
 #include "../mwrender/falloutactoranimation.hpp"
 #include "../mwrender/falloutface.hpp"
@@ -6839,7 +6849,10 @@ namespace OFScript
             log("PlaceAtMe: " + FalloutScript::hex(reference) + " has no place the game knows");
             return 0;
         }
-        FalloutScript::FormId first = 0;
+        // NV 0x5C4D30: the ring of the call starts at a random angle below an eighth of a turn
+        thread_local std::mt19937 random{ std::random_device{}() };
+        const float ringStart = std::uniform_real_distribution<float>(0.f, osg::PI_4f)(random);
+        FalloutScript::FormId last = 0;
         {
             const std::lock_guard lock(mMadeMutex);
             for (int i = 0; i < count && mMadeCount < 0x00ffffff; ++i)
@@ -6850,20 +6863,125 @@ namespace OFScript
                 // when a script that Lua started runs on the thread of Lua); the world makes it at the next frame
                 // (the stack of a drop is part of the request from the start: the frame can make the object as soon as the
                 // lock is let go)
-                mPendingMade[id] = MadeObject{ base, reference, direction >= 0 && direction <= 3 ? direction : 0,
+                MadeObject& made = mPendingMade[id];
+                made = MadeObject{ base, reference, direction >= 0 && direction <= 3 ? direction : 0,
                     static_cast<float>(distance), near, stack != nullptr ? stack->mCount : 1, stack != nullptr,
                     stack != nullptr ? stack->mCondition : 1000, stack != nullptr ? stack->mMods : 0 };
+                // 0x5C5395: the point goes round the nine of the ring, the place of the reference first
+                made.mRing = i % 9;
+                made.mRingStart = ringStart;
                 mMadeBases[id] = base;
-                if (first == 0)
-                    first = id;
+                last = id;
             }
         }
-        if (first == 0)
+        if (last == 0)
         {
             log("PlaceAtMe: no more objects can be made");
             return 0;
         }
-        return first;
+        // 0x5C53AD: the script is told the last object made
+        return last;
+    }
+
+    namespace
+    {
+        template <class... T>
+        const ESM4::ObjectBounds* boundsAmong(const OFWorld::ConstPtr& ptr)
+        {
+            const ESM4::ObjectBounds* found = nullptr;
+            ((ptr.getType() == T::sRecordId ? (found = &ptr.get<T>()->mBase->mBounds, true) : false) || ...);
+            return found;
+        }
+
+        /// NV 0x50EBF0: half the length of the diagonal of the bounds of the base (OBND), each side kept in 16 bits
+        float halfDiagonal(const OFWorld::ConstPtr& object)
+        {
+            const ESM4::ObjectBounds* b = boundsAmong<ESM4::Static, ESM4::Light, ESM4::Activator, ESM4::Potion,
+                ESM4::Ammunition, ESM4::Armor, ESM4::Book, ESM4::Container, ESM4::Door, ESM4::Flora, ESM4::Ingredient,
+                ESM4::ItemMod, ESM4::TalkingActivator, ESM4::Terminal, ESM4::Tree, ESM4::MiscItem, ESM4::MovableStatic,
+                ESM4::Weapon, ESM4::Furniture, ESM4::Creature, ESM4::Npc, ESM4::StaticCollection>(object);
+            if (b == nullptr)
+                return 0.f;
+            const int x = static_cast<std::int16_t>(b->mX1 - b->mX2);
+            const int y = static_cast<std::int16_t>(b->mY1 - b->mY2);
+            const int z = static_cast<std::int16_t>(b->mZ1 - b->mZ2);
+            return 0.5f * std::sqrt(static_cast<float>(x * x + y * y + z * z));
+        }
+
+        /// NV 0x451110: anywhere while the game is in an interior, else a point of the exterior grid that is loaded
+        bool inLoadedGrid(OFBase::World& world, const OFWorld::CellStore& cell, const osg::Vec3f& at)
+        {
+            const OFWorld::Ptr player = world.getPlayerPtr();
+            if (player.isInCell() && !player.getCell()->isExterior())
+                return true;
+            if (!cell.isExterior())
+                return false;
+            const ESM::ExteriorCellLocation index
+                = ESM::positionToExteriorCellLocation(at.x(), at.y(), cell.getCell()->getWorldSpace());
+            for (const OFWorld::CellStore* active : world.getActiveCells())
+                if (active->isExterior() && active->getCell()->getExteriorCellLocation() == index)
+                    return true;
+            return false;
+        }
+
+        /// Where the placer of NV 0x5C4B30 puts an object of a call: the place of the reference for the point 0 of the
+        /// ring, else a point 100 units round the centre of the ring, pulled back to the reference when something
+        /// stands between, at the height of the reference. The rotation is that of the reference.
+        ESM::Position placeOnRing(OFBase::World& world, const OFWorld::Ptr& near, const OFWorld::ConstPtr& object,
+            int direction, int distance, int ring, float ringStart)
+        {
+            ESM::Position where = near.getRefData().getPosition();
+            const osg::Vec3f placer = where.asVec3();
+            // 0x5C5043, 0x5C5090: the place of the reference for the point 0 and while the reference is outside the
+            // grid
+            if (ring == 0 || !inLoadedGrid(world, *near.getCell(), placer))
+                return where;
+            // 0x5C4BC6: without a distance or a 3D the centre is the place of the reference
+            const SceneUtil::PositionAttitudeTransform* node = near.getRefData().getBaseNode();
+            const osg::Vec3f centre = distance != 0 && node != nullptr
+                ? placeAtMeRingCentre(node->getPosition(), node->getAttitude(), distance, direction)
+                : placer;
+            const osg::Vec3f point = placeAtMeRingPoint(centre, ring, ringStart);
+            // 0x5C50BD: a point outside the grid is the place of the reference
+            if (!inLoadedGrid(world, *near.getCell(), point))
+                return where;
+            // 0x5C50D3..0x5C524B: a ray 64 units up from the reference to the point, in the layer 38 (PATHPICK: the
+            // static world, the land, doors and water); when it hits, the point comes back to the reference by half the
+            // size of the object
+            // shortcut: the engine keeps clutter in its World group, so these rays hit it; split clutter off into its
+            // own group when the physics has one
+            constexpr int mask = OFPhysics::CollisionType_World | OFPhysics::CollisionType_HeightMap
+                | OFPhysics::CollisionType_Door | OFPhysics::CollisionType_Water;
+            const osg::Vec3f up(0.f, 0.f, 64.f);
+            const osg::Vec3f at = world.getRayCasting()->castRay(placer + up, point + up, mask).mHit
+                ? placeAtMePullBack(point, placer, halfDiagonal(object))
+                : point;
+            // 0x5C527B: at the height of the reference
+            where.pos[0] = at.x();
+            where.pos[1] = at.y();
+            return where;
+        }
+    }
+
+    osg::Vec3f placeAtMeRingCentre(const osg::Vec3f& position, const osg::Quat& attitude, int distance, int direction)
+    {
+        const bool sideways = direction == 2 || direction == 3;
+        const osg::Vec3f axis
+            = attitude * osg::Vec3f(sideways ? 1.f : 0.f, sideways ? 0.f : 1.f, 0.f) * static_cast<float>(distance);
+        return direction == 1 || direction == 2 ? position - axis : position + axis;
+    }
+
+    osg::Vec3f placeAtMeRingPoint(const osg::Vec3f& centre, int ring, float ringStart)
+    {
+        const float angle = ringStart + static_cast<float>(ring - 1) * osg::PI_4f;
+        return centre + osg::Vec3f(std::cos(angle), std::sin(angle), 0.f) * 100.f;
+    }
+
+    osg::Vec3f placeAtMePullBack(const osg::Vec3f& point, const osg::Vec3f& placer, float halfSize)
+    {
+        osg::Vec3f back = point - placer;
+        back.normalize();
+        return point - back * halfSize;
     }
 
     void FalloutScripts::makeObject(FalloutScript::FormId id, const MadeObject& request)
@@ -6887,8 +7005,10 @@ namespace OFScript
             // the number the world will give it
             const ESM::FormId guessed = nextGeneratedNumber();
             spawnRollFor(id, guessed);
-            const OFWorld::Ptr placed = OFBase::Environment::get().getWorld()->safePlaceObject(
-                ref.getPtr(), near, near.getCell(), request.mDirection, request.mDistance);
+            OFBase::World& world = *OFBase::Environment::get().getWorld();
+            const OFWorld::Ptr placed = world.placeObject(ref.getPtr(), near.getCell(),
+                placeOnRing(world, near, ref.getPtr(), request.mDirection, static_cast<int>(request.mDistance),
+                    request.mRing, request.mRingStart));
             spawnPlaced(id, placed, guessed);
             adoptObject(id, placed, true);
             // The stack is in the world now, which is when the item hears that it was dropped
@@ -6972,9 +7092,12 @@ namespace OFScript
             for (const PendingSave::Request& request : pending.mRequests)
             {
                 // (a stack that a drop took out of its holder is given back to it if the object cannot be made now)
-                mPendingMade[request.mId] = MadeObject{ request.mBase, request.mNear, request.mDirection,
-                    request.mDistance, Place{ request.mCell, request.mPosition, request.mAngle }, request.mCount,
-                    request.mDropped, request.mCondition, request.mMods };
+                MadeObject& made = mPendingMade[request.mId];
+                made = MadeObject{ request.mBase, request.mNear, request.mDirection, request.mDistance,
+                    Place{ request.mCell, request.mPosition, request.mAngle }, request.mCount, request.mDropped,
+                    request.mCondition, request.mMods };
+                made.mRing = request.mRing;
+                made.mRingStart = request.mRingStart;
                 mMadeBases[request.mId] = request.mBase;
             }
             pending.mRequests.clear();

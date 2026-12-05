@@ -491,6 +491,8 @@ namespace FalloutScript
         /// (version 2 of the section adds the count of a stack that was dropped)
         static constexpr std::size_t requestCountBytes = 4;
         /// (version 3 of the section adds what is needed to give a dropped stack back: see savedDropBytes)
+        /// (version 4 adds the point of the ring and the angle it starts at)
+        static constexpr std::size_t requestRingBytes = 1 + 4;
 
         static void writeReferences(OFScript::FalloutScripts& host, SaveWriter& out)
         {
@@ -637,6 +639,8 @@ namespace FalloutScript
                     saved.mNear = request.mNear;
                     saved.mDirection = request.mDirection;
                     saved.mDistance = request.mDistance;
+                    saved.mRing = request.mRing;
+                    saved.mRingStart = request.mRingStart;
                     saved.mCell = request.mWhere.mCell;
                     saved.mPosition = request.mWhere.mPosition;
                     saved.mAngle = request.mWhere.mAngle;
@@ -658,6 +662,8 @@ namespace FalloutScript
                 writePlace(out, { request.mCell, request.mPosition, request.mAngle });
                 out.i32(request.mCount);
                 writeSavedDrop(out, { request.mDropped, request.mCondition, request.mMods });
+                out.u8(static_cast<std::uint8_t>(request.mRing));
+                out.f32(request.mRingStart);
             }
         }
 
@@ -727,8 +733,8 @@ namespace FalloutScript
                     made.push_back(entry);
             }
             std::vector<OFScript::PendingSave::Request> requests;
-            const std::size_t asked
-                = in.count(requestBytes + (version >= 2 ? requestCountBytes : 0) + savedDropBytes(version));
+            const std::size_t asked = in.count(requestBytes + (version >= 2 ? requestCountBytes : 0)
+                + savedDropBytes(version) + (version >= 4 ? requestRingBytes : 0));
             for (std::size_t i = 0; i < asked; ++i)
             {
                 const std::optional<FormId> id = in.form();
@@ -744,7 +750,13 @@ namespace FalloutScript
                 // (an older save does not say that the request was a drop, so a stack that no object is made for is lost,
                 // as it was)
                 const SavedDrop drop = readSavedDrop(in, version);
-                if (!id || !base || !near || request.mDirection > 3)
+                // (an older save puts the object at the place of the reference, the point 0 of the ring)
+                if (version >= 4)
+                {
+                    request.mRing = in.u8();
+                    request.mRingStart = in.f32();
+                }
+                if (!id || !base || !near || request.mDirection > 3 || request.mRing > 8)
                     continue;
                 // A cell of a plugin that is not loaded now makes the place of the request unknown; a stack that a drop took
                 // out of its holder is still owed to the holder, which is where the request gives it back
