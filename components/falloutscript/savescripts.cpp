@@ -249,6 +249,13 @@ namespace FalloutScript
                     writeSaved(saved.mKinds, saved.mVariables, out);
                 }
             }
+            // The action references the objects keep (version 3; the exe saves them with the reference's extra data)
+            out.count(objects.mActionRefs.size());
+            for (const auto& [object, action] : objects.mActionRefs)
+            {
+                out.form(object);
+                out.form(action);
+            }
         }
 
         static void read(ObjectScripts& objects, SaveReader& in, std::uint32_t version)
@@ -296,6 +303,16 @@ namespace FalloutScript
                 saved.mScript = *script;
                 saved.mKinds = std::move(variables.mKinds);
                 saved.mVariables = std::move(variables.mValues);
+            }
+            if (version < 3)
+                return;
+            const std::size_t actions = in.count(8);
+            for (std::size_t i = 0; i < actions; ++i)
+            {
+                const std::optional<FormId> object = in.form();
+                const std::optional<FormId> action = in.form();
+                if (object && action && *action != 0)
+                    objects.mActionRefs[*object] = *action;
             }
         }
     };

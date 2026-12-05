@@ -17,7 +17,8 @@ namespace FalloutScript
 
     bool cellNameBegins(std::string_view name, std::string_view prefix)
     {
-        if (prefix.empty() || name.size() < prefix.size())
+        // An empty name begins every name (0x59F027: a compare of length 0)
+        if (name.size() < prefix.size())
             return false;
         for (std::size_t i = 0; i < prefix.size(); ++i)
         {
@@ -39,7 +40,8 @@ namespace FalloutScript
         interpreter.setHandler("Activate", [&objects, &world, depth = 0](CallContext& call) mutable {
             constexpr int deepest = 5;
             const FormId named = formArgument(call, 0);
-            const FormId activator = named != 0 ? named : objects.actionReference();
+            // (0x5B5AB8: the action reference the object keeps)
+            const FormId activator = named != 0 ? named : objects.actionRefOf(call.mReference);
             if (call.mReference == 0 || activator == 0 || depth > deepest || world.isDisabled(activator))
                 return 0.0;
             ++depth;
@@ -55,13 +57,24 @@ namespace FalloutScript
             --depth;
             return 0.0;
         });
+        // A reference with an enable parent is left as it is, with a line in the log (FalloutNV.exe 0x5C4430, 0x5C4656)
         interpreter.setHandler("Enable", [&world](CallContext& call) {
-            if (call.mReference != 0)
+            if (call.mReference == 0)
+                return 0.0;
+            if (world.hasEnableParent(call.mReference))
+                call.mHost.log("Enable is called on a reference with an enable parent, which is ignored");
+            else
                 world.setDisabled(call.mReference, false);
             return 0.0;
         });
+        // One that is disabled already is skipped first (0x5C4630). Open: the form flag 0x4000 that skips it too
+        // (0x5C4643, 0x4077C0)
         interpreter.setHandler("Disable", [&world](CallContext& call) {
-            if (call.mReference != 0)
+            if (call.mReference == 0 || world.isDisabled(call.mReference))
+                return 0.0;
+            if (world.hasEnableParent(call.mReference))
+                call.mHost.log("Disable is called on a reference with an enable parent, which is ignored");
+            else
                 world.setDisabled(call.mReference, true);
             return 0.0;
         });
@@ -123,11 +136,13 @@ namespace FalloutScript
             const FormId owner = call.mInstance.owner();
             return objects.has(owner) ? static_cast<double>(owner) : 0.0;
         });
-        interpreter.setHandler(
-            "GetActionRef", [&objects](CallContext&) { return static_cast<double>(objects.actionReference()); });
+        // The action reference the object keeps (0x5CE372, 0x5B5995): only activation and triggers write it, so
+        // OnHit, OnDeath and the other blocks see what an earlier activation or trigger left
+        interpreter.setHandler("GetActionRef",
+            [&objects](CallContext& call) { return static_cast<double>(objects.actionRefOf(call.mReference)); });
         interpreter.setHandler("IsActionRef", [&objects](CallContext& call) {
             const FormId other = formArgument(call, 0);
-            return other != 0 && objects.actionReference() == other ? 1.0 : 0.0;
+            return call.mReference != 0 && other != 0 && objects.actionRefOf(call.mReference) == other ? 1.0 : 0.0;
         });
         interpreter.setHandler("GetIsReference", [](CallContext& call) {
             const FormId other = formArgument(call, 0);
