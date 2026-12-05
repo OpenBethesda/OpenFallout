@@ -957,7 +957,8 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptActorCommandsTest, a_living_actor_has_all_its_health_and_a_dead_one_none)
+    // KillActor writes no health: the share stays (0x893590 has no test of life)
+    TEST(FalloutScriptActorCommandsTest, an_actor_killed_by_a_script_keeps_its_share_of_health)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -969,7 +970,7 @@ namespace
         setup.run(builder);
 
         EXPECT_EQ(setup.variable(1), 1);
-        EXPECT_EQ(setup.variable(2), 0);
+        EXPECT_EQ(setup.variable(2), 1);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 

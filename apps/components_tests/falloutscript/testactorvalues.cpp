@@ -638,7 +638,8 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptActorValueCommandsTest, a_character_killed_by_a_script_has_no_health_left)
+    // A death writes no health (0x89D900, KillActor) and the current value has no test of life (0x8805F0)
+    TEST(FalloutScriptActorValueCommandsTest, a_character_killed_by_a_script_keeps_its_health)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -649,8 +650,9 @@ namespace
 
         setup.run(guard, builder);
 
-        EXPECT_EQ(setup.variable(guard, 1), 0);
-        EXPECT_EQ(setup.variable(guard, 2), 0);
+        EXPECT_TRUE(setup.mActors.isDead(guard));
+        EXPECT_GT(setup.variable(guard, 1), 0);
+        EXPECT_EQ(setup.variable(guard, 2), 1);
     }
 
     TEST(FalloutScriptActorValueCommandsTest, only_the_story_rewards_change_karma_and_experience)
