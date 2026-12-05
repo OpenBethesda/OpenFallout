@@ -633,7 +633,9 @@ namespace
             ScriptBuilder builder;
             builder.code(scriptName() + begin(BlockType::OnActivate)
                 + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(4)).add(intArg(0)))
-                + command(OpShowChargenMenu, arguments(0)) + end());
+                + command(OpShowChargenMenu, arguments(0))
+                // not reached: the failure stops the script
+                + command(OpShowChargenMenuParams, arguments(3).add(intArg(42)).add(intArg(0)).add(intArg(0))) + end());
             setup.run(builder);
             EXPECT_FALSE(setup.mChargen.menuOpen());
             EXPECT_EQ(setup.mOpened, 0);

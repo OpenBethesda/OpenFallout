@@ -74,8 +74,9 @@ namespace FalloutScript
 
     /// Reads the CSV that scripts/openfallout/dump_command_table.py writes from the executable of a game, one command
     /// to a line: table, code, name, short name, needs a reference, parameters, flags and (optionally) the parse
-    /// function. The parameters are the type numbers of the parameters, separated by spaces, with a ? after the type of
-    /// an optional one. Only the commands a script can call (code 0x1000 or more) are added to the table.
+    /// function and the condition function (0: the command can not be a condition). The parameters are the type numbers
+    /// of the parameters, separated by spaces, with a ? after the type of an optional one. Only the commands a script
+    /// can call (code 0x1000 or more) are added to the table.
     CommandCsvResult readCommandTableCsv(std::istream& stream, CommandTable& table);
 }
 

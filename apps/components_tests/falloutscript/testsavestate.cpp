@@ -221,6 +221,20 @@ namespace
         EXPECT_TRUE(in.atEnd());
     }
 
+    // Only the objectives the quest still has come back: scripts could not change the others (0x5D7D30)
+    TEST(FalloutScriptSaveStateTest, an_objective_the_quest_no_longer_has_is_left_out)
+    {
+        QuestRunner before;
+        before.mQuests.setObjectiveDisplayed(questA, 1, true);
+        before.mQuests.setObjectiveDisplayed(questA, 2, true);
+        const std::string bytes = quests(before.mQuests);
+        QuestRunner after;
+        after.mRecords.mQuests.front().mObjectives.resize(1); // quest A
+        readQuests(after.mQuests, bytes);
+        EXPECT_TRUE(after.mQuests.objectiveDisplayed(questA, 1));
+        EXPECT_FALSE(after.mQuests.objectiveDisplayed(questA, 2));
+    }
+
     TEST(FalloutScriptSaveStateTest, the_progress_in_quests_comes_back)
     {
         QuestRunner before;

@@ -200,6 +200,16 @@ namespace FalloutScript
                         deadCounts[*base] = static_cast<std::int16_t>(value);
                 }
             }
+            else
+            {
+                // An older save gets the count it answered then: its dead, by base form
+                for (const FormId actor : dead)
+                {
+                    FormId base = 0;
+                    if (state.mRecords.baseFormOf(actor, base))
+                        ++deadCounts[base];
+                }
+            }
 
             const std::lock_guard lock(state.mMutex);
             state.mHolders = std::move(holders);

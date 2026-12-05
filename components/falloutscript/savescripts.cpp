@@ -173,7 +173,11 @@ namespace FalloutScript
                 quest.mFailed = state.mFailed;
                 quest.mStage = state.mStage;
                 quest.mStagesDone = std::move(state.mStagesDone);
-                quest.mObjectives = std::move(state.mObjectives);
+                // Only the objectives the quest has, which are the ones scripts can change (0x5D7D30)
+                quest.mObjectives.clear();
+                for (const auto& [index, objective] : state.mObjectives)
+                    if (QuestManager::hasObjective(quest, index))
+                        quest.mObjectives.emplace(index, objective);
                 // The display told the player of a quest that showed anything before the game was saved
                 quest.mAnnounced = quest.mCompleted || quest.mFailed
                     || std::any_of(quest.mObjectives.begin(), quest.mObjectives.end(), [](const auto& objective) {

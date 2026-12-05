@@ -168,6 +168,8 @@ namespace
         FalloutScript::readActors(loaded, in, 1);
         EXPECT_TRUE(in.atEnd());
         EXPECT_TRUE(loaded.isDead(raider));
+        // The save kept no counts of the dead: the dead in it give them
+        EXPECT_EQ(loaded.deadCount(weapon), 1);
         const std::vector<ActorState::Death> deaths = loaded.takeDeaths();
         ASSERT_EQ(deaths.size(), 1u);
         EXPECT_EQ(deaths[0].mActor, raider);

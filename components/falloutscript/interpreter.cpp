@@ -678,12 +678,21 @@ namespace FalloutScript
             }
             return value;
         };
+        const bool errorBefore = frame.mError;
         context.mArguments.reserve(prepared.mArguments.mValues.size());
         for (const ESM4::ScriptCode::Argument& argument : prepared.mArguments.mValues)
             context.mArguments.push_back(evaluate(argument));
         context.mValues.reserve(prepared.mValues.mValues.size());
         for (const ESM4::ScriptCode::Argument& argument : prepared.mValues.mValues)
             context.mValues.push_back(evaluate(argument));
+        // A variable that cannot be read makes the parser fail (0x5AC7A0 at 0x5ADE22 -> 0x5ADE6A), so the command fails
+        // before it acts
+        if (frame.mError && !errorBefore)
+        {
+            frame.mError = false;
+            frame.mCommandFailed = true;
+            return 0;
+        }
         const double value = invoke(handler->second, context);
         frame.mCommandFailed = context.mFailed;
         return value;

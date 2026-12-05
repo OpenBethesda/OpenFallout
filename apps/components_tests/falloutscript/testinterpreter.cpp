@@ -603,6 +603,27 @@ namespace
         EXPECT_TRUE(expression.script().disabled());
     }
 
+    // 0x5ADE22 -> 0x5ADE6A: an argument that is a variable of a script that is not there fails the command before it
+    // acts, and only the run stops
+    TEST(FalloutScriptInterpreterTest, aCommandWhoseArgumentCannotBeReadFailsBeforeItActs)
+    {
+        Runner setup;
+        bool ran = false;
+        setup.mInterpreter.setHandler("Twice", [&ran](FalloutScript::CallContext&) {
+            ran = true;
+            return 0.0;
+        });
+        ScriptBuilder builder;
+        const std::uint16_t questRef = builder.form(0x00002000);
+        builder.code(scriptName() + begin(GameMode) + command(OpTwice, arguments(1).add(remoteVar(questRef, 's', 1)))
+            + logCall("after") + end());
+        Instance instance = setup.instance(builder);
+        EXPECT_EQ(setup.mInterpreter.run(instance, GameMode).mStatus, Interpreter::Status::Failed);
+        EXPECT_FALSE(ran);
+        EXPECT_THAT(setup.mLogged, IsEmpty());
+        EXPECT_FALSE(instance.script().disabled());
+    }
+
     // 0x5ACB6A: a command that must run on an object fails without one
     TEST(FalloutScriptInterpreterTest, aCommandThatNeedsAnObjectFailsWithoutOne)
     {
