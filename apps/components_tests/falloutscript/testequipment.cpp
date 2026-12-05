@@ -782,6 +782,21 @@ namespace
                 EXPECT_EQ(stack.mCondition, 1000);
     }
 
+    TEST(FalloutScriptEquipmentCommandsTest, add_item_health_percent_adds_only_an_inventory_object)
+    {
+        // FalloutNV.exe 0x5D8F65-0x5D8F82: vfunc 0xE4; a form the records do not know as an item adds nothing
+        Runner setup;
+        constexpr FormId unknown = 0x0100F00D;
+        setup.mInterpreter.call(0x11BC, guard, true,
+            { FalloutScript::Value{ static_cast<double>(unknown) }, FalloutScript::Value{ 2 },
+                FalloutScript::Value{ 0.5 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, unknown), 0);
+        setup.mInterpreter.call(0x11BC, guard, true,
+            { FalloutScript::Value{ static_cast<double>(stimpak) }, FalloutScript::Value{ 2 },
+                FalloutScript::Value{ 0.5 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, stimpak), 3);
+    }
+
     TEST(FalloutScriptEquipmentCommandsTest, remove_item_takes_off_what_is_worn_even_when_copies_stay)
     {
         // 0x5B50F2 to 0x5B511x: the worn mark goes before any copy does
