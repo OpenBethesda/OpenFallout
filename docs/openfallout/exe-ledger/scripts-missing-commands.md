@@ -16,7 +16,7 @@ Read from FalloutNV.exe (and compared with Fallout3.exe) for the commands that t
 | 0x1227 | FadeSFX | spec ready; UNREAD: names of the sound category bits, type 9 fade message | `presentation.cpp` (PresentationWorld, new fade virtual) |
 | 0x1229 | SetPCCanUsePowerArmor | spec ready; UNREAD: whether the byte is saved | `equipment.hpp`/`equipment.cpp` (Equipment::equip refusal) |
 | 0x123A | RemoveReputation | ALREADY IN ENGINE (scan false positive); verified, 3 differences listed | `reputation.cpp` (`removeStep`) |
-| 0x123B | AddReputationExact | ALREADY IN ENGINE (scan false positive); verified, 1 difference (cap 0) | `reputation.cpp` (`addExact`) |
+| 0x123B | AddReputationExact | ALREADY IN ENGINE (scan false positive); verified; the cap-0 difference is fixed (min(held + points, cap) always) | `reputation.cpp` (`addExact`) |
 
 
 
