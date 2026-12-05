@@ -796,6 +796,12 @@ namespace
         run.ask(OpStartCannibal, raider, { static_cast<double>(crate) });
         EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, otherRaider));
         EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, crate));
+        // A character that is not the player does nothing with StartCannibal (FalloutNV.exe: its vfunc 0x378 is the
+        // empty 0x4534F0), while StartMisterSandMan works for one (0x8D2DB0)
+        run.ask(OpStartCannibal, doctor, { static_cast<double>(raider) });
+        EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, raider));
+        run.ask(OpStartMisterSandMan, doctor, { static_cast<double>(raider) });
+        EXPECT_TRUE(run.mStatus.feeding(ActorStatus::Feeding::Sandman, raider));
     }
 
     TEST(FalloutScriptActorStatusTest, advance_pc_level_gives_the_player_the_next_level)

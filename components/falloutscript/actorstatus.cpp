@@ -568,12 +568,15 @@ namespace FalloutScript
             return permanent != 0 ? current / permanent : 1.0;
         });
 
-        // Feeding on a corpse, and putting someone to sleep: the command is called on the one that is fed on and names the
-        // actor that does it (the player, in every plugin line), which GetCannibal and GetSandman tell for the player
-        // (FalloutNV.exe 0x5CFEF0, 0x5CFDF0, 0x5A2890, 0x5A2810)
+        // Feeding on a corpse, and putting someone to sleep: the command is called on the one that is fed on and names
+        // the actor that does it (the player, in every plugin line), which GetCannibal and GetSandman tell for the
+        // player (FalloutNV.exe 0x5CFEF0, 0x5CFDF0, 0x5A2890, 0x5A2810) A character that is not the player has an empty
+        // StartCannibal (its vfunc 0x378 is the stub 0x4534F0); the player's is 0x9694D0
         const auto startFeeding = [&status, &world](ActorStatus::Feeding kind) {
             return [&status, &world, kind](CallContext& call) {
                 const FormId feeder = formArgument(call, 0);
+                if (kind == ActorStatus::Feeding::Cannibal && feeder != call.mHost.player())
+                    return 0.0;
                 if (call.mReference != 0 && world.isActor(call.mReference) && feeder != 0 && world.isActor(feeder))
                     status.setFeeding(kind, feeder, true);
                 return 0.0;

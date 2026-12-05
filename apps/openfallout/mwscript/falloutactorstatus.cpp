@@ -77,11 +77,11 @@ namespace OFScript
 
     int FalloutScripts::furnitureMarker(FalloutScript::FormId actor)
     {
-        // The kind of the entry of the marker that it uses (its place is not the executable's marker number, which is
-        // the first field of the marker's record: see the notes), 0 when it uses none
+        // The byte +0xE of the entry of the marker that it uses (0x921080; mKind is that byte when an entry is in use),
+        // 0 when it uses none: the fallbacks of mKind (10, and 1 for the bed) are not marker bytes
         const std::lock_guard lock(mFurnitureMutex);
         const auto found = mFurniture.find(actor);
-        return found != mFurniture.end() ? found->second.mKind : 0;
+        return found != mFurniture.end() && found->second.mEntry >= 0 ? found->second.mKind : 0;
     }
 
     FalloutScript::FormId FalloutScripts::ownerOf(FalloutScript::FormId reference)
