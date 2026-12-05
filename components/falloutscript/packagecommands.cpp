@@ -61,10 +61,12 @@ namespace FalloutScript
             return package != 0 && call.mReference != 0 && world.currentPackage(call.mReference) == package ? 1.0 : 0.0;
         });
         // The kind of the package the character follows now, in the numbers of the executables; -1 when it follows none
+        // 0 without a character, a process or a package (the result is zeroed at 0x5a0b66, exit 0x5a0dbf)
         interpreter.setHandler("GetCurrentAIPackage", [&world](CallContext& call) {
-            return call.mReference != 0
-                ? static_cast<double>(currentPackageNumber(world.currentPackageType(call.mReference)))
-                : -1.0;
+            if (call.mReference == 0)
+                return 0.0;
+            const int type = world.currentPackageType(call.mReference);
+            return type < 0 ? 0.0 : static_cast<double>(currentPackageNumber(type));
         });
         interpreter.setHandler("GetOffersServicesNow", [&world](CallContext& call) {
             return call.mReference != 0 && world.currentPackageOffersServices(call.mReference) ? 1.0 : 0.0;

@@ -81,7 +81,6 @@ namespace
         bool mPad = false;
         bool mPadOff = false;
         bool mGore = false;
-        int mDlc = 0;
         std::uint8_t mControls = 0;
         bool mFirst = true;
         int mExits = 0;
@@ -171,7 +170,6 @@ namespace
         bool padConnected() override { return mPad; }
         bool padDisabled() override { return mPadOff; }
         bool goreDisabled() override { return mGore; }
-        int dlcCount() override { return mDlc; }
         std::uint8_t playerControlsDisabled() override { return mControls; }
         bool playerFirstPerson() override { return mFirst; }
         void exitGame() override { ++mExits; }
@@ -561,10 +559,10 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, the_small_answers_come_from_the_host)
     {
         Runner runner;
-        runner.mWorld.mDlc = 3;
         runner.mWorld.mGore = true;
         runner.mWorld.mFirst = false;
-        EXPECT_EQ(runner.call("GetDLCCount"), 3.0);
+        // No parameter list: the parser fails and the exec gives 0 (0x5DF970)
+        EXPECT_EQ(runner.call("GetDLCCount"), 0.0);
         EXPECT_EQ(runner.call("IsGoreDisabled"), 1.0);
         EXPECT_EQ(runner.call("IsPC1stPerson"), 0.0);
         EXPECT_EQ(runner.call("IsNoHumanGoreExe"), 0.0);
@@ -800,13 +798,15 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_code_is_redeemed_checked_and_revoked_without_regard_to_case)
     {
         Runner runner;
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("ABC-1") }), 0.0);
-        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("other") }), 0.0);
-        EXPECT_EQ(runner.call("RevokeCode", { text("Abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 0.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("CLASSIC") }), 0.0);
+        EXPECT_EQ(runner.call("RedeemCode", { text("CLASSIC") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("tribal") }), 0.0);
+        EXPECT_EQ(runner.call("RevokeCode", { text("Classic") }), 0.0); // no result (0x5DDA00)
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 0.0);
         EXPECT_EQ(runner.call("RedeemCode", { text("") }), 0.0);
+        // Only the four codes of the game (0xA261A0)
+        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_dummy_commands_do_nothing_and_give_zero)

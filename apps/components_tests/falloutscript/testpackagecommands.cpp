@@ -198,7 +198,7 @@ namespace
         Runner run;
         const auto kind
             = [&run](FormId actor) { return run.mInterpreter.call(OpGetCurrentAIPackage, actor, true, {}); };
-        EXPECT_EQ(kind(guard), -1.0);
+        EXPECT_EQ(kind(guard), 0.0); // no package
         run.mActors.mTypes[guard] = 0;
         EXPECT_EQ(kind(guard), 0.0);
         run.mActors.mTypes[guard] = 5;
@@ -211,7 +211,7 @@ namespace
         EXPECT_EQ(kind(guard), 32.0);
         run.mActors.mTypes[guard] = 32;
         EXPECT_EQ(kind(guard), -1.0);
-        EXPECT_EQ(run.mInterpreter.call(OpGetCurrentAIPackage, 0, false, {}), -1.0);
+        EXPECT_EQ(run.mInterpreter.call(OpGetCurrentAIPackage, 0, false, {}), 0.0);
     }
 
     TEST(FalloutScriptPackageCommandsTest, a_character_offers_its_services_when_its_package_does)
