@@ -436,6 +436,9 @@ namespace FalloutScript
         // ---- The machine ---------------------------------------------------------------------------------------------
         interpreter.setHandler("IsWin32",
             [&world](CallContext&) { return World::isWin32(world.padConnected(), world.padDisabled()) ? 1.0 : 0.0; });
+        // NV 0x5A37B0 answers 0x709D40, which 0x5A3870 turns over for IsWin32
+        interpreter.setHandler("IsXBox",
+            [&world](CallContext&) { return World::isWin32(world.padConnected(), world.padDisabled()) ? 0.0 : 1.0; });
         interpreter.setHandler("ExitGame", [&world](CallContext&) {
             world.exitGame();
             return 0.0;

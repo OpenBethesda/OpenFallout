@@ -194,18 +194,19 @@ namespace FalloutScript
 
     /// Gives the interpreter the commands of the world: GetLineOfSight, GetInCellParam, IsInDangerousWater,
     /// GetIsObjectType, GetIsFormType, GetParentRef, GetStartingPos, GetStartingAngle, SetAtStart, GetDefaultOpen,
-    /// SetDefaultOpen, SetSize, ModScale, SetRigidBodyMass, Rotate, Reset3DState, SetAllVisible, SetLastExtDoorActivated,
-    /// EnableNavMesh, DisableNavMesh, SetWeather and the questions about the sky (GetIsCurrentWeather,
-    /// GetCurrentWeatherPercent, GetWindSpeed, IsCloudy, IsPleasant, IsSnowing), IsTimePassing,
-    /// SetGlobalTimeMultiplier, RemapWaterType, TriggerLODApocalypse, SetImageSpace, IsWin32, ExitGame, GetDLCCount,
-    /// IsNoHumanGoreExe, IsGoreDisabled, SetAudioMultithreading, PersistentRefCount, GetPlayerControlsDisabled,
-    /// IsPC1stPerson, IsPlayerActionActive, GetLastPlayerAction, ForceTerminalBack, AlwaysShowActorSubtitles,
-    /// ShowDialogSubtitles, WhichServiceMenu, ShowTutorialMenu, ShowAllMapMarkers, the splatters of the screen and the
-    /// shudder of the interface, ShowComputersInterface, ShowHackingMiniGame, SetSecuritronExpression, SetPackDuration,
-    /// HasBeenEaten, SetMinimalUse, ToggleDemigodMode, AddCardToPlayer, RedeemCode, IsCodeRedeemed, RevokeCode, PlayBink
-    /// and the commands that the executables leave as a dummy that does nothing (the ones about cell tracking and seek
-    /// data, linked path points, the class and surgery menus, TrapUpdate and SetCasinoCheatLevel). Those that the
-    /// command table does not have are left out. The maths commands are WorldMath::addMathCommands.
+    /// SetDefaultOpen, SetSize, ModScale, SetRigidBodyMass, Rotate, Reset3DState, SetAllVisible,
+    /// SetLastExtDoorActivated, EnableNavMesh, DisableNavMesh, SetWeather and the questions about the sky
+    /// (GetIsCurrentWeather, GetCurrentWeatherPercent, GetWindSpeed, IsCloudy, IsPleasant, IsSnowing), IsTimePassing,
+    /// SetGlobalTimeMultiplier, RemapWaterType, TriggerLODApocalypse, SetImageSpace, IsWin32, IsXBox, ExitGame,
+    /// GetDLCCount, IsNoHumanGoreExe, IsGoreDisabled, SetAudioMultithreading, PersistentRefCount,
+    /// GetPlayerControlsDisabled, IsPC1stPerson, IsPlayerActionActive, GetLastPlayerAction, ForceTerminalBack,
+    /// AlwaysShowActorSubtitles, ShowDialogSubtitles, WhichServiceMenu, ShowTutorialMenu, ShowAllMapMarkers, the
+    /// splatters of the screen and the shudder of the interface, ShowComputersInterface, ShowHackingMiniGame,
+    /// SetSecuritronExpression, SetPackDuration, HasBeenEaten, SetMinimalUse, ToggleDemigodMode, AddCardToPlayer,
+    /// RedeemCode, IsCodeRedeemed, RevokeCode, PlayBink and the commands that the executables leave as a dummy that
+    /// does nothing (the ones about cell tracking and seek data, linked path points, the class and surgery menus,
+    /// TrapUpdate and SetCasinoCheatLevel). Those that the command table does not have are left out. The maths commands
+    /// are WorldMath::addMathCommands.
     void addWorldCommands(Interpreter& interpreter, WorldState& state, WorldWorld& world, PlacementWorld& placement);
 }
 

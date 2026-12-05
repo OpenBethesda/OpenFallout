@@ -550,10 +550,13 @@ namespace
     {
         Runner runner;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
         runner.mWorld.mPad = true;
         EXPECT_EQ(runner.call("IsWin32"), 0.0);
+        EXPECT_EQ(runner.call("IsXBox"), 1.0);
         runner.mWorld.mPadOff = true;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_small_answers_come_from_the_host)
