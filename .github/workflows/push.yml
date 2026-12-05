@@ -81,7 +81,6 @@ jobs:
         "$RUNNER_TEMP/script-tests/bin/python" CI/check_format_changes.py "$BASE" \
           --clang-format "$RUNNER_TEMP/script-tests/bin/clang-format"
 
-    # Actor death is FalloutScript::outOfHealth. A comparison of the current health to 0 or 1 fails this check.
     - name: Check that actor death uses outOfHealth
       if: ${{ !cancelled() }}
       run: python3 CI/check_actor_death.py

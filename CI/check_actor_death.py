@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
-"""Fail when actor death is decided by comparing health to 0 or to 1.
-
-The games kill below 1.0 after every change of the health (FalloutNV.exe 0x898650). That test is
-FalloutScript::outOfHealth in components/falloutscript/actorvalues.hpp. Comparing the current health to 0
-leaves an actor alive at 0.4. The same miss was fixed twice: the comparisons in 0c9012c76f, then
-SetActorValue, ModActorValue and ForceActorValue in dd1b81a562.
+"""Fail when actor death is decided by comparing health to 0 or to 1 instead of FalloutScript::outOfHealth.
 
     python3 CI/check_actor_death.py
 
 One line per violation, `path:line: what`, then the count. Exit status 1 when there is any.
-Scans components/falloutscript and apps/openfallout/mwscript. extern/ is not scanned.
 """
 
 import re
@@ -35,8 +29,7 @@ ALIVE_AT_ZERO = re.compile(r"!\s*\(\s*health\s*>\s*0(?:\.0+)?\s*\)|health\s*-\s*
 DEATH_LINE = re.compile(r"\bdeathHealth\b")
 
 
-def strip_comments(text):
-    """Blank out // and /* */ comments. Strings are kept, so a comment marker inside one stays."""
+def blank_comments_keep_strings(text):
     out = []
     i = 0
     n = len(text)
@@ -95,8 +88,7 @@ def line_of(text, index):
 
 
 def violations_in(text, path):
-    """Violations in one file. `path` is the repo-relative path used in the message."""
-    blanked = strip_comments(text)
+    blanked = blank_comments_keep_strings(text)
     found = []
     seen = set()
     rules = (CURRENT_HEALTH, BELOW_ONE, ALIVE_AT_ZERO)

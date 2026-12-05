@@ -1,5 +1,3 @@
-"""The death check fails on the comparisons 0c9012c76f replaced, and passes on this tree."""
-
 import subprocess
 import unittest
 from pathlib import Path
@@ -14,6 +12,14 @@ class ActorDeathCheck(unittest.TestCase):
     def test_out_of_health_passes(self):
         text = "if (outOfHealth(values.current(actor, ActorValue::health))) die();\n"
         self.assertEqual(check.violations_in(text, "components/falloutscript/itemuse.cpp"), [])
+
+    def test_a_comment_is_not_a_death_check_and_a_string_does_not_swallow_the_rest_of_the_line(self):
+        self.assertEqual(check.violations_in("// health < 1\n", "components/falloutscript/itemuse.cpp"), [])
+        self.assertEqual(
+            check.violations_in("/* health < 1 */\n", "components/falloutscript/itemuse.cpp"), [])
+        text = 'const char* note = "keep // this"; if (health < 1) die();\n'
+        found = check.violations_in(text, "components/falloutscript/itemuse.cpp")
+        self.assertEqual(len(found), 1)
 
     def test_a_comparison_with_zero_fails_and_names_out_of_health(self):
         text = "if (mValues.current(actor, ActorValue::health) <= 0 && !dead)\n    die();\n"
