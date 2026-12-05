@@ -444,6 +444,7 @@ namespace
     constexpr std::uint16_t OpShowSpecialBookParams = 0x11EE;
     constexpr std::uint16_t OpShowChargenMenu = 0x1197;
     constexpr std::uint16_t OpShowChargenMenuParams = 0x11B2;
+    constexpr std::uint16_t OpShowChargenMenuModValues = 0x11F9;
     constexpr std::uint16_t OpShowTraitMenu = 0x1268;
     constexpr std::uint16_t OpSexChange = 0x11E7;
     constexpr std::uint16_t OpSetSpecialPoints = 0x1218;
@@ -616,6 +617,20 @@ namespace
             EXPECT_THAT(setup.mChargen.values(), ElementsAre(42, 0, 2));
             setup.mChargen.finishPage();
             EXPECT_FALSE(setup.mChargen.menuOpen());
+            // Params sets (0x7062A0 add 0, 0x5D71B4)
+            EXPECT_FALSE(setup.mChargen.lastFinishAdded());
+        }
+        {
+            // ModValues adds (add 1, 0x5D7254)
+            Runner setup;
+            ScriptBuilder builder;
+            builder.code(scriptName() + begin(BlockType::OnActivate)
+                + command(OpShowChargenMenuModValues, arguments(3).add(intArg(3)).add(intArg(0)).add(intArg(0)))
+                + end());
+            setup.run(builder);
+            EXPECT_EQ(setup.mChargen.page(), std::optional<ChargenPage>(ChargenPage::Special));
+            setup.mChargen.finishPage();
+            EXPECT_TRUE(setup.mChargen.lastFinishAdded());
         }
         {
             Runner setup;

@@ -736,21 +736,25 @@ namespace FalloutScript
         interpreter.setHandler("SetTagSkills", open({ { ChargenPage::Skills }, chargenMenu, true, true }));
         interpreter.setHandler("AddTagSkills", open({ { ChargenPage::Skills }, chargenMenu, true, true, true }));
         // The menu with the numbers: the first number is the points of SPECIAL, and when there are none the third is
-        // the skills to tag; with none the games open nothing. No script of the games calls these.
-        const auto numbered = [&chargen, opened](CallContext& call) {
-            std::vector<double> values;
-            for (const Value& argument : call.mArguments)
-                values.push_back(argument.mNumber);
-            const auto at = [&values](std::size_t index) { return index < values.size() ? countOf(values[index]) : 0; };
-            if (at(0) > 0)
-                chargen.open({ ChargenPage::Special }, values, chargenMenu, at(0));
-            else if (at(2) > 0)
-                chargen.open({ ChargenPage::Skills }, values, chargenMenu, at(2));
-            else
+        // the skills to tag; with none the games open nothing. No script of the games calls these. ModValues adds to
+        // what the player has (0x7062A0 with add 1, 0x5D7252/0x5D726C), Params sets (add 0, 0x5D71B5)
+        const auto numberedAdding = [&chargen, opened](bool add) {
+            return [&chargen, opened, add](CallContext& call) {
+                std::vector<double> values;
+                for (const Value& argument : call.mArguments)
+                    values.push_back(argument.mNumber);
+                const auto at
+                    = [&values](std::size_t index) { return index < values.size() ? countOf(values[index]) : 0; };
+                if (at(0) > 0)
+                    chargen.open({ ChargenPage::Special }, values, chargenMenu, at(0), add);
+                else if (at(2) > 0)
+                    chargen.open({ ChargenPage::Skills }, values, chargenMenu, at(2), add);
+                else
+                    return 0.0;
+                if (opened)
+                    opened();
                 return 0.0;
-            if (opened)
-                opened();
-            return 0.0;
+            };
         };
         // ShowChargenMenu has no parameter list, so the parser fails and the exec returns false having opened nothing
         // (FalloutNV.exe 0x5D7197, 0x5D71A6)
@@ -758,8 +762,8 @@ namespace FalloutScript
             call.mFailed = true;
             return 0.0;
         });
-        interpreter.setHandler("ShowChargenMenuParams", numbered);
-        interpreter.setHandler("ShowChargenMenuModValues", numbered);
+        interpreter.setHandler("ShowChargenMenuParams", numberedAdding(false));
+        interpreter.setHandler("ShowChargenMenuModValues", numberedAdding(true));
         interpreter.setHandler("ShowTraitMenu", open({ { ChargenPage::Traits }, traitMenu }));
         interpreter.setHandler("ShowTraitSelectMenu", open({ { ChargenPage::Traits }, traitSelectMenu }));
 
