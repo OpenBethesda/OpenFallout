@@ -3197,6 +3197,12 @@ namespace OFScript
         /// The packages that scripts gave characters, the last given at the end. They stay while the character's cell
         /// is not loaded.
         std::map<FalloutScript::FormId, std::vector<FalloutScript::FormId>> mScriptPackages;
+        /// The heights the High processes of the characters keep for the child test (NV [process+0x42C], 0x8853A0):
+        /// the BSBound's by the size at the time; gone when the character's 3D is let go (its process is no High one
+        /// then) and, for the player, when its sex, race or look changes (SexChange 0x5C65A0 -> 0x8D3FA0)
+        std::mutex mHeightCacheMutex;
+        std::map<FalloutScript::FormId, double> mHeightCache;
+        std::uint32_t mHeightCacheLook = 0;
         /// The attacks that scripts told characters to make (UseWeapon), and how many each has made. Main thread.
         struct ScriptedOrder
         {

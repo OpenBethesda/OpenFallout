@@ -809,6 +809,11 @@ namespace OFScript
         mTriggers.clear();
         mTriggerActors.clear();
         mScriptPackages.clear();
+        {
+            // a load or a new game makes new processes (0x8D7510 zeroes the height)
+            const std::lock_guard lock(mHeightCacheMutex);
+            mHeightCache.clear();
+        }
         mScriptedAttacks.clear();
         mAi.clear();
         mActorStatus.clear();
@@ -1426,6 +1431,10 @@ namespace OFScript
         cell.forEach([&](const OFWorld::Ptr& ptr) {
             if (const FalloutScript::FormId reference = referenceOf(ptr); reference != 0)
             {
+                {
+                    const std::lock_guard lock(mHeightCacheMutex);
+                    mHeightCache.erase(reference);
+                }
                 mObjects.setLoaded(reference, false);
                 mLoadWhenEnabled.erase(reference);
                 mReferences.erase(reference);
@@ -5247,9 +5256,36 @@ namespace OFScript
             const OFWorld::Ptr ptr = findReference(reference);
             if (ptr.isEmpty() || !ptr.isInCell() || ptr.getRefData().getBaseNode() == nullptr)
                 return;
-            const std::optional<FalloutScript::CharacterBody::Bound> bound = OFClass::ESM4Impl::skeletonBound(ptr);
-            const double height = bound ? 2.0 * bound->mHalfExtents.mZ : 0.0;
-            result.mChild = height < 110.0;
+            // The size factor 0x567400 (the scale of the reference times the height of the race for the sex), from the
+            // traits found here: sizeOf would ask traitsOf again
+            double raceHeight = 1.0;
+            if (const ESM4::Race* race = mStore.get<ESM4::Race>().search(refId(result.mRace)))
+                raceHeight = result.mFemale ? race->mHeightFemale : race->mHeightMale;
+            if (!std::isfinite(raceHeight) || raceHeight <= 0.0)
+                raceHeight = 1.0;
+            const double size = ptr.getCellRef().getScale() * raceHeight;
+            // 0x8853A0: the High process keeps the height by the size it had when it was first asked for
+            // ([process+0x42C], 0x885490 / 0x8854B0), so a later change of the scale is divided out wrongly
+            // (0x8D41C7); a new High process (0x8D7510, 0x881D30) and SexChange and the like (0x8D3FA0, 0x8D40CD)
+            // start it again
+            double height = 0.0;
+            {
+                const std::lock_guard lock(mHeightCacheMutex);
+                if (reference == mPlayer && mHeightCacheLook != mChargen.revision())
+                {
+                    mHeightCache.erase(reference);
+                    mHeightCacheLook = mChargen.revision();
+                }
+                double& cached = mHeightCache[reference];
+                if (cached == 0.0)
+                {
+                    const std::optional<FalloutScript::CharacterBody::Bound> bound
+                        = OFClass::ESM4Impl::skeletonBound(ptr);
+                    cached = (bound ? 2.0 * bound->mHalfExtents.mZ : 0.0) * size;
+                }
+                height = cached;
+            }
+            result.mChild = size > 0.0 ? height / size < 110.0 : true;
         };
         if (reference != mPlayer)
         {
