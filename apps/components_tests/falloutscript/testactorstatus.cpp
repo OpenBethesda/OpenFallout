@@ -2,6 +2,7 @@
 
 #include <components/falloutscript/actorstatus.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
+#include <limits>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -505,6 +506,13 @@ namespace
         });
         // The executable asks for more than 0: an axis that lies flat is not up
         EXPECT_EQ(run.ask(OpIsFacingUp, raider), 0.0);
+        EXPECT_EQ(run.ask(OpIsLeftUp, raider), 1.0);
+        // No spine bone: the eval answers 1 (0x5A078B -> 0x5A07A2)
+        run.mStatus.update(raider, [](ActorActivity& activity) {
+            activity.mSpineYUp = std::numeric_limits<float>::quiet_NaN();
+            activity.mSpineZUp = std::numeric_limits<float>::quiet_NaN();
+        });
+        EXPECT_EQ(run.ask(OpIsFacingUp, raider), 1.0);
         EXPECT_EQ(run.ask(OpIsLeftUp, raider), 1.0);
     }
 

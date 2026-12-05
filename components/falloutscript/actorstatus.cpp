@@ -113,7 +113,8 @@ namespace FalloutScript
 
     bool spineYAboveGround(float value)
     {
-        return value > 0.f;
+        // No spine bone (NaN) answers 1: the eval sets 1 when the node is not found (0x5A078B -> 0x5A07A2)
+        return !(value <= 0.f);
     }
 
     int procedureStageCount(int packageType)

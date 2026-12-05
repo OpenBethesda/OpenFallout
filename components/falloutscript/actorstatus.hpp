@@ -116,7 +116,7 @@ namespace FalloutScript
         float mWalkSpeed = 0.f;
         /// What the bone of the spine ("Bip01 Spine") says about how the character lies: the entries [2][1] and [2][2]
         /// of its world rotation, the up part of its Y and of its Z axis (IsFacingUp and IsLeftUp ask whether they are
-        /// above 0). A character that has no such bone has 0 for both.
+        /// above 0). A host that finds no such bone gives NaN, which the commands answer with 1.
         float mSpineYUp = 0.f;
         float mSpineZUp = 0.f;
 
