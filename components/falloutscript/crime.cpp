@@ -1044,10 +1044,13 @@ namespace FalloutScript
             world.carryOut(outcome, victim);
             return 0.0;
         });
+        // 0x5D47E0: the argument is only a gate (0x5D483D; 0x8C0EC0 never reads it), and the caller must be a
+        // character; those that answer are the ones that share a faction with the caller (0x8C1010)
         interpreter.setHandler("SendTrespassAlarm", [&law, &world](CallContext& call) {
-            const FormId subject = formArgument(call, 0);
+            if (formArgument(call, 0) == 0 || !world.isActor(call.mReference))
+                return 0.0;
             Law::Alarm alarm;
-            alarm.mResponders = world.responders(call.mReference, subject);
+            alarm.mResponders = world.responders(call.mReference, 0);
             const Outcome outcome = law.alarm(alarm);
             world.carryOut(outcome, call.mReference);
             return 0.0;

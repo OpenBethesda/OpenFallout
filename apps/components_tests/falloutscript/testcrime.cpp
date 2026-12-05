@@ -1143,6 +1143,12 @@ namespace
         ASSERT_EQ(run.mFixture.mWorld.mApplied.size(), 3u);
         EXPECT_TRUE(said(run.mFixture.mWorld.mApplied[2], sheriff, Reaction::Kind::Attack));
         EXPECT_EQ(run.mFixture.mLaw.playerMinorCrimes(), 1);
+        // the argument is only a gate, and the caller must be a character (FalloutNV.exe 0x5D483D-0x5D4847)
+        run.call(OpSendTrespassAlarm, doc, { 0 });
+        run.mFixture.mWorld.mNotActors.insert(doc);
+        run.call(OpSendTrespassAlarm, doc, { player });
+        EXPECT_EQ(run.mFixture.mWorld.mApplied.size(), 3u);
+        EXPECT_EQ(run.mFixture.mLaw.playerMinorCrimes(), 1);
     }
 
     TEST(FalloutScriptCrimeCommandsTest, the_trespass_and_cell_questions_answer_from_the_rule_and_the_marks)
