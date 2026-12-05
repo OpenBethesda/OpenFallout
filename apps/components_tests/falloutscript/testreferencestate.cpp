@@ -95,7 +95,7 @@ namespace
         EXPECT_FALSE(state.isLocked(door));
         // The level stays with the lock
         EXPECT_EQ(state.lockLevel(door), 75);
-        state.lock(door, -1);
+        state.lock(door, 0);
         EXPECT_TRUE(state.isLocked(door));
         EXPECT_EQ(state.lockLevel(door), 75);
     }
@@ -120,11 +120,14 @@ namespace
         state.lock(chest, 50);
         EXPECT_TRUE(state.isLocked(chest));
         EXPECT_EQ(state.lockLevel(chest), 50);
+        // 0 (or no level) keeps the one it has (FalloutNV.exe 0x5CC08B)
         state.lock(chest, 0);
-        EXPECT_EQ(state.lockLevel(chest), 0);
-        // No level: the lock keeps the one it has
+        EXPECT_EQ(state.lockLevel(chest), 50);
+        // the level is a byte: a negative one wraps, and so does one above 255
         state.lock(chest, -1);
-        EXPECT_EQ(state.lockLevel(chest), 0);
+        EXPECT_EQ(state.lockLevel(chest), 255);
+        state.lock(chest, 300);
+        EXPECT_EQ(state.lockLevel(chest), 44);
     }
 
     TEST(FalloutScriptReferenceStateTest, what_a_script_did_before_the_records_could_be_read_still_holds_after)
