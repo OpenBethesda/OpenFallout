@@ -485,7 +485,7 @@ namespace FalloutScript
         return mDead.erase(actor) != 0;
     }
 
-    bool ActorState::kill(FormId actor, FormId killer)
+    bool ActorState::kill(FormId actor, FormId killer, int limb)
     {
         if (actor == 0)
             return false;
@@ -493,7 +493,7 @@ namespace FalloutScript
         const std::lock_guard transition(mTransitionMutex);
         if (isDead(actor) || falls(actor))
             return false;
-        return setDead(actor, true, killer);
+        return setDead(actor, true, killer, limb);
     }
 
     void ActorState::setDeathListener(std::function<void(FormId)> listener)
@@ -715,8 +715,10 @@ namespace FalloutScript
             return base != 0 ? static_cast<double>(state.deadCount(base)) : 0.0;
         });
         interpreter.setHandler("KillActor", [&state](CallContext& call) {
-            // The first argument, when there is one, is the killer. An essential actor does not die of it.
-            state.kill(call.mReference, formArgument(call, 0));
+            // The killer (default 0) and the limb (default -1) (FalloutNV.exe 0x5BE2AD-0x5BE2B4; the limb goes to
+            // 0x8B51B0 after the death, 0x5BE41A-0x5BE445); the cause has no store here. An essential actor does not
+            // die of it.
+            state.kill(call.mReference, formArgument(call, 0), call.mArguments.size() > 1 ? intArgument(call, 1) : -1);
             return 0.0;
         });
         // FalloutNV.exe 0x5D5390 -> 0x8B8E20: the rank is kept as a signed byte, and -1 is the mark of one that is not

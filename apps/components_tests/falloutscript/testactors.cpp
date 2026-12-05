@@ -898,6 +898,15 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    TEST(FalloutScriptActorCommandsTest, kill_actor_puts_the_death_on_the_limb_it_names)
+    {
+        // FalloutNV.exe 0x5BE2AD-0x5BE2B4: the killer, then the limb (default -1)
+        Runner setup;
+        setup.mInterpreter.call(OpKillActor, guard, true, { FalloutScript::Value{ 0 }, FalloutScript::Value{ 3 } });
+        EXPECT_TRUE(setup.mState.isDead(guard));
+        EXPECT_EQ(setup.mState.killingLimb(guard), 3);
+    }
+
     TEST(FalloutScriptActorStateTest, an_actor_whose_record_gives_it_no_health_starts_dead)
     {
         FakeRecords records;

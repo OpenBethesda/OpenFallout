@@ -136,8 +136,8 @@ namespace FalloutScript
         bool setDead(FormId actor, bool dead, FormId killer = 0, int limb = -1, FormId weapon = 0);
         /// Kills the actor as the game's Kill does (KillActor): one that is dead already stays so, one that the host
         /// lets fall instead of dying (an essential one) falls and does not die, and any other dies. True when this
-        /// call made the actor dead.
-        bool kill(FormId actor, FormId killer = 0);
+        /// call made the actor dead. The limb is the part of the body the death is put on (-1 for none).
+        bool kill(FormId actor, FormId killer = 0, int limb = -1);
         /// The part of the body that the killing blow struck, -1 when the actor is alive or none did
         int killingLimb(FormId actor) const;
 
