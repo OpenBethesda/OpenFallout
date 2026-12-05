@@ -19,14 +19,30 @@ FIX = (
     "(components/falloutscript/actorvalues.hpp). Do not compare the current health to 0 or 1."
 )
 
+NUMBER = r"((?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?[fFlLuU]*)(?![\w.])"
 CURRENT_HEALTH = re.compile(
     r"\.current\s*\((?:[^()]|\([^()]*\))*health(?:[^()]|\([^()]*\))*\)\s*"
-    r"(?:<=|>=|==|!=|<|>)\s*(?:0(?:\.0+)?|1(?:\.0+)?)(?!\d)",
+    r"(?:<=|>=|==|!=|<|>)\s*" + NUMBER,
     re.IGNORECASE,
 )
-BELOW_ONE = re.compile(r"\bhealth\s*<\s*1(?:\.0+)?(?!\d)")
-ALIVE_AT_ZERO = re.compile(r"!\s*\(\s*health\s*>\s*0(?:\.0+)?\s*\)|health\s*-\s*damage\s*>\s*0(?:\.0+)?")
+BELOW_ONE = re.compile(r"\bhealth\s*<\s*" + NUMBER)
+ALIVE_AT_ZERO = re.compile(
+    r"!\s*\(\s*health\s*>\s*" + NUMBER + r"\s*\)|health\s*-\s*damage\s*>\s*" + NUMBER)
 DEATH_LINE = re.compile(r"\bdeathHealth\b")
+RULES = (
+    (CURRENT_HEALTH, frozenset({0.0, 1.0})),
+    (BELOW_ONE, frozenset({1.0})),
+    (ALIVE_AT_ZERO, frozenset({0.0})),
+)
+
+
+def literal_is(token, wanted):
+    body = token.rstrip("fFlLuU")
+    try:
+        value = float(body)
+    except ValueError:
+        return False
+    return value in wanted
 
 
 def blank_comments_keep_strings(text):
@@ -91,11 +107,14 @@ def violations_in(text, path):
     blanked = blank_comments_keep_strings(text)
     found = []
     seen = set()
-    rules = (CURRENT_HEALTH, BELOW_ONE, ALIVE_AT_ZERO)
+    rules = list(RULES)
     if path != OWNER:
-        rules = (*rules, DEATH_LINE)
-    for rule in rules:
+        rules.append((DEATH_LINE, None))
+    for rule, wanted in rules:
         for match in rule.finditer(blanked):
+            numbers = [group for group in match.groups() if group is not None]
+            if wanted is not None and not any(literal_is(number, wanted) for number in numbers):
+                continue
             line = line_of(text, match.start())
             if line in seen:
                 continue

@@ -21,6 +21,20 @@ class ActorDeathCheck(unittest.TestCase):
         found = check.violations_in(text, "components/falloutscript/itemuse.cpp")
         self.assertEqual(len(found), 1)
 
+    def test_a_literal_other_than_zero_or_one_is_not_a_death_check(self):
+        for text in (
+            "if (mValues.current(actor, ActorValue::health) < 1.5) die();\n",
+            "if (mValues.current(actor, ActorValue::health) < 1e2) die();\n",
+            "if (health < 1.5) die();\n",
+            "if (health - damage > 0.5) die();\n",
+        ):
+            self.assertEqual(check.violations_in(text, "components/falloutscript/itemuse.cpp"), [], text)
+
+    def test_one_written_as_a_float_still_fails(self):
+        for text in ("if (health < 1.0) die();\n", "if (health < 1.0f) die();\n", "if (health < 1e0) die();\n"):
+            found = check.violations_in(text, "components/falloutscript/itemuse.cpp")
+            self.assertEqual(len(found), 1, text)
+
     def test_a_comparison_with_zero_fails_and_names_out_of_health(self):
         text = "if (mValues.current(actor, ActorValue::health) <= 0 && !dead)\n    die();\n"
         found = check.violations_in(text, "components/falloutscript/itemuse.cpp")
