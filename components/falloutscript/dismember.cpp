@@ -264,11 +264,11 @@ namespace FalloutScript
 
     bool Dismemberment::isGone(FormId actor, int limb)
     {
-        if (limb < 0 || limb >= DismemberLimb::count)
-            return false;
+        // No range check: the word mask is tested with 1 << limb, and the shift takes the low five bits of the number
+        // (0x4303EA-0x4303F8), so 32 reads limb 0 and 15 to 31 read the bits above the limbs
         const std::lock_guard lock(mMutex);
         const auto found = mEntries.find(actor);
-        return found != mEntries.end() && (found->second.mMask & (1u << limb)) != 0;
+        return found != mEntries.end() && (found->second.mMask & (1u << (static_cast<unsigned>(limb) & 31u))) != 0;
     }
 
     std::uint16_t Dismemberment::mask(FormId actor)
