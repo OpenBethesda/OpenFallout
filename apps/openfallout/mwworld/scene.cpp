@@ -448,6 +448,7 @@ namespace OFWorld
         OFBase::Environment::get().getFalloutScripts()->cellUnloaded(*cell);
 
         OFBase::Environment::get().getSoundManager()->stopSound(cell);
+        mWorld.getWorldModel().noteCellUnloaded(*cell);
         mActiveCells.erase(cell);
         // Clean up any effects that may have been spawned while unloading all cells
         if (mActiveCells.empty())
@@ -524,6 +525,7 @@ namespace OFWorld
 
         // (the respawn of the Fallout references is the Fallout scripts' own: iHoursToRespawnCell, FOSV "spawn")
         insertCell(cell, loadingListener, navigatorUpdateGuard);
+        mWorld.getWorldModel().noteCellLoaded(cell);
 
         mRendering.addCell(&cell);
 
@@ -924,6 +926,8 @@ namespace OFWorld
 
         OFWorld::Ptr old = mWorld.getPlayerPtr();
         mWorld.getPlayer().setCell(&cell);
+        if (old.mCell != &cell)
+            mWorld.getWorldModel().notePlayerPushed();
 
         OFWorld::Ptr player = mWorld.getPlayerPtr();
         mRendering.updatePlayerPtr(player);

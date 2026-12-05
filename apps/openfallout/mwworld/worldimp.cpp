@@ -961,6 +961,9 @@ namespace OFWorld
             }
 
             OFBase::Environment::get().getWindowManager()->updateConsoleObjectPtr(ptr, newPtr);
+            // NV 0x573800: into the new cell's list at its front (0x5739C5, 0x573B4A)
+            if (!isPlayer && newPtr.getCellRef().getRefNum().isSet())
+                mWorldModel.notePushed(newPtr.getCellRef().getRefNum());
         }
         if (haveToMove && newPtr.getRefData().getBaseNode())
         {
@@ -1792,6 +1795,9 @@ namespace OFWorld
         OFWorld::Ptr dropped = object.getClass().copyToCell(object, *cell, pos, count);
 
         initObjectInCell(dropped, *cell, adjustPos);
+        // NV 0x4698A0 at 0x469EBA: a made reference goes to the front of its cell's list
+        if (dropped.getCellRef().getRefNum().isSet())
+            mWorldModel.notePushed(dropped.getCellRef().getRefNum());
 
         return dropped;
     }
@@ -2064,6 +2070,11 @@ namespace OFWorld
     bool World::isOnGround(const OFWorld::Ptr& ptr) const
     {
         return mPhysics->isOnGround(ptr);
+    }
+
+    std::optional<bool> World::touchesElevator(const OFWorld::Ptr& ptr) const
+    {
+        return mPhysics->touchesElevator(ptr);
     }
 
     bool World::touchedActor(const OFWorld::Ptr& ptr) const

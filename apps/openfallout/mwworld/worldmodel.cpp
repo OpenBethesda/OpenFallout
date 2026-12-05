@@ -14,6 +14,9 @@
 #include <components/esm3/esmwriter.hpp>
 #include <components/esm3/fogstate.hpp>
 #include <components/esm3/loadregn.hpp>
+#include <components/esm4/loadachr.hpp>
+#include <components/esm4/loadcell.hpp>
+#include <components/esm4/loadrefr.hpp>
 #include <components/esm4/loadwrld.hpp>
 #include <components/loadinglistener/loadinglistener.hpp>
 #include <components/settings/values.hpp>
@@ -166,6 +169,9 @@ void OFWorld::WorldModel::clear()
     mInteriors.clear();
     mExteriors.clear();
     mCells.clear();
+    mPushStamps.clear();
+    mPlayerPush = 0;
+    mLoadedCells.clear();
     std::fill(mIdCache.begin(), mIdCache.end(), std::make_pair(ESM::RefId(), (OFWorld::CellStore*)nullptr));
     mIdCacheIndex = 0;
 }
@@ -570,4 +576,78 @@ bool OFWorld::WorldModel::readRecord(ESM::ESMReader& reader, uint32_t type)
     }
 
     return false;
+}
+
+OFWorld::WorldModel::FileReference OFWorld::WorldModel::fileReferenceOf(ESM::RefNum ref) const
+{
+    FileReference result;
+    const auto take = [&](const auto& refs) {
+        if (const auto* record = refs.search(ref))
+        {
+            result = { record->mFlags, refs.fileOrder(ref), refs.fromMasterFile(ref), record->mParent };
+            return true;
+        }
+        return false;
+    };
+    take(mStore.get<ESM4::Reference>()) || take(mStore.get<ESM4::ActorCharacter>())
+        || take(mStore.get<ESM4::ActorCreature>());
+    return result;
+}
+
+bool OFWorld::WorldModel::keptOnUnload(ESM::RefNum ref) const
+{
+    const FileReference file = fileReferenceOf(ref);
+    return (file.mFlags & ESM4::Rec_Persistent) != 0 || (file.mOrder != 0 && !file.mFromMaster);
+}
+
+void OFWorld::WorldModel::noteCellLoaded(CellStore& cell)
+{
+    const auto* record = cell.getCell()->isEsm4() ? &cell.getCell()->getEsm4() : nullptr;
+    if (record == nullptr)
+        return;
+    const ESM::RefId id = record->mId;
+    if (!mLoadedCells.insert(id).second)
+    {
+        const bool exterior = cell.isExterior();
+        if (exterior && mStore.get<ESM4::Cell>().fromMasterFile(id))
+            return; // destroyed when let go, so loaded as new
+        std::vector<std::pair<std::uint64_t, ESM::RefNum>> dropped;
+        std::vector<std::pair<std::uint64_t, ESM::RefNum>> persistent;
+        cell.forEach([&](const Ptr& ptr) {
+            const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+            if (!ref.isSet())
+                return true;
+            const FileReference file = fileReferenceOf(ref);
+            if (file.mOrder == 0)
+                return true; // made while the game runs: shortcut: brought back from the game's own record of it
+                             // (0x849730), in an order R58 leaves open; it keeps its place here
+            if ((file.mFlags & ESM4::Rec_Persistent) != 0)
+                persistent.emplace_back(file.mOrder, ref);
+            else if (file.mFromMaster && file.mCell == id)
+                dropped.emplace_back(file.mOrder, ref);
+            return true;
+        });
+        std::sort(dropped.begin(), dropped.end());
+        for (const auto& [order, ref] : dropped)
+            notePushed(ref);
+        if (exterior)
+        {
+            std::sort(persistent.begin(), persistent.end());
+            for (const auto& [order, ref] : persistent)
+                notePushed(ref);
+        }
+    }
+}
+
+void OFWorld::WorldModel::noteCellUnloaded(CellStore& cell)
+{
+    const auto* record = cell.getCell()->isEsm4() ? &cell.getCell()->getEsm4() : nullptr;
+    if (record == nullptr || !cell.isExterior() || !mStore.get<ESM4::Cell>().fromMasterFile(record->mId))
+        return;
+    // the square and its list are gone; it loads as the first time
+    mLoadedCells.erase(record->mId);
+    cell.forEach([&](const Ptr& ptr) {
+        mPushStamps.erase(ptr.getCellRef().getRefNum());
+        return true;
+    });
 }

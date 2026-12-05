@@ -5,13 +5,16 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm/util.hpp>
+#include <components/esm4/loadachr.hpp>
 #include <components/esm4/loadacti.hpp>
 #include <components/esm4/loadalch.hpp>
 #include <components/esm4/loadammo.hpp>
@@ -948,11 +951,38 @@ namespace OFMechanics
         // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
         // Every move of the player ends in 0x93C200 (an exterior's 0x93CCE0 calls it at 0x93CDD7), so the pass runs
         // after every door.
-        // The exe also runs it from the player's update (0x93F434) when a contact of the player's controller has the
-        // Havok material ELEVATOR, 15 (0xC6E980). No model of New Vegas or its add-ons has that material; Fallout 3
-        // has it only on audiotest_elevator.nif and one part of indexchimneystacks.nif, so that pass is not made
-        mDoorFollowers.clear();
+        mDoorFollowers = takeFollowers();
         mDoorFrom = player.getCell();
+    }
+
+    void FalloutActors::playerOnElevator()
+    {
+        // NV 0x93F3F8 to 0x93F448 in the player's update (0x93DF50): when the controller's flag 0x20000 is set (a
+        // contact on the Havok material ELEVATOR, 0xC6EA84) and [player+0x205] is not, 0x973DE0 runs once and
+        // [player+0x205] is set; while the flag is clear it is cleared. The flag changes only on a step with contacts:
+        // the support pass (0x10000, every step of the player's controller as S+0x24 is 1, 0x92FD2B) leaves it set
+        // when one of them is ELEVATOR and clears it otherwise
+        OFBase::World& world = *OFBase::Environment::get().getWorld();
+        const OFWorld::Ptr player = world.getPlayerPtr();
+        if (player.isEmpty() || !player.isInCell())
+            return;
+        if (const std::optional<bool> touches = world.touchesElevator(player))
+            mElevatorFlag = *touches;
+        if (!mElevatorFlag)
+        {
+            mElevatorPlaced = false;
+            return;
+        }
+        if (mElevatorPlaced)
+            return;
+        mElevatorPlaced = true;
+        Log(Debug::Info) << "The player stands on an elevator: its followers are put by it";
+        placeFollowers(takeFollowers(), false);
+    }
+
+    std::vector<FalloutActors::DoorFollower> FalloutActors::takeFollowers() const
+    {
+        std::vector<DoorFollower> followers;
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
         for (const auto& [key, mind] : mMinds)
         {
@@ -979,16 +1009,16 @@ namespace OFMechanics
                 && !scripts->isParalyzed(ptr) && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
             if (follows || teammate)
-                mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), teammate, {} });
+                followers.push_back({ ptr.getCellRef().getRefNum(), teammate, {} });
         }
         // 0x973DE0 runs over every actor with a process: a teammate with no package to run has no mind here
         if (scripts != nullptr)
             for (const auto& [key, ptr] : mUnminded)
                 if (ptr.isInCell() && ptr.getCellRef().getRefNum().isSet() && scripts->isPlayerTeammate(ptr))
-                    mDoorFollowers.push_back({ ptr.getCellRef().getRefNum(), true, {} });
+                    followers.push_back({ ptr.getCellRef().getRefNum(), true, {} });
         // 0x8AD27F to 0x8AD318: the line behind each one, its ExtraFollower (0x1D) and theirs; a Follow or Accompany
         // package lists its actor with its target (0x67846D), and the entry goes with that package (0x8BC860)
-        for (DoorFollower& leader : mDoorFollowers)
+        for (DoorFollower& leader : followers)
         {
             std::vector<ESM::RefNum> line{ leader.mRef };
             for (std::size_t i = 0; i < line.size(); ++i)
@@ -1009,6 +1039,7 @@ namespace OFMechanics
                 }
             leader.mLine.assign(line.begin() + 1, line.end());
         }
+        return followers;
     }
 
     void FalloutActors::placeDoorFollowers()
@@ -1019,10 +1050,17 @@ namespace OFMechanics
         const OFWorld::Ptr player = world.getPlayerPtr();
         if (player.isEmpty() || !player.isInCell() || player.getCell() == mDoorFrom)
             return; // the load has not ended yet
-        OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
-        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
         const std::vector<DoorFollower> followers = std::move(mDoorFollowers);
         mDoorFollowers.clear();
+        placeFollowers(followers, true);
+    }
+
+    void FalloutActors::placeFollowers(const std::vector<DoorFollower>& followers, bool door)
+    {
+        OFBase::World& world = *OFBase::Environment::get().getWorld();
+        const OFWorld::Ptr player = world.getPlayerPtr();
+        OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
+        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
         const ESM::Position& at = player.getRefData().getPosition();
         for (const DoorFollower& follower : followers)
         {
@@ -1043,13 +1081,15 @@ namespace OFMechanics
             {
                 // 0x93C07C: then the door's callback 0x519290 drops the path of each follower that stays (0x8B3AD0,
                 // 0x9DD0C0), so it asks for a new one
-                if (const auto mind = mMinds.find(ptr.mRef); mind != mMinds.end())
-                    stopWalking(*mind->second);
+                if (door)
+                    if (const auto mind = mMinds.find(ptr.mRef); mind != mMinds.end())
+                        stopWalking(*mind->second);
                 continue;
             }
             // 0x8AD910 with 0x8AD1C0: the actor is put where the player is, with the player's heading, X turned to 0
             // in a loaded cell (0x5757D0, 0x575770), in the player's cell (0x573800)
-            Log(Debug::Info) << ptr.getCellRef().getRefId() << " comes through the door with the player";
+            Log(Debug::Info) << ptr.getCellRef().getRefId()
+                             << (door ? " comes through the door with the player" : " is put by the player");
             const OFWorld::Ptr moved = world.moveObject(ptr, there, at.asVec3(), true, true);
             world.rotateObject(
                 moved, osg::Vec3f(0.f, moved.getRefData().getPosition().rot[1], at.rot[2]), OFBase::RotationFlag_none);
@@ -1381,6 +1421,61 @@ namespace OFMechanics
 
         /// Where the package sends the actor: false when it cannot be done here (the reference it names is not in a
         /// cell that is loaded, or is not where the actor can go)
+        /// The references the files put in a cell, of the three kinds: its form, its header flags and its place
+        template <class Visitor>
+        void forEachReference(const OFWorld::ESMStore& store, const ESM::RefId& cell, Visitor&& visitor)
+        {
+            for (const ESM4::Reference* ref : store.get<ESM4::Reference>().getByCell(cell))
+                visitor(ref->mId, ref->mFlags, ref->mPos);
+            for (const ESM4::ActorCharacter* ref : store.get<ESM4::ActorCharacter>().getByCell(cell))
+                visitor(ref->mId, ref->mFlags, ref->mPos);
+            for (const ESM4::ActorCreature* ref : store.get<ESM4::ActorCreature>().getByCell(cell))
+                visitor(ref->mId, ref->mFlags, ref->mPos);
+        }
+
+        /// Where a reference stands in its cell's list (NV cell+0xAC, each one pushed on at the front by 0x548230): a
+        /// higher key nearer the front. One made or moved in while the game runs is in front of those the files put
+        /// there, by the order of those moves. Of the files' references, those of an interior's persistent group come
+        /// in at the start-up load (0x467780) and its others when it loads (0x550340), in front of them; an exterior
+        /// square's own come in when it loads (0x585B30) and its persistent ones are put in front of them after
+        /// (0x588150); each in the order the files are read (0x550500, the first file that has it, 0x550725)
+        std::uint64_t listKey(const OFWorld::WorldModel& model, ESM::RefNum ref, bool interior)
+        {
+            if (const std::uint64_t stamp = model.pushStamp(ref))
+                return (std::uint64_t(3) << 60) + stamp;
+            const OFWorld::WorldModel::FileReference file = model.fileReferenceOf(ref);
+            const bool persistent = (file.mFlags & ESM4::Rec_Persistent) != 0;
+            const std::uint64_t tier = interior ? (persistent ? 0 : 1) : (persistent ? 1 : 0);
+            return (tier << 59) + file.mOrder;
+        }
+
+        /// The persistent references of a world space as the start-up load (0x467780) lists them in its persistent
+        /// cell, the front first: the files' order backwards, with where the files put each
+        const std::vector<std::tuple<std::uint64_t, ESM::RefNum, osg::Vec3f>>& persistentOfWorld(
+            const OFWorld::ESMStore& store, const ESM::RefId& worldSpace)
+        {
+            static std::map<ESM::RefId, std::vector<std::tuple<std::uint64_t, ESM::RefNum, osg::Vec3f>>> cache;
+            const auto [it, added] = cache.try_emplace(worldSpace);
+            if (!added)
+                return it->second;
+            const OFWorld::Store<ESM4::Cell>& cells = store.get<ESM4::Cell>();
+            const auto take = [&](const auto& refs) {
+                refs.forEachPlaced([&](const auto& ref) {
+                    if ((ref.mFlags & ESM4::Rec_Persistent) == 0)
+                        return;
+                    const ESM4::Cell* cell = cells.search(ref.mParent);
+                    if (cell != nullptr && cell->isExterior() && cell->mParent == worldSpace)
+                        it->second.emplace_back(refs.fileOrder(ref.mId), ESM::RefNum(ref.mId), ref.mPos.asVec3());
+                });
+            };
+            take(store.get<ESM4::Reference>());
+            take(store.get<ESM4::ActorCharacter>());
+            take(store.get<ESM4::ActorCreature>());
+            std::sort(it->second.begin(), it->second.end(),
+                [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
+            return it->second;
+        }
+
         /// What the object-type codes (NV 0x679E00) look at in a base object
         FalloutObjectFacts objectFacts(const OFWorld::ESMStore& store, const ESM::RefId& base)
         {
@@ -1442,10 +1537,8 @@ namespace OFMechanics
             else if (package.mTargetRadius > 0.f)
                 radius = package.mTargetRadius;
             const osg::Vec3f center = mind.position();
-            // 0x8D40E0: a child (race flag 0x4 at 0x8D41F0) leaves activators, furniture and idle markers (which the
-            // engine does not place) without base flag 0x20000000 alone (0x8859E0)
-            // shortcut: the exe also takes a race whose body models have "child" in their path (0x8D4115..0x8D4178);
-            // every child race of the games has the flag
+            // 0x8D40E0: a child (by its race or the height of its 3D, actorTraitsOf) leaves activators, furniture and
+            // idle markers (which the engine does not place) without base flag 0x20000000 alone (0x8859E0)
             FalloutScript::ActorTraits traits;
             const bool child
                 = frame.mScripts->actorTraitsOf(frame.mScripts->formOfReference(mind.mPtr), traits) && traits.mChild;
@@ -1502,25 +1595,101 @@ namespace OFMechanics
                 }
                 return true;
             };
-            // 0x46F280: an interior is its own cell (0x54DA20); outside, the loaded cells of its world space whose
-            // square is nearer than the radius (0x5885F0)
-            // shortcut: the exe walks the cells in rings from the actor's and each cell's list newest first; here the
-            // engine's order of cells and references decides which of several candidates is the last
+            // 0x54DA20: a cell's list from its front (newest first), each reference strictly inside the radius (3D)
+            const OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
+            const auto walk = [&](OFWorld::CellStore& cell) {
+                std::vector<std::pair<std::uint64_t, OFWorld::Ptr>> list;
+                // a square let go keeps only what 0x5508B0 did not drop
+                const bool active = frame.mWorld.getActiveCells().contains(&cell);
+                cell.forEach([&](const OFWorld::Ptr& ptr) {
+                    const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+                    if (ref.isSet() && (active || model.keptOnUnload(ref)))
+                        list.emplace_back(listKey(model, ref, !cell.isExterior()), ptr);
+                    return true;
+                });
+                // the player is in the list of its cell too (0x93C544), where the engine keeps it apart
+                const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
+                if (player.getCell() == &cell)
+                    list.emplace_back((std::uint64_t(3) << 60) + model.playerPushStamp(), player);
+                std::stable_sort(
+                    list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+                for (const auto& [key, ptr] : list)
+                    visit(ptr);
+            };
+            // 0x46F280: an interior is its own cell only (0x46F2DF)
             if (!here->isExterior())
-                here->forEach(visit);
-            else
-                for (OFWorld::CellStore* active : frame.mWorld.getActiveCells())
+            {
+                walk(*here);
+                return found;
+            }
+            // 0x5885F0: outside, the square under the actor (trunc(x) >> 12) with no test of distance, then rings
+            // round it from 1 on: from the corner (x - r, y - r) the bottom row x up, the right column y up, the top
+            // row x down, the left column y down (8 r squares). A square is walked when it is in the world space's map
+            // (loaded) and its 2D distance to the point (0x54FB70: 0 inside, else to its edge or corner) is below the
+            // radius; a ring that walks none ends it. Then the world space's persistent cell (0x5F36F0, [ws+0x34])
+            const ESM::RefId worldSpace = here->getCell()->getWorldSpace();
+            // the world space's map has the squares loaded now and those of files that are no masters loaded before
+            // (0x585E00 destroys the others)
+            std::map<std::pair<int, int>, OFWorld::CellStore*> squares;
+            for (const ESM::RefId& id : model.loadedCells())
+                if (OFWorld::CellStore* cell = model.findCell(id, false); cell != nullptr && cell->isExterior()
+                    && cell->getCell()->getWorldSpace() == worldSpace
+                    && cell->getState() == OFWorld::CellStore::State_Loaded)
                 {
-                    if (!active->isExterior() || active->getCell()->getWorldSpace() != here->getCell()->getWorldSpace())
-                        continue;
-                    const ESM::ExteriorCellLocation index = active->getCell()->getExteriorCellLocation();
-                    const float x0 = static_cast<float>(index.mX) * 4096.f;
-                    const float y0 = static_cast<float>(index.mY) * 4096.f;
-                    const float dx = std::max({ x0 - center.x(), 0.f, center.x() - (x0 + 4096.f) });
-                    const float dy = std::max({ y0 - center.y(), 0.f, center.y() - (y0 + 4096.f) });
-                    if (dx * dx + dy * dy < radius * radius)
-                        active->forEach(visit);
+                    const ESM::ExteriorCellLocation index = cell->getCell()->getExteriorCellLocation();
+                    squares[{ index.mX, index.mY }] = cell;
                 }
+            const int cx = static_cast<int>(center.x()) >> 12;
+            const int cy = static_cast<int>(center.y()) >> 12;
+            const auto distance = [&](int x, int y) {
+                const float x0 = static_cast<float>(x) * 4096.f;
+                const float y0 = static_cast<float>(y) * 4096.f;
+                const float dx = std::max({ x0 - center.x(), 0.f, center.x() - (x0 + 4096.f) });
+                const float dy = std::max({ y0 - center.y(), 0.f, center.y() - (y0 + 4096.f) });
+                return std::sqrt(dx * dx + dy * dy);
+            };
+            if (const auto start = squares.find({ cx, cy }); start != squares.end())
+                walk(*start->second);
+            for (int r = 1;; ++r)
+            {
+                int walked = 0;
+                const auto square = [&](int x, int y) {
+                    const auto it = squares.find({ x, y });
+                    if (it != squares.end() && distance(x, y) < radius)
+                    {
+                        walk(*it->second);
+                        ++walked;
+                    }
+                };
+                for (int x = cx - r; x < cx + r; ++x)
+                    square(x, cy - r);
+                for (int y = cy - r; y < cy + r; ++y)
+                    square(cx + r, y);
+                for (int x = cx + r; x > cx - r; --x)
+                    square(x, cy + r);
+                for (int y = cy + r; y > cy - r; --y)
+                    square(cx - r, y);
+                if (walked == 0)
+                    break;
+            }
+            // the persistent cell: every persistent reference of the world space, in the order the start-up load put
+            // them in (0x467780), newest first. One whose square the engine never loaded is where its file put it; the
+            // engine loads that square's references (not the scene) to look at it when it is within the radius.
+            OFWorld::WorldModel& models = *OFBase::Environment::get().getWorldModel();
+            for (const auto& [order, ref, at] : persistentOfWorld(store, worldSpace))
+            {
+                OFWorld::Ptr ptr = models.getPtr(ref);
+                if (ptr.isEmpty())
+                {
+                    if ((at - center).length2() >= radius * radius)
+                        continue;
+                    models.getExterior(ESM::positionToExteriorCellLocation(at.x(), at.y(), worldSpace));
+                    ptr = models.getPtr(ref);
+                    if (ptr.isEmpty())
+                        continue;
+                }
+                visit(ptr);
+            }
             return found;
         }
 
@@ -1542,35 +1711,89 @@ namespace OFMechanics
             goal.mRadius = static_cast<float>(goal.mDoneRadius);
         }
 
+        /// The player as the place a cell names: its reference's form ID, which the pather takes to its space
+        ESM::RefNum playerPlace(const Frame& frame)
+        {
+            const FalloutScript::FormId form = frame.mScripts != nullptr
+                ? frame.mScripts->formOfReference(frame.mWorld.getPlayerPtr())
+                : FalloutScript::playerReference;
+            return ESM::RefNum(ESM::FormId::fromUint32(form));
+        }
+
         /// Kind 1, a cell (NV 0x675E48): the first of the cell's list at +0xAC, which every reference added to the
         /// cell goes to the front of (0x548230, 0x548740), so the last one loaded; an exterior cell with none has the
         /// corner of its square (0x675EAB), an interior one the zero vector. The PLDT radius is 0 (0x67F0A7), so the
         /// done test takes iAIDistanceRadiusMinLocation, and in that interior cell it is done at once (0x676A1E)
         /// The point of a cell (0x675E48): see cellPlace; the reference it is the place of, if any
-        std::optional<ESM::RefNum> cellPoint(const ESM4::Cell& cell, osg::Vec3f& point)
+        std::optional<ESM::RefNum> cellPoint(const Frame& frame, const ESM4::Cell& cell, osg::Vec3f& point)
         {
             const OFWorld::ESMStore& store = *OFBase::Environment::get().getESMStore();
-            // shortcut: the store keeps no load order, so the reference with the highest form ID stands for the last
-            // one the files load; one added while the game runs (a moved actor, a dropped item) would be first in the
-            // exe
-            std::optional<ESM::RefNum> last;
+            const OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
+            const bool interior = !cell.isExterior();
+            std::optional<ESM::RefNum> first;
+            std::uint64_t firstKey = 0;
             point = osg::Vec3f();
-            for (const ESM4::Reference* reference : store.get<ESM4::Reference>().getByCell(ESM::RefId(cell.mId)))
-                if (reference != nullptr && (reference->mFlags & ESM4::Rec_Deleted) == 0
-                    && (!last || reference->mId.toUint32() > last->toUint32()))
+            const auto consider = [&](ESM::RefNum ref, const osg::Vec3f& at) {
+                const std::uint64_t key = listKey(model, ref, interior);
+                if (!first || key > firstKey)
                 {
-                    last = ESM::RefNum(reference->mId);
-                    point = reference->mPos.asVec3();
+                    first = ref;
+                    firstKey = key;
+                    point = at;
                 }
-            if (!last && cell.isExterior())
+            };
+            // a loaded cell: its references as they are now, the ones moved in or made there too
+            for (OFWorld::CellStore* active : frame.mWorld.getActiveCells())
+                if (active->getCell()->getId() == ESM::RefId(cell.mId))
+                {
+                    active->forEach([&](const OFWorld::Ptr& ptr) {
+                        if (ptr.getCellRef().getRefNum().isSet())
+                            consider(ptr.getCellRef().getRefNum(), ptr.getRefData().getPosition().asVec3());
+                        return true;
+                    });
+                    // the player went to the front of its cell's list when it came in (0x93C544); the engine keeps it
+                    // out of the cell's own lists
+                    const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
+                    if (player.getCell() == active
+                        && (!first || (std::uint64_t(3) << 60) + model.playerPushStamp() > firstKey))
+                    {
+                        first = playerPlace(frame);
+                        firstKey = (std::uint64_t(3) << 60) + model.playerPushStamp();
+                        point = player.getRefData().getPosition().asVec3();
+                    }
+                    if (!first && cell.isExterior()) // 0x675EAB: the corner of an empty square
+                        point = osg::Vec3f(
+                            static_cast<float>(cell.mX) * 4096.f, static_cast<float>(cell.mY) * 4096.f, 0.f);
+                    return first;
+                }
+            // a cell loaded before and let go keeps what 0x5508B0 did not drop (persistent references and those of
+            // files that are no masters), in its order; an exterior square of a master file was destroyed (0x585E00)
+            if (model.wasLoaded(ESM::RefId(cell.mId)))
+                if (OFWorld::CellStore* kept = model.findCell(ESM::RefId(cell.mId), false);
+                    kept != nullptr && kept->getState() == OFWorld::CellStore::State_Loaded)
+                {
+                    kept->forEach([&](const OFWorld::Ptr& ptr) {
+                        const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+                        if (ref.isSet() && model.keptOnUnload(ref))
+                            consider(ref, ptr.getRefData().getPosition().asVec3());
+                        return true;
+                    });
+                    if (!first && cell.isExterior())
+                        point = osg::Vec3f(
+                            static_cast<float>(cell.mX) * 4096.f, static_cast<float>(cell.mY) * 4096.f, 0.f);
+                    return first;
+                }
+            // a cell never loaded: an interior has the persistent references the start-up load put in it (0x467780);
+            // an exterior square's list fills only when it loads (0x585B30, 0x588150)
+            if (interior)
+                forEachReference(
+                    store, ESM::RefId(cell.mId), [&](ESM::FormId id, std::uint32_t flags, const ESM::Position& pos) {
+                        if ((flags & ESM4::Rec_Deleted) == 0 && (flags & ESM4::Rec_Persistent) != 0)
+                            consider(ESM::RefNum(id), pos.asVec3());
+                    });
+            if (!first && cell.isExterior())
                 point = osg::Vec3f(static_cast<float>(cell.mX) * 4096.f, static_cast<float>(cell.mY) * 4096.f, 0.f);
-            if (last)
-            {
-                const OFWorld::Ptr reference = OFBase::Environment::get().getWorldModel()->getPtr(*last);
-                if (!reference.isEmpty())
-                    point = reference.getRefData().getPosition().asVec3();
-            }
-            return last;
+            return first;
         }
 
         /// NV 0x675DE0, the point of a package's place by its kind ([pkg+0x2C], 0x678CA0); none when the reference it
@@ -1590,7 +1813,7 @@ namespace OFMechanics
                     osg::Vec3f point;
                     if (const ESM4::Cell* cell = OFBase::Environment::get().getESMStore()->get<ESM4::Cell>().search(
                             ESM::RefId(ESM::FormId::fromUint32(package.mLocation.location))))
-                        cellPoint(*cell, point);
+                        cellPoint(frame, *cell, point);
                     return point;
                 }
                 case ESM4::Location_None: // 0x675E0E, 0x56ADD0
@@ -1639,10 +1862,12 @@ namespace OFMechanics
                 stayDone(frame, package, goal, std::nullopt, 0);
                 return true;
             }
-            const std::optional<ESM::RefNum> last = cellPoint(*cell, goal.mCenter);
+            const std::optional<ESM::RefNum> last = cellPoint(frame, *cell, goal.mCenter);
             if (last)
             {
-                const OFWorld::Ptr reference = OFBase::Environment::get().getWorldModel()->getPtr(*last);
+                const OFWorld::Ptr reference = *last == playerPlace(frame)
+                    ? frame.mWorld.getPlayerPtr()
+                    : OFBase::Environment::get().getWorldModel()->getPtr(*last);
                 {
                     // the pather routes a place in another space through its doors (0x6C9B20)
                     if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
@@ -3146,19 +3371,42 @@ namespace OFMechanics
 
     namespace
     {
+        /// NV 0x6777B0 for a Find package (type 0): row 0, TRAVEL alone, when it has no target (PTDT) and its PLDT
+        /// radius is 0 (else row 1), or when its target names nothing (a reference or object that is not there, the
+        /// code 0, a kind past 2: the row stays -1, and 0x6777B0's caller makes it 0); every other row has a step after
+        /// TRAVEL
+        bool findRowIsTravelOnly(const ESM4::AIPackage& package)
+        {
+            if (package.mData.type != ESM4::Package_Find)
+                return false;
+            const int kind = package.mTarget.type;
+            if (kind == 0xff)
+                return package.mLocation.radius == 0;
+            const ESM::FormId form = ESM::FormId::fromUint32(package.mTarget.target);
+            const OFWorld::ESMStore& store = *OFBase::Environment::get().getESMStore();
+            if (kind == 0) // a reference
+                return form.isZeroOrUnset()
+                    || (store.get<ESM4::Reference>().search(form) == nullptr
+                        && store.get<ESM4::ActorCharacter>().search(form) == nullptr
+                        && store.get<ESM4::ActorCreature>().search(form) == nullptr);
+            if (kind == 1) // an object
+                return form.isZeroOrUnset() || store.find(ESM::RefId(form)) == 0;
+            if (kind == 2)
+                return package.mTarget.target == 0;
+            return true;
+        }
+
         /// NV 0x8E5E90 at 0x8E6B49 to 0x8E6F1C: the TRAVEL step of a package whose mover failed ([mover+0x70],
         /// 0x915EF0) stops the mover and goes on to the next step of its row (0x288 = 0x91ECF0 adds 1), unless the
         /// package has the PKDT flag 0x2, or 0x4 with the type Travel ([pkg+0x1C] 0x8B1FF0, 0x67EFD0; [pkg+0x20] 6):
         /// then it keeps the step and asks again. Travel's row 0 has only TRAVEL, so the next step is its end (DONE);
         /// every other row goes on with its next step where the actor stands. True when it goes on.
-        /// shortcut: a Find package's row (0 to 3) hangs on its data (0x6777B0 type 0, not read); it is taken to have a
-        /// step after TRAVEL, as rows 1 to 3 do
         bool travelFailed(const Frame& frame, FalloutActors::Mind& mind)
         {
             const ESM4::AIPackage* package = mind.mPackage;
             if (package == nullptr)
                 return false;
-            const bool travel = package->mData.type == ESM4::Package_Travel;
+            const bool travel = package->mData.type == ESM4::Package_Travel || findRowIsTravelOnly(*package);
             const bool keeps = (package->mData.flags & 0x2u) != 0 || ((package->mData.flags & 0x4u) != 0 && travel);
             Log(hasEvents(*package) ? Debug::Info : Debug::Verbose)
                 << "Package " << package->mEditorId << " of " << mind.mPtr.getCellRef().getRefId()

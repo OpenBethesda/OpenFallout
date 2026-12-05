@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <tuple>
+#include <type_traits>
 
 #include <components/debug/debuglog.hpp>
 
@@ -286,6 +287,14 @@ namespace OFWorld
                         reader.getRecordData();
                         T value;
                         value.load(reader);
+                        if constexpr (std::is_base_of_v<ESM4RefsStore<T>, Store<T>>)
+                        {
+                            // one sequence for the three kinds of references, which a cell's group mixes
+                            static std::uint64_t sequence = 0;
+                            store.noteFile(value.mId, ++sequence, reader.isMasterFile());
+                        }
+                        if constexpr (std::is_same_v<T, ESM4::Cell>)
+                            store.noteFromMasterFile(value.mId, reader.isMasterFile());
                         store.insertStatic(value);
                         return true;
                     }

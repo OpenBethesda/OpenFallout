@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <components/esm/exteriorcelllocation.hpp>
 #include <components/misc/algorithm.hpp>
@@ -103,8 +104,52 @@ namespace OFWorld
 
         bool readRecord(ESM::ESMReader& reader, uint32_t type);
 
+        /// A reference made, or moved into another cell, while the game runs goes to the front of its cell's list of
+        /// references (FalloutNV.exe 0x548230: 0x4698A0 at 0x469EBA, 0x573800 at 0x5739C5 / 0x573B4A); the stamps tell
+        /// in which order that happened, a later one higher; 0 for one that never was
+        void notePushed(ESM::RefNum ref) { mPushStamps[ref] = ++mLastPush; }
+        std::uint64_t pushStamp(ESM::RefNum ref) const
+        {
+            const auto it = mPushStamps.find(ref);
+            return it == mPushStamps.end() ? 0 : it->second;
+        }
+        /// The player goes to the front of the list of each cell it comes into, once that cell has loaded (0x93C544,
+        /// a border 0x86FB48)
+        void notePlayerPushed() { mPlayerPush = ++mLastPush; }
+        std::uint64_t playerPushStamp() const { return mPlayerPush; }
+
+        /// What the content files say of a reference: its flags, its place in the order they are read (0 for one made
+        /// while the game runs), whether its last file is a master (ESM) file and the cell they put it in
+        struct FileReference
+        {
+            std::uint32_t mFlags = 0;
+            std::uint64_t mOrder = 0;
+            bool mFromMaster = false;
+            ESM::RefId mCell;
+        };
+        FileReference fileReferenceOf(ESM::RefNum ref) const;
+        /// FalloutNV.exe 0x5508B0: a cell that is let go keeps a reference that is persistent, or of a file that is no
+        /// master; it drops the others (one made while the game runs has no file)
+        bool keptOnUnload(ESM::RefNum ref) const;
+        /// Whether the scene has loaded the cell before (its list then is what 0x5508B0 left of it)
+        bool wasLoaded(const ESM::RefId& cell) const { return mLoadedCells.contains(cell); }
+        /// The cells loaded now and the ones let go that kept their lists
+        const std::unordered_set<ESM::RefId>& loadedCells() const { return mLoadedCells; }
+        /// A cell the scene loads: the second time on, the references 0x5508B0 dropped are made again at the front in
+        /// the order of the files (0x550500), and outside, the persistent references of the square after them
+        /// (0x588150); an exterior square of a master file was destroyed (0x585E00) and loads as new
+        void noteCellLoaded(CellStore& cell);
+        /// A cell the scene lets go: an exterior square of a master file is destroyed with its list (0x585E00,
+        /// 0x54CD20)
+        void noteCellUnloaded(CellStore& cell);
+
     private:
         struct GetCellStoreCallback;
+
+        std::unordered_map<ESM::RefNum, std::uint64_t> mPushStamps;
+        std::uint64_t mLastPush = 0;
+        std::uint64_t mPlayerPush = 0;
+        std::unordered_set<ESM::RefId> mLoadedCells;
 
         PtrRegistry mPtrRegistry; // defined before mCells because during destruction it should be the last
 

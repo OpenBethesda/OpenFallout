@@ -2,6 +2,7 @@
 #define GAME_MWWORLD_WORLDIMP_H
 
 #include <memory>
+#include <optional>
 
 #include <osg/Timer>
 #include <osg/ref_ptr>
@@ -429,6 +430,7 @@ namespace OFWorld
         bool isUnderwater(const OFWorld::ConstPtr& object, const float heightRatio) const override;
         bool isWading(const OFWorld::ConstPtr& object) const override;
         bool isOnGround(const OFWorld::Ptr& ptr) const override;
+        std::optional<bool> touchesElevator(const OFWorld::Ptr& ptr) const override;
         bool touchedActor(const OFWorld::Ptr& ptr) const override;
         int getFloorMaterial(const OFWorld::ConstPtr& actor, bool& stairs) const override;
 

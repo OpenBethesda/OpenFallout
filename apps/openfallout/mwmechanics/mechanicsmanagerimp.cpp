@@ -72,7 +72,10 @@ namespace OFMechanics
         mProcessLists.updateBodies(
             duration, paused, [this](const OFWorld::Ptr& ptr) { return mFalloutActors.isThrown(ptr); });
         if (!paused)
+        {
             mFalloutActors.placeDoorFollowers();
+            mFalloutActors.playerOnElevator();
+        }
         if (!paused && mAI)
             mFalloutActors.update(duration, mProcessLists);
         if (mAI)

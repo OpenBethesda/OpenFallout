@@ -255,6 +255,10 @@ namespace OFPhysics
         bool getLineOfSight(const OFWorld::ConstPtr& actor1, const OFWorld::ConstPtr& actor2) const override;
 
         bool isOnGround(const OFWorld::Ptr& actor);
+        /// The contacts of the actor's body within the character proxy's keep-contact tolerance (0.1 Havok units,
+        /// hkpCharacterProxyCinfo +0x28 from 0x101E2BC at 0xC6CDFC): whether one is on the Havok material ELEVATOR (15)
+        /// by NifBullet::setContactMaterials; none when there is no contact
+        std::optional<bool> touchesElevator(const OFWorld::ConstPtr& actor) const;
 
         bool canMoveToWaterSurface(const OFWorld::ConstPtr& actor, const float waterlevel);
 

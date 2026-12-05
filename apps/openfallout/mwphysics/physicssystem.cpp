@@ -12,6 +12,7 @@
 
 #include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
 #include <BulletCollision/CollisionDispatch/btCollisionObject.h>
+#include <BulletCollision/CollisionDispatch/btCollisionObjectWrapper.h>
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 #include <BulletCollision/CollisionDispatch/btDefaultCollisionConfiguration.h>
 #include <BulletCollision/CollisionShapes/btBoxShape.h>
@@ -36,6 +37,8 @@
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/conversion.hpp>
+#include <components/nifbullet/havokshape.hpp>
+#include <components/resource/bulletshape.hpp>
 #include <components/resource/bulletshapemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
@@ -59,6 +62,7 @@
 
 #include "actor.hpp"
 #include "collisiontype.hpp"
+#include "constants.hpp"
 
 #include "closestnotmerayresultcallback.hpp"
 #include "contacttestresultcallback.hpp"
@@ -302,6 +306,73 @@ namespace OFPhysics
     {
         Actor* physactor = getActor(actor);
         return physactor && physactor->getOnGround() && physactor->getCollisionMode();
+    }
+
+    namespace
+    {
+        // The material NifBullet::setContactMaterials put on the shape a contact is on: up the wrappers from the leaf
+        // (the triangle) to the mesh, whose triangle is `index`
+        std::uint8_t contactMaterialOf(const btCollisionObjectWrapper* wrapper, int index)
+        {
+            for (const btCollisionObjectWrapper* at = wrapper; at != nullptr; at = at->m_parent)
+            {
+                const btCollisionShape* shape = at->getCollisionShape();
+                if (shape->getShapeType() == SCALED_TRIANGLE_MESH_SHAPE_PROXYTYPE)
+                    shape = static_cast<const btScaledBvhTriangleMeshShape*>(shape)->getChildShape();
+                if (const auto* mesh = dynamic_cast<const Resource::TriangleMeshShape*>(shape))
+                {
+                    const std::vector<std::uint8_t>& materials = mesh->mContactMaterials;
+                    if (materials.size() == 1)
+                        return materials.front();
+                    if (index >= 0 && static_cast<std::size_t>(index) < materials.size())
+                        return materials[index];
+                    return NifBullet::sNoContactMaterial;
+                }
+                if (shape->getShapeType() == BOX_SHAPE_PROXYTYPE && shape->getUserIndex() >= 0)
+                    return static_cast<std::uint8_t>(shape->getUserIndex());
+                if (shape->isCompound())
+                    break;
+            }
+            return NifBullet::sNoContactMaterial;
+        }
+
+        struct ElevatorContacts : public btCollisionWorld::ContactResultCallback
+        {
+            const btCollisionObject* mMe;
+            bool mAny = false;
+            bool mElevator = false;
+
+            explicit ElevatorContacts(const btCollisionObject* me)
+                : mMe(me)
+            {
+            }
+
+            btScalar addSingleResult(btManifoldPoint&, const btCollisionObjectWrapper* wrap0, int, int index0,
+                const btCollisionObjectWrapper* wrap1, int, int index1) override
+            {
+                const bool first = wrap0->getCollisionObject() == mMe;
+                mAny = true;
+                if (contactMaterialOf(first ? wrap1 : wrap0, first ? index1 : index0) == 15) // ELEVATOR
+                    mElevator = true;
+                return 0.f;
+            }
+        };
+    }
+
+    std::optional<bool> PhysicsSystem::touchesElevator(const OFWorld::ConstPtr& actor) const
+    {
+        const Actor* physactor = getActor(actor);
+        if (physactor == nullptr || !physactor->getCollisionMode())
+            return std::nullopt;
+        btCollisionObject* me = physactor->getCollisionObject();
+        ElevatorContacts contacts(me);
+        contacts.m_collisionFilterGroup = me->getBroadphaseHandle()->m_collisionFilterGroup;
+        contacts.m_collisionFilterMask = me->getBroadphaseHandle()->m_collisionFilterMask;
+        contacts.m_closestDistanceThreshold = static_cast<btScalar>(0.1 * sHavokUnit);
+        mTaskScheduler->contactTest(me, contacts);
+        if (!contacts.mAny)
+            return std::nullopt;
+        return contacts.mElevator;
     }
 
     bool PhysicsSystem::canMoveToWaterSurface(const OFWorld::ConstPtr& actor, const float waterlevel)

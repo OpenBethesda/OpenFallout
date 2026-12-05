@@ -2,6 +2,7 @@
 #include "falloutlaw.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -111,6 +112,25 @@ namespace OFScript
 {
     namespace
     {
+        /// NV 0x8D40E0 (Character vfunc 0x1A0): a child by its race, the flag 0x4 ([race+0x70], 0x8D41F0), or a body
+        /// model of its sex (0x87F4C0) among the upper body and the two hands (INDX 0 to 2 after NAM1, 0x613A20) whose
+        /// path has "child" in it, in any case (0x4B75A0 with 0x1086F50); a creature has no race (vfunc 0x37C)
+        bool raceIsChild(const ESM4::Race& race, bool female)
+        {
+            if ((race.mRaceFlags & 0x4) != 0)
+                return true;
+            const std::vector<ESM4::Race::BodyPart>& parts = female ? race.mBodyPartsFemale : race.mBodyPartsMale;
+            for (std::size_t i = 0; i < 3 && i < parts.size(); ++i)
+            {
+                std::string path = parts[i].mesh;
+                std::transform(path.begin(), path.end(), path.begin(),
+                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (path.find("child") != std::string::npos)
+                    return true;
+            }
+            return false;
+        }
+
         constexpr std::string_view newVegasMaster = "falloutnv.esm";
         constexpr std::string_view fallout3Master = "fallout3.esm";
 
@@ -5216,8 +5236,23 @@ namespace OFScript
     {
         FalloutScript::ActorTraits found;
         const bool known = traitsOfRecord(reference, found);
+        // NV 0x8D40E0 with 0 (IsChild 0x59F940, the object scan 0x46F280): a character that is no child by its race
+        // and has 3D is one when the BSBound of its 3D root is below 110 high (0x8853A0 over the scale 0x567400). With
+        // no BSBound both corners are the same vector (0x56FB75, 0x56FC08), so the height is 0.
+        const auto byHeight = [&](FalloutScript::ActorTraits& result) {
+            if (result.mChild || result.mCreature)
+                return;
+            const OFWorld::Ptr ptr = findReference(reference);
+            if (ptr.isEmpty() || !ptr.isInCell() || ptr.getRefData().getBaseNode() == nullptr)
+                return;
+            const std::optional<FalloutScript::CharacterBody::Bound> bound = OFClass::ESM4Impl::skeletonBound(ptr);
+            const double height = bound ? 2.0 * bound->mHalfExtents.mZ : 0.0;
+            result.mChild = height < 110.0;
+        };
         if (reference != mPlayer)
         {
+            if (known)
+                byHeight(found);
             traits = found;
             return known;
         }
@@ -5227,6 +5262,8 @@ namespace OFScript
         const FalloutScript::FormId race = mChargen.race();
         if (!female && race == 0)
         {
+            if (known)
+                byHeight(found);
             traits = found;
             return known;
         }
@@ -5238,8 +5275,9 @@ namespace OFScript
         {
             if (const FalloutScript::FormId voice = numberOf(record->mDefaultVoice[found.mFemale ? 1 : 0]))
                 found.mVoice = voice;
-            found.mChild = (record->mRaceFlags & 0x4) != 0;
+            found.mChild = raceIsChild(*record, found.mFemale);
         }
+        byHeight(found);
         traits = found;
         return true;
     }
@@ -5299,7 +5337,7 @@ namespace OFScript
         {
             if (found.mVoice == 0)
                 found.mVoice = numberOf(race->mDefaultVoice[female ? 1 : 0]);
-            found.mChild = !found.mCreature && (race->mRaceFlags & 0x4) != 0;
+            found.mChild = !found.mCreature && raceIsChild(*race, female);
         }
         found.mFemale = female;
         traits = found;

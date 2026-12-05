@@ -5,6 +5,7 @@
 
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string_view>
@@ -368,6 +369,9 @@ namespace OFBase
         virtual bool isUnderwater(const OFWorld::CellStore* cell, const osg::Vec3f& pos) const = 0;
         virtual bool isUnderwater(const OFWorld::ConstPtr& object, const float heightRatio) const = 0;
         virtual bool isOnGround(const OFWorld::Ptr& ptr) const = 0;
+        /// Whether the actor's body touches a surface of the Havok material ELEVATOR (15), none when it touches nothing
+        /// (FalloutNV.exe 0xC6E980 over the controller's contacts, 0xC6EA84)
+        virtual std::optional<bool> touchesElevator(const OFWorld::Ptr& ptr) const = 0;
         /// The actor's body ran into another actor in its last step of the physics
         virtual bool touchedActor(const OFWorld::Ptr& ptr) const = 0;
 

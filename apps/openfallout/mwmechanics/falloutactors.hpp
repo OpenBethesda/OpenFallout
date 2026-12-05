@@ -101,6 +101,9 @@ namespace OFMechanics
         void playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId cell, const ESM::Position& destination);
         /// When the player's load has ended, those actors are put where the player is (NV 0x973DE0)
         void placeDoorFollowers();
+        /// The player's update (NV 0x93F3F8 to 0x93F448): standing on the Havok material ELEVATOR puts its followers by
+        /// it, once each time it steps on
+        void playerOnElevator();
 
         /// What the game keeps of one actor
         struct Mind;
@@ -138,6 +141,13 @@ namespace OFMechanics
         };
         std::vector<DoorFollower> mDoorFollowers;
         const OFWorld::CellStore* mDoorFrom = nullptr;
+        /// NV 0x973DE0's choice of the actors that go with the player, each with its line
+        std::vector<DoorFollower> takeFollowers() const;
+        /// NV 0x973DE0's move of them to the player; `door` for the pass after a load door (0x93C07C)
+        void placeFollowers(const std::vector<DoorFollower>& followers, bool door);
+        /// The controller's flag 0x20000 (a contact on ELEVATOR) and [player+0x205] (the pass ran for it)
+        bool mElevatorFlag = false;
+        bool mElevatorPlaced = false;
     };
 }
 

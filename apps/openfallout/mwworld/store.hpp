@@ -302,6 +302,18 @@ namespace OFWorld
         ESM4::Cell* insertStatic(const ESM4::Cell& item);
         void insertCell(ESM4::Cell* cell);
         void clearDynamic() override;
+
+        /// Whether the last file that has the cell is a master (ESM) file: such an exterior square is destroyed when
+        /// it is let go (FalloutNV.exe 0x585E00), another is kept
+        void noteFromMasterFile(ESM::RefId id, bool fromMaster) { mFromMaster[id] = fromMaster; }
+        bool fromMasterFile(ESM::RefId id) const
+        {
+            const auto it = mFromMaster.find(id);
+            return it != mFromMaster.end() && it->second;
+        }
+
+    private:
+        std::unordered_map<ESM::RefId, bool> mFromMaster;
     };
 
     template <>
@@ -567,8 +579,31 @@ namespace OFWorld
             return it->second;
         }
 
+        /// The place of the reference in the order the content files are read, by the first file that has it: a
+        /// later file's copy is not loaded again (FalloutNV.exe 0x550725), so it keeps its place in the cell's list
+        /// Whether the last file that has it is a master (ESM) file is noted too: a cell that is let go drops the
+        /// references that are not persistent and come from a master file (0x5508B0)
+        void noteFile(ESM::FormId id, std::uint64_t order, bool fromMaster)
+        {
+            mFileOrder.emplace(id, order);
+            mFromMaster[id] = fromMaster;
+        }
+        bool fromMasterFile(ESM::FormId id) const
+        {
+            const auto it = mFromMaster.find(id);
+            return it != mFromMaster.end() && it->second;
+        }
+        /// 0 for one the files do not have
+        std::uint64_t fileOrder(ESM::FormId id) const
+        {
+            const auto it = mFileOrder.find(id);
+            return it == mFileOrder.end() ? 0 : it->second;
+        }
+
     private:
         std::unordered_map<ESM::RefId, std::vector<T*>> mPerCellReferences;
+        std::unordered_map<ESM::FormId, std::uint64_t> mFileOrder;
+        std::unordered_map<ESM::FormId, bool> mFromMaster;
     };
 
     template <>
