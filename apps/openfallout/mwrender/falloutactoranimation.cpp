@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1352,8 +1353,9 @@ namespace OFRender
         // The up part of the spine bone's Y and Z axes in the world (IsFacingUp and IsLeftUp, which read
         // the entries [2][1] and [2][2] of the bone's world rotation; the loader keeps the rotation transposed, so the
         // axis image of the matrix in the row convention is the column of the games' matrix)
-        float spineY = 0.f;
-        float spineZ = 0.f;
+        // NaN when there is no bone of the spine: NV 0x5A078B answers 1 for IsFacingUp and IsLeftUp then
+        float spineY = std::numeric_limits<float>::quiet_NaN();
+        float spineZ = spineY;
         if (mObjectRoot != nullptr)
         {
             if (!mSpineSearched)
@@ -1373,6 +1375,8 @@ namespace OFRender
             }
             if (mSpineNode != nullptr)
             {
+                spineY = 0.f;
+                spineZ = 0.f;
                 // (the whole way to the world: a body that lies down by the tilt of its placement turns the bone as well as
                 // one whose animation lies it down; the heading of the character does not change a height)
                 const osg::NodePathList paths = mSpineNode->getParentalNodePaths();
