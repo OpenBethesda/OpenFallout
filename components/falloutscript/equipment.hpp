@@ -108,8 +108,8 @@ namespace FalloutScript
 
         /// The player, whom SetPCCanUsePowerArmor is about
         void setPlayer(FormId player) { mPlayer = player; }
-        /// SetPCCanUsePowerArmor (NV 0x5DC6A0: [player+0x7C7]); false for a new game and after a load, as the exe's
-        /// player starts with it and its reset clears it (0x938FC8, 0x95CB63) and no save holds it
+        /// SetPCCanUsePowerArmor (NV 0x5DC6A0: [player+0x7C7]); false for a new game (0x938FC8, 0x95CB63), and the
+        /// save keeps it (written 0x959798, read back 0x95AA52)
         void setPowerArmorTraining(bool can);
         bool powerArmorTraining() const;
         /// What the host does when EquipItem refuses power armor to the player: the exe shows sCantEquipPowerArmor

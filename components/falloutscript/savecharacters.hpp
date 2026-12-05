@@ -28,8 +28,8 @@ namespace FalloutScript
     void writeActors(ActorState& state, SaveWriter& out);
     void readActors(ActorState& state, SaveReader& in, std::uint32_t version);
 
-    /// What each character holds in its hands and wears
-    constexpr std::uint32_t equipmentSectionVersion = 1;
+    /// What each character holds in its hands and wears. Version 2 keeps whether the player may wear power armor.
+    constexpr std::uint32_t equipmentSectionVersion = 2;
     void writeEquipment(Equipment& equipment, SaveWriter& out);
     void readEquipment(Equipment& equipment, SaveReader& in, std::uint32_t version);
 

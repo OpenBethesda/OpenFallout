@@ -218,9 +218,11 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.boolean(change.mWorn);
             }
+            // The exe saves the byte at player+0x7C7 too (0x959798) and reads it back from save version 0x10 (0x95AA52)
+            out.boolean(equipment.mPowerArmorTraining);
         }
 
-        static void read(Equipment& equipment, SaveReader& in, std::uint32_t)
+        static void read(Equipment& equipment, SaveReader& in, std::uint32_t version)
         {
             std::map<FormId, Equipment::Worn> all;
             const std::size_t count = in.count(18);
@@ -250,10 +252,12 @@ namespace FalloutScript
                 if (actor && item)
                     changes.push_back({ *actor, *item, worn });
             }
+            const bool powerArmorTraining = version >= 2 && in.boolean();
 
             const std::lock_guard lock(equipment.mMutex);
             equipment.mWorn = std::move(all);
             equipment.mChanges = std::move(changes);
+            equipment.mPowerArmorTraining = powerArmorTraining;
         }
     };
 
