@@ -276,7 +276,13 @@ namespace FalloutScript
         bool deadLocked(FormId actor) const;
         std::map<FormId, FormId> mKillers;
         std::map<FormId, int> mKillingLimbs;
-        std::map<FormId, std::int16_t> mDeadCounts;
+        /// Mutable since the count of an old save is made the first time it is asked for (settleDeadCounts)
+        mutable std::map<FormId, std::int16_t> mDeadCounts;
+        /// A save of version 2 or older: the actors that were dead in it, counted by their base forms once the objects
+        /// made during play are back (the references load after the actors)
+        mutable std::vector<FormId> mDeadToCount;
+        /// Counts mDeadToCount into mDeadCounts (the caller holds the lock)
+        void settleDeadCounts() const;
         std::vector<Death> mDeaths;
         std::vector<ItemChange> mChanges;
         std::function<void(FormId)> mDeathListener;

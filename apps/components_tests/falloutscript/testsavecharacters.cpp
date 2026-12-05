@@ -67,9 +67,13 @@ namespace
     public:
         bool initialItems(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
         bool initialFactions(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
+        /// The objects made during play whose base forms are known (a loaded game knows them after its references)
+        std::map<FormId, FormId> mMade;
+
         bool baseFormOf(FormId reference, FormId& base) override
         {
-            base = reference == raider ? weapon : 0;
+            const auto made = mMade.find(reference);
+            base = reference == raider ? weapon : made != mMade.end() ? made->second : 0;
             return base != 0;
         }
         bool itemInfo(FormId item, ItemInfo& info) override
@@ -175,6 +179,35 @@ namespace
         EXPECT_EQ(deaths[0].mActor, raider);
         EXPECT_EQ(deaths[0].mKiller, guard);
         EXPECT_EQ(deaths[0].mWeapon, 0u);
+    }
+
+    // The objects made during play come back with the references, after the actors: an old save counts its dead then
+    TEST(FalloutScriptSaveCharactersTest, an_old_save_counts_a_dead_made_during_play_once_its_base_is_back)
+    {
+        constexpr FormId made = 0xFF000801;
+        SaveWriter out;
+        out.count(0); // no holders
+        out.count(1); // dead
+        out.form(made);
+        out.count(0); // start known
+        out.count(0); // killers
+        out.count(0); // limbs
+        out.count(0); // deaths
+        out.count(0); // item changes
+        Records records;
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, 2);
+        EXPECT_TRUE(in.atEnd());
+        records.mMade[made] = weapon;
+        EXPECT_EQ(loaded.deadCount(weapon), 1);
+        // and the count is saved with the new version
+        SaveWriter again;
+        FalloutScript::writeActors(loaded, again);
+        ActorState reloaded(records);
+        SaveReader back(again.bytes());
+        FalloutScript::readActors(reloaded, back, FalloutScript::actorsSectionVersion);
+        EXPECT_EQ(reloaded.deadCount(weapon), 1);
     }
 
     // The count of the dead of each form (GetDeadCount) is kept, and stays when the one that died comes back

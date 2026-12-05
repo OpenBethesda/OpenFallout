@@ -127,6 +127,7 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.i32(change.mCount);
             }
+            state.settleDeadCounts();
             out.count(state.mDeadCounts.size());
             for (const auto& [base, count] : state.mDeadCounts)
             {
@@ -189,6 +190,7 @@ namespace FalloutScript
             }
             // (version 2 and older counted the dead that were dead at the time of the question)
             std::map<FormId, std::int16_t> deadCounts;
+            std::vector<FormId> deadToCount;
             if (version >= 3)
             {
                 const std::size_t countCount = in.count(8);
@@ -202,13 +204,9 @@ namespace FalloutScript
             }
             else
             {
-                // An older save gets the count it answered then: its dead, by base form
-                for (const FormId actor : dead)
-                {
-                    FormId base = 0;
-                    if (state.mRecords.baseFormOf(actor, base))
-                        ++deadCounts[base];
-                }
+                // An older save gets the count it answered then: its dead, by base form, counted when first asked
+                // for, since the objects made during play are not back before the references load
+                deadToCount.assign(dead.begin(), dead.end());
             }
 
             const std::lock_guard lock(state.mMutex);
@@ -220,6 +218,7 @@ namespace FalloutScript
             state.mDeaths = std::move(deaths);
             state.mChanges = std::move(changes);
             state.mDeadCounts = std::move(deadCounts);
+            state.mDeadToCount = std::move(deadToCount);
         }
     };
 

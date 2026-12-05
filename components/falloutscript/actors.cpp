@@ -47,6 +47,7 @@ namespace FalloutScript
         mKillers.clear();
         mKillingLimbs.clear();
         mDeadCounts.clear();
+        mDeadToCount.clear();
         mDeaths.clear();
         mChanges.clear();
     }
@@ -450,6 +451,7 @@ namespace FalloutScript
                 // One that starts dead is dead already
                 if (deadLocked(actor) || !mDead.insert(actor).second)
                     return false;
+                settleDeadCounts();
                 FormId base = 0;
                 if (mRecords.baseFormOf(actor, base))
                 {
@@ -565,9 +567,24 @@ namespace FalloutScript
         return mRecords.baseFormOf(reference, base);
     }
 
+    void ActorState::settleDeadCounts() const
+    {
+        for (const FormId actor : mDeadToCount)
+        {
+            FormId base = 0;
+            if (mRecords.baseFormOf(actor, base))
+            {
+                std::int16_t& count = mDeadCounts[base];
+                count = static_cast<std::int16_t>(count + 1);
+            }
+        }
+        mDeadToCount.clear();
+    }
+
     int ActorState::deadCount(FormId base) const
     {
         const std::lock_guard lock(mMutex);
+        settleDeadCounts();
         const auto found = mDeadCounts.find(base);
         return found == mDeadCounts.end() ? 0 : found->second;
     }
