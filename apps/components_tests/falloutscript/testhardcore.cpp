@@ -97,7 +97,7 @@ namespace
         }
 
         double level(int value) { return mValues.current(player, value); }
-        void raise(int value, double amount) { mValues.addBase(player, value, amount, 0.0); }
+        void raise(int value, double amount) { mValues.damage(player, value, amount); }
     };
 
     TEST(FalloutScriptHardcoreTest, the_needs_go_up_by_whole_intervals_of_the_scaled_rates_and_the_rest_is_dropped)
@@ -272,6 +272,32 @@ namespace
         setup.mNeeds.sleepHour(player, 60);
         EXPECT_EQ(setup.level(sleepiness), 0);
         setup.mNeeds.sleepHour(0, 60);
+    }
+
+    TEST(FalloutScriptHardcoreTest, time_adds_to_the_damage_while_sleep_and_the_reset_take_off_the_modifier)
+    {
+        // FalloutNV.exe: the tick is actor vfunc 0x3B0 (0x969D8E, the damage), sleep and the reset are vfunc 0x3A4
+        // (0x94E134, 0x969F18: the modifier that stays); none of them touches the base
+        Fixture setup;
+        setup.mNeeds.update(player, 1000, 30, false);
+        setup.mNeeds.update(player, 1060, 30, false);
+        EXPECT_EQ(setup.level(sleepiness), 2);
+        EXPECT_EQ(setup.mValues.base(player, sleepiness), 0);
+        EXPECT_EQ(setup.mValues.modifier(player, sleepiness), 0);
+
+        setup.mNeeds.sleepHour(player, 60);
+        EXPECT_EQ(setup.level(sleepiness), 0);
+        EXPECT_EQ(setup.mValues.modifier(player, sleepiness), -2);
+        // A level below none (a script's ModActorValue) comes back up to none: -min(current, amount) has no guard
+        setup.mValues.modify(player, sleepiness, -5);
+        setup.mNeeds.sleepHour(player, 60);
+        EXPECT_EQ(setup.level(sleepiness), 0);
+
+        setup.raise(dehydration, 30);
+        setup.mNeeds.reset(player);
+        EXPECT_EQ(setup.level(dehydration), 0);
+        EXPECT_EQ(setup.mValues.modifier(player, dehydration), -42);
+        EXPECT_EQ(setup.mValues.base(player, dehydration), 0);
     }
 
     TEST(FalloutScriptHardcoreTest, the_end_of_the_mode_takes_the_stages_off_and_starts_counting_over)
