@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a measured round action starts while a message box can still be open.
-
-A box pauses the world. A jump, a drop, a crouch or an activation that starts under one is measured wrong or lost.
-The round helpers own that wait: r.s4jump, r.s4drop, r.crouch and r.activate call r.settle(3, 30) before they touch
-the world. A scenario that settles itself is the copy of a fix that already had to be repeated
-(b2d13eea31, 3fca50c092, 2247389564).
+"""Fail when r.s4jump, r.s4drop, r.crouch or r.activate reaches the world before r.settle(3, 30).
 
     python3 scripts/openfallout/check_measured_action.py
 
@@ -17,7 +12,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORLD = ROOT / "scripts" / "openfallout" / "round" / "scripts" / "roundworld.lua"
 
-# The world action each helper must not reach before it has settled. The first of these texts in the function is the action.
 ACTIONS = {
     "s4jump": ("ask('s4jump'",),
     "s4drop": ("ask('s4drop'", "r.teleport("),
@@ -28,7 +22,6 @@ SETTLE = "r.settle(3, 30)"
 
 
 def functions(text):
-    """The source of every `function r.name`, from its first line through the line before the next function."""
     lines = text.splitlines(keepends=True)
     starts = [(i, line[len("function r."):].split("(", 1)[0])
               for i, line in enumerate(lines) if line.startswith("function r.")]
@@ -40,7 +33,6 @@ def functions(text):
 
 
 def violations(text, path="roundworld.lua"):
-    """Lines that start a measured action before r.settle(3, 30). `path` is the name printed in each line."""
     found = functions(text)
     out = []
     for name, markers in ACTIONS.items():

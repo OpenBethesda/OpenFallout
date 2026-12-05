@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""The measured-action check fails on the round script from before the box fixes, and passes on this tree."""
 
+import importlib.util
 import subprocess
-import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_measured_action as check  # noqa: E402
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("check_measured_action", HERE / "check_measured_action.py")
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = HERE.parents[1]
 WORLD = "scripts/openfallout/round/scripts/roundworld.lua"
-# The parent of b2d13eea31, the commit that added r.settle before the second jump and the drops.
 PAST = "b2d13eea31^"
 
 
@@ -60,6 +60,21 @@ class MeasuredActionCheck(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("r.settle(3, 30)", found[0])
         self.assertIn("ask('s4jump'", found[0])
+
+    def test_a_drop_that_teleports_before_it_settles_names_the_teleport(self):
+        text = (
+            "function r.s4jump(o)\n    r.settle(3, 30)\n    ask('s4jump', o)\nend\n"
+            "function r.s4drop(o)\n"
+            "    r.teleport(o.teleport)\n"
+            "    r.settle(3, 30)\n"
+            "    ask('s4drop', o)\n"
+            "end\n"
+            "function r.crouch(on)\n    r.settle(3, 30)\n    return ask('crouch', { on = on })\nend\n"
+            "function r.activate(form, label)\n    r.settle(3, 30)\n    lookup(form):activateBy(player())\nend\n"
+        )
+        found = check.violations(text, "roundworld.lua")
+        self.assertEqual(len(found), 1)
+        self.assertIn("r.teleport(", found[0])
 
     def test_the_round_script_from_before_the_jump_fix_fails(self):
         past = subprocess.run(
