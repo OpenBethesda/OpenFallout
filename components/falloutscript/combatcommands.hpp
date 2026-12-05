@@ -38,8 +38,9 @@ namespace FalloutScript
     };
 
     /// How the actor stands to the target by the factions they are in, in what scripts said or else what the records
-    /// say about each faction of the one toward each faction of the other: an ally when any pair says so, else a
-    /// friend when any does, else an enemy when any does
+    /// say about each faction of the one toward each faction of the other (FalloutNV.exe 0x8B87A0): an ally when any
+    /// pair says so; otherwise the pairs fold in order, where a friend gives way only to an ally and an enemy to
+    /// anything said. A faction that counts the player as its enemy, toward the player, counts as an enemy pair.
     CombatState::Relation relationOfActors(
         CombatState& combat, ActorState& actors, CombatWorld& world, FormId actor, FormId target);
 

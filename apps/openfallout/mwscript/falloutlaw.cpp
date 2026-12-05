@@ -456,7 +456,35 @@ namespace OFScript
 
     bool LawGlue::isEvil(FormId actor)
     {
-        return FalloutScript::Standing::actorEvil(factionsOf(actor), [this](FormId faction) { return evil(faction); });
+        // 0x5678A0: an owner of the reference decides first: a faction by its own flag 0x2, a character by its
+        // record's list, anything else is not evil
+        const auto recordEvil = [this](const std::vector<ESM4::ActorFaction>& list) {
+            std::vector<FormId> factions;
+            for (const ESM4::ActorFaction& faction : list)
+                factions.push_back(faction.faction);
+            return FalloutScript::Standing::actorEvil(factions, [this](FormId faction) { return evil(faction); });
+        };
+        if (const FormId owner = mHost.mObjectState.owner(actor); owner != 0)
+        {
+            const ESM::FormId form = ESM::FormId::fromUint32(owner);
+            if (mHost.mStore.get<ESM4::Faction>().search(form) != nullptr)
+                return evil(owner);
+            if (const ESM4::Npc* npc = mHost.mStore.get<ESM4::Npc>().search(form))
+                return recordEvil(npc->mFactions);
+            return false;
+        }
+        // No owner: the record's own list, every entry whatever its rank and whatever scripts changed since (0x47D740);
+        // a creature is not evil (0x567944)
+        FalloutScript::ActorTraits traits;
+        if (!mHost.traitsOf(actor, traits) || traits.mCreature)
+            return false;
+        std::vector<std::pair<FormId, int>> listed;
+        if (!mHost.mActors.recordFactions(actor, listed))
+            return false;
+        std::vector<FormId> factions;
+        for (const auto& [faction, rank] : listed)
+            factions.push_back(faction);
+        return FalloutScript::Standing::actorEvil(factions, [this](FormId faction) { return evil(faction); });
     }
 
     bool LawGlue::playerExpelled(FormId faction)

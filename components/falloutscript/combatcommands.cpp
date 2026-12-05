@@ -43,6 +43,19 @@ namespace FalloutScript
                 return said;
             return world.recordedRelation(first, second);
         }
+
+        /// Folds one pair of factions into the answer so far (0x8B8740): neutral takes anything, an enemy gives way to
+        /// anything but neutral, a friend only to an ally, and an ally is final. True when the answer is an ally, which
+        /// ends the walk (0x8B88C0). A faction toward itself is read like any other pair (no row is neutral).
+        bool combineRelation(CombatState::Relation& result, std::optional<CombatState::Relation> pair)
+        {
+            using Relation = CombatState::Relation;
+            const Relation value = pair.value_or(Relation::Neutral);
+            if (result == Relation::Neutral || (result == Relation::Enemy && value != Relation::Neutral)
+                || (result == Relation::Friend && value == Relation::Ally))
+                result = value;
+            return result == Relation::Ally;
+        }
     }
 
     CombatState::Relation relationOfActors(
@@ -52,35 +65,21 @@ namespace FalloutScript
         std::vector<std::pair<FormId, int>> theirs;
         if (!actors.factions(actor, mine) || !actors.factions(target, theirs))
             return CombatState::Relation::Neutral;
-        // A faction that counts the player as its enemy makes every one of its members one
+        CombatState::Relation result = CombatState::Relation::Neutral;
         for (const auto& [first, firstRank] : mine)
+        {
+            // 0x8B8858: a faction that counts the player as its enemy makes the answer an enemy, which a later faction
+            // can still turn into an ally or a friend
             if (world.playerEnemyOf(first, target))
-                return CombatState::Relation::Enemy;
-        bool ally = false;
-        bool friendly = false;
-        bool enemy = false;
-        for (const auto& [first, firstRank] : mine)
-            for (const auto& [second, secondRank] : theirs)
             {
-                std::optional<CombatState::Relation> relation = factionRelation(combat, world, first, second);
-                // The executables have no rule for two characters of one faction: they stand to each other as the
-                // faction stands to itself, which most factions say in a row of their own. One that says nothing is
-                // taken as kin here.
-                if (!relation && first == second)
-                    relation = CombatState::Relation::Ally;
-                if (relation == CombatState::Relation::Ally)
-                    ally = true;
-                else if (relation == CombatState::Relation::Friend)
-                    friendly = true;
-                else if (relation == CombatState::Relation::Enemy)
-                    enemy = true;
+                result = CombatState::Relation::Enemy;
+                continue;
             }
-        // An ally wins over a friend, and both over an enemy (the order of the executables)
-        if (ally)
-            return CombatState::Relation::Ally;
-        if (friendly)
-            return CombatState::Relation::Friend;
-        return enemy ? CombatState::Relation::Enemy : CombatState::Relation::Neutral;
+            for (const auto& [second, secondRank] : theirs)
+                if (combineRelation(result, factionRelation(combat, world, first, second)))
+                    return result;
+        }
+        return result;
     }
 
     CombatState::Relation relationOfFaction(
@@ -91,26 +90,11 @@ namespace FalloutScript
             return CombatState::Relation::Neutral;
         if (world.playerEnemyOf(faction, target))
             return CombatState::Relation::Enemy;
-        bool ally = false;
-        bool friendly = false;
-        bool enemy = false;
+        CombatState::Relation result = CombatState::Relation::Neutral;
         for (const auto& [second, secondRank] : theirs)
-        {
-            std::optional<CombatState::Relation> relation = factionRelation(combat, world, faction, second);
-            if (!relation && faction == second)
-                relation = CombatState::Relation::Ally;
-            if (relation == CombatState::Relation::Ally)
-                ally = true;
-            else if (relation == CombatState::Relation::Friend)
-                friendly = true;
-            else if (relation == CombatState::Relation::Enemy)
-                enemy = true;
-        }
-        if (ally)
-            return CombatState::Relation::Ally;
-        if (friendly)
-            return CombatState::Relation::Friend;
-        return enemy ? CombatState::Relation::Enemy : CombatState::Relation::Neutral;
+            if (combineRelation(result, factionRelation(combat, world, faction, second)))
+                break;
+        return result;
     }
 
     bool mayStartFight(const CombatState& combat, const ActorState& actors, FormId actor, FormId target)

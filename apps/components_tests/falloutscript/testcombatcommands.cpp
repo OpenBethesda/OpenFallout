@@ -725,22 +725,44 @@ namespace
         EXPECT_EQ(FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, raider, ghoul), Relation::Neutral);
     }
 
-    TEST(FalloutScriptCombatCommandsTest, a_faction_is_kin_to_itself_unless_its_own_row_says_otherwise)
+    TEST(FalloutScriptCombatCommandsTest, a_faction_stands_to_itself_by_its_own_row_alone)
     {
+        // FalloutNV.exe 0x8B87A0 has no rule for two members of one faction: no row of its own is neutral
         using Relation = CombatState::Relation;
         {
             Runner setup;
             setup.mWorld.mFactions[raider] = { { vault, 0 } };
             EXPECT_EQ(FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, guard, raider),
-                Relation::Ally);
+                Relation::Neutral);
         }
         {
             Runner setup;
             setup.mWorld.mFactions[raider] = { { vault, 0 } };
-            setup.mWorld.mRecorded[{ vault, vault }] = Relation::Neutral;
+            setup.mWorld.mRecorded[{ vault, vault }] = Relation::Ally;
             EXPECT_EQ(FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, guard, raider),
-                Relation::Neutral);
+                Relation::Ally);
         }
+    }
+
+    TEST(FalloutScriptCombatCommandsTest, a_later_faction_that_is_an_ally_of_the_player_outweighs_one_that_hates_it)
+    {
+        // 0x8B8858 sets the answer to an enemy and goes on with the next faction of the character
+        using Relation = CombatState::Relation;
+        Runner setup;
+        setup.mWorld.mPlayer = ghoul;
+        setup.mWorld.mFactions[guard] = { { vault, 0 }, { gang, 0 } };
+        setup.mWorld.mFactions[ghoul] = { { mutants, 0 } };
+        setup.mWorld.mEnemiesOfPlayer.insert(vault);
+        EXPECT_EQ(
+            FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, guard, ghoul), Relation::Enemy);
+        Runner ally;
+        ally.mWorld.mPlayer = ghoul;
+        ally.mWorld.mFactions[guard] = { { vault, 0 }, { gang, 0 } };
+        ally.mWorld.mFactions[ghoul] = { { mutants, 0 } };
+        ally.mWorld.mEnemiesOfPlayer.insert(vault);
+        ally.mWorld.mRecorded[{ gang, mutants }] = Relation::Ally;
+        EXPECT_EQ(
+            FalloutScript::relationOfActors(ally.mCombat, ally.mActors, ally.mWorld, guard, ghoul), Relation::Ally);
     }
 
     TEST(FalloutScriptCombatCommandsTest, a_faction_stands_to_a_character_by_the_factions_of_the_character)
@@ -758,15 +780,16 @@ namespace
         EXPECT_EQ(standing(Relation::Friend, Relation::Enemy), Relation::Friend);
         EXPECT_EQ(standing(Relation::Ally, Relation::Enemy), Relation::Ally);
         EXPECT_EQ(standing(Relation::Neutral, Relation::Neutral), Relation::Neutral);
-        // No faction, or a character that is in none, is neutral to it; a faction is kin to itself
+        // No faction, or a character that is in none, is neutral to it, and so is a member with no row of its own
         Runner setup;
         EXPECT_EQ(FalloutScript::relationOfFaction(setup.mCombat, setup.mActors, setup.mWorld, 0, ghoul),
             Relation::Neutral);
         EXPECT_EQ(FalloutScript::relationOfFaction(setup.mCombat, setup.mActors, setup.mWorld, vault, raider),
             Relation::Neutral);
-        // (the factions of a character are kept once they are asked for: another setup has the one that is kin)
-        Runner kin;
-        kin.mWorld.mFactions[raider] = { { vault, 0 } };
-        EXPECT_EQ(FalloutScript::relationOfFaction(kin.mCombat, kin.mActors, kin.mWorld, vault, raider), Relation::Ally);
+        // (the factions of a character are kept once they are asked for: another setup has the member)
+        Runner member;
+        member.mWorld.mFactions[raider] = { { vault, 0 } };
+        EXPECT_EQ(FalloutScript::relationOfFaction(member.mCombat, member.mActors, member.mWorld, vault, raider),
+            Relation::Neutral);
     }
 }
