@@ -370,10 +370,9 @@ namespace FalloutScript::World
     /// controller's 10, so 5
     double actorSizeResult(double size);
 
-    /// The mask that RedeemCode, RevokeCode and IsCodeRedeemed work on: a code is kept by its name in lower case. Only
-    /// the four codes of the exe count (Classic, Tribal, Caravan, Mercenary, compared without case: 0xA261A0); any
-    /// other gives an empty key
-    std::string codeKey(std::string_view code);
+    /// The bit of a code in the mask that RedeemCode, RevokeCode and IsCodeRedeemed work on (FalloutNV.exe 0xA261A0):
+    /// Classic 1, Tribal 2, Caravan 4, Mercenary 8, compared without case (_stricmp); 0 for any other
+    std::uint32_t codeBit(std::string_view code);
 }
 
 #endif

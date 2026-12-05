@@ -1,8 +1,10 @@
 #include "falloutscripts.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <memory>
+#include <mutex>
 
 #include <SDL_gamecontroller.h>
 #include <SDL_joystick.h>
@@ -13,14 +15,15 @@
 #include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadrefr.hpp>
 #include <components/esm4/loadwatr.hpp>
 #include <components/esm4/loadwrld.hpp>
-#include <components/esm4/loadrefr.hpp>
 #include <components/falloutscript/arguments.hpp>
 #include <components/falloutscript/worldcommands.hpp>
 #include <components/falloutscript/worldmath.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
+#include <components/settings/values.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
@@ -56,6 +59,21 @@ namespace OFScript
     class WorldHost final : public FalloutScript::WorldWorld
     {
     public:
+        // The engine's own settings file keeps the codes, as the INI file of FalloutNV.exe does. Scripts may run off
+        // the main thread, so the mask is read once and written to the settings there.
+        std::uint32_t redeemedContent() const override
+        {
+            std::call_once(mRedeemedRead,
+                [this] { mRedeemed = static_cast<std::uint32_t>(Settings::game().mRedeemedContent.get()); });
+            return mRedeemed;
+        }
+        void setRedeemedContent(std::uint32_t mask) override
+        {
+            redeemedContent();
+            mRedeemed = mask & 0xF;
+            mHost.runOnMainThread([mask] { Settings::game().mRedeemedContent.set(static_cast<int>(mask & 0xF)); });
+        }
+
         explicit WorldHost(FalloutScripts& host)
             : mHost(host)
         {
@@ -505,6 +523,8 @@ namespace OFScript
             return pose;
         }
 
+        mutable std::once_flag mRedeemedRead;
+        mutable std::atomic<std::uint32_t> mRedeemed{ 0 };
         FalloutScripts& mHost;
         std::mutex mMutex;
         int mPersistent = -1;

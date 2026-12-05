@@ -68,6 +68,7 @@ namespace Settings
             "actor collision shape type" };
         SettingValue<bool> mPlayerMovementIgnoresAnimation{ mIndex, "Game", "player movement ignores animation" };
         SettingValue<bool> mTerrainObstructsFocus{ mIndex, "Game", "terrain obstructs focus" };
+        SettingValue<int> mRedeemedContent{ mIndex, "Game", "redeemed content", makeClampSanitizerInt(0, 15) };
     };
 }
 

@@ -656,12 +656,14 @@ namespace
         EXPECT_EQ(World::actorSizeResult(50), 5.0);
     }
 
-    TEST(FalloutScriptWorldRulesTest, only_the_four_codes_of_the_game_are_kept_in_lower_case)
+    TEST(FalloutScriptWorldRulesTest, only_the_four_codes_of_the_game_have_a_bit)
     {
-        EXPECT_EQ(World::codeKey("TriBal"), "tribal");
-        EXPECT_EQ(World::codeKey("Mercenary"), "mercenary");
-        EXPECT_EQ(World::codeKey("AbC-12"), "");
-        EXPECT_EQ(World::codeKey(""), "");
+        EXPECT_EQ(World::codeBit("CLASSIC"), 1u);
+        EXPECT_EQ(World::codeBit("TriBal"), 2u);
+        EXPECT_EQ(World::codeBit("caravan"), 4u);
+        EXPECT_EQ(World::codeBit("Mercenary"), 8u);
+        EXPECT_EQ(World::codeBit("AbC-12"), 0u);
+        EXPECT_EQ(World::codeBit(""), 0u);
     }
 
     TEST(FalloutScriptWorldRulesTest, the_bits_of_the_open_state_are_the_ones_of_the_executable)

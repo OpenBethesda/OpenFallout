@@ -1433,22 +1433,6 @@ namespace OFMechanics
                 visitor(ref->mId, ref->mFlags, ref->mPos);
         }
 
-        /// Where a reference stands in its cell's list (NV cell+0xAC, each one pushed on at the front by 0x548230): a
-        /// higher key nearer the front. One made or moved in while the game runs is in front of those the files put
-        /// there, by the order of those moves. Of the files' references, those of an interior's persistent group come
-        /// in at the start-up load (0x467780) and its others when it loads (0x550340), in front of them; an exterior
-        /// square's own come in when it loads (0x585B30) and its persistent ones are put in front of them after
-        /// (0x588150); each in the order the files are read (0x550500, the first file that has it, 0x550725)
-        std::uint64_t listKey(const OFWorld::WorldModel& model, ESM::RefNum ref, bool interior)
-        {
-            if (const std::uint64_t stamp = model.pushStamp(ref))
-                return (std::uint64_t(3) << 60) + stamp;
-            const OFWorld::WorldModel::FileReference file = model.fileReferenceOf(ref);
-            const bool persistent = (file.mFlags & ESM4::Rec_Persistent) != 0;
-            const std::uint64_t tier = interior ? (persistent ? 0 : 1) : (persistent ? 1 : 0);
-            return (tier << 59) + file.mOrder;
-        }
-
         /// The persistent references of a world space as the start-up load (0x467780) lists them in its persistent
         /// cell, the front first: the files' order backwards, with where the files put each
         const std::vector<std::tuple<std::uint64_t, ESM::RefNum, osg::Vec3f>>& persistentOfWorld(
@@ -1604,7 +1588,7 @@ namespace OFMechanics
                 cell.forEach([&](const OFWorld::Ptr& ptr) {
                     const ESM::RefNum ref = ptr.getCellRef().getRefNum();
                     if (ref.isSet() && (active || model.keptOnUnload(ref)))
-                        list.emplace_back(listKey(model, ref, !cell.isExterior()), ptr);
+                        list.emplace_back(model.listKey(ref, !cell.isExterior()), ptr);
                     return true;
                 });
                 // the player is in the list of its cell too (0x93C544), where the engine keeps it apart
@@ -1734,7 +1718,7 @@ namespace OFMechanics
             std::uint64_t firstKey = 0;
             point = osg::Vec3f();
             const auto consider = [&](ESM::RefNum ref, const osg::Vec3f& at) {
-                const std::uint64_t key = listKey(model, ref, interior);
+                const std::uint64_t key = model.listKey(ref, interior);
                 if (!first || key > firstKey)
                 {
                     first = ref;

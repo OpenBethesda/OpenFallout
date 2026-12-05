@@ -128,6 +128,13 @@ namespace OFWorld
             ESM::RefId mCell;
         };
         FileReference fileReferenceOf(ESM::RefNum ref) const;
+        /// Where a reference stands in its cell's list (NV cell+0xAC, each one pushed on at the front by 0x548230): a
+        /// higher key nearer the front. One pushed while the game runs is in front of those the files put there, by the
+        /// order of the pushes. Of the files' references, those of an interior's persistent group come in at the
+        /// start-up load (0x467780) and its others when it loads (0x550340), in front of them; an exterior square's own
+        /// come in when it loads (0x585B30) and its persistent ones are put in front of them after (0x588150); each in
+        /// the order the files are read (0x550500, the first file that has it, 0x550725)
+        std::uint64_t listKey(ESM::RefNum ref, bool interior) const;
         /// FalloutNV.exe 0x5508B0: a cell that is let go keeps a reference that is persistent, or of a file that is no
         /// master; it drops the others (one made while the game runs has no file)
         bool keptOnUnload(ESM::RefNum ref) const;
@@ -142,6 +149,10 @@ namespace OFWorld
         /// A cell the scene lets go: an exterior square of a master file is destroyed with its list (0x585E00,
         /// 0x54CD20)
         void noteCellUnloaded(CellStore& cell);
+        /// The references made or moved in that the cell dropped come back when it loads again (0x545CF0 at 0x54663E,
+        /// 0x849B10), after the files' own: the made ones in the order they were kept (0x84F330, 0x4698A0), then the
+        /// moved-in ones in the order of the files (0x8439E0, 0x8427F0, 0x573800), each to the front
+        void pushDropped(const ESM::RefId& cell);
 
     private:
         struct GetCellStoreCallback;
@@ -150,6 +161,15 @@ namespace OFWorld
         std::uint64_t mLastPush = 0;
         std::uint64_t mPlayerPush = 0;
         std::unordered_set<ESM::RefId> mLoadedCells;
+        /// What 0x849730 keeps of the references a cell dropped when it was let go: those made while the game runs
+        /// (kind 5) in the order the list was walked, front first, and the files' references moved in from another
+        /// cell (kind 6)
+        struct Dropped
+        {
+            std::vector<ESM::RefNum> mMade;
+            std::vector<ESM::RefNum> mMovedIn;
+        };
+        std::unordered_map<ESM::RefId, Dropped> mDropped;
 
         PtrRegistry mPtrRegistry; // defined before mCells because during destruction it should be the last
 

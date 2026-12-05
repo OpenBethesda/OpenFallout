@@ -165,30 +165,6 @@ namespace FalloutScript
         return mSwitches.get("World.Demigod") != 0;
     }
 
-    bool WorldState::redeemCode(std::string_view code)
-    {
-        const std::string key = World::codeKey(code);
-        if (key.empty())
-            return false;
-        mSwitches.set("World.Code." + key, 1);
-        return true;
-    }
-
-    bool WorldState::revokeCode(std::string_view code)
-    {
-        const std::string key = World::codeKey(code);
-        if (key.empty())
-            return false;
-        mSwitches.set("World.Code." + key, 0);
-        return true;
-    }
-
-    bool WorldState::codeRedeemed(std::string_view code) const
-    {
-        const std::string key = World::codeKey(code);
-        return !key.empty() && mSwitches.get("World.Code." + key) != 0;
-    }
-
     void WorldState::remapWater(FormId from, FormId to)
     {
         // The executable (FalloutNV.exe 0x580680) takes the remap away when the new type is the old one
@@ -641,15 +617,19 @@ namespace FalloutScript
                     world.addCardToPlayer(card);
             return 0.0;
         });
-        interpreter.setHandler("RedeemCode", [&state](CallContext& call) {
-            return state.redeemCode(textOf(call, 0)) ? 1.0 : 0.0;
+        // 0x5DD960 -> 0xA26090: the code's bit is added; true when it is one of the four
+        interpreter.setHandler("RedeemCode", [&world](CallContext& call) {
+            const std::uint32_t bit = World::codeBit(textOf(call, 0));
+            world.setRedeemedContent(world.redeemedContent() | bit);
+            return bit != 0 ? 1.0 : 0.0;
         });
-        interpreter.setHandler("IsCodeRedeemed", [&state](CallContext& call) {
-            return state.codeRedeemed(textOf(call, 0)) ? 1.0 : 0.0;
+        // 0x5DD870 -> 0xA26020
+        interpreter.setHandler("IsCodeRedeemed", [&world](CallContext& call) {
+            return (world.redeemedContent() & World::codeBit(textOf(call, 0))) != 0 ? 1.0 : 0.0;
         });
-        // Writes no result (0x5DDA00)
-        interpreter.setHandler("RevokeCode", [&state](CallContext& call) {
-            state.revokeCode(textOf(call, 0));
+        // 0x5DDA00 -> 0xA26120: the bit is cleared; it writes no result
+        interpreter.setHandler("RevokeCode", [&world](CallContext& call) {
+            world.setRedeemedContent(world.redeemedContent() & ~World::codeBit(textOf(call, 0)));
             return 0.0;
         });
 

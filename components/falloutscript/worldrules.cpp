@@ -544,13 +544,17 @@ namespace FalloutScript::World
         return size <= 0 ? controllerDefault : size;
     }
 
-    std::string codeKey(std::string_view code)
+    std::uint32_t codeBit(std::string_view code)
     {
-        std::string result(code);
-        std::transform(result.begin(), result.end(), result.begin(), lower);
+        std::string lowered(code);
+        std::transform(lowered.begin(), lowered.end(), lowered.begin(), lower);
+        std::uint32_t bit = 1;
         for (const std::string_view known : { "classic", "tribal", "caravan", "mercenary" })
-            if (result == known)
-                return result;
-        return {};
+        {
+            if (lowered == known)
+                return bit;
+            bit <<= 1;
+        }
+        return 0;
     }
 }

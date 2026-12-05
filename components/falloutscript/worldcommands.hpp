@@ -23,6 +23,12 @@ namespace FalloutScript
     public:
         virtual ~WorldWorld() = default;
 
+        // ---- The codes of the pre-order packs
+        /// The mask of the codes that were redeemed, which FalloutNV.exe keeps in uiRedeemedContent:GamePlay of its INI
+        /// file and not in the save (0xA26020, 0xA26090, 0xA26120); here as long as the engine runs
+        virtual std::uint32_t redeemedContent() const { return mRedeemedContent; }
+        virtual void setRedeemedContent(std::uint32_t mask) { mRedeemedContent = mask; }
+
         // ---- Seeing
         /// What GetLineOfSight needs to know of the viewer and the target; false when either is not in the world now (or
         /// the host may not look at it on this thread)
@@ -107,6 +113,9 @@ namespace FalloutScript
         virtual bool godMode() { return false; }
         /// A message to the log that a command was taken and did nothing, once
         virtual void note(std::string_view /*command*/, std::string_view /*what*/) {}
+
+    private:
+        std::uint32_t mRedeemedContent = 0;
     };
 
     /// What the world commands keep: the switches and tables that a saved game holds (they live in `Switches`, which
@@ -139,9 +148,6 @@ namespace FalloutScript
         bool alwaysSubtitles(FormId actor) const;
         void setDemigod(bool on);
         bool demigod() const;
-        bool redeemCode(std::string_view code);
-        bool revokeCode(std::string_view code);
-        bool codeRedeemed(std::string_view code) const;
         void remapWater(FormId from, FormId to);
         FormId waterRemappedTo(FormId from) const;
         void setLodApocalypse(bool on);

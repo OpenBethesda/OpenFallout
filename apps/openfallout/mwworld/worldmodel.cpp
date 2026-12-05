@@ -172,6 +172,7 @@ void OFWorld::WorldModel::clear()
     mPushStamps.clear();
     mPlayerPush = 0;
     mLoadedCells.clear();
+    mDropped.clear();
     std::fill(mIdCache.begin(), mIdCache.end(), std::make_pair(ESM::RefId(), (OFWorld::CellStore*)nullptr));
     mIdCacheIndex = 0;
 }
@@ -610,7 +611,7 @@ void OFWorld::WorldModel::noteCellLoaded(CellStore& cell)
     {
         const bool exterior = cell.isExterior();
         if (exterior && mStore.get<ESM4::Cell>().fromMasterFile(id))
-            return; // destroyed when let go, so loaded as new
+            return; // destroyed when let go, so loaded as new (never here: noteCellUnloaded forgot it)
         std::vector<std::pair<std::uint64_t, ESM::RefNum>> dropped;
         std::vector<std::pair<std::uint64_t, ESM::RefNum>> persistent;
         cell.forEach([&](const Ptr& ptr) {
@@ -619,8 +620,7 @@ void OFWorld::WorldModel::noteCellLoaded(CellStore& cell)
                 return true;
             const FileReference file = fileReferenceOf(ref);
             if (file.mOrder == 0)
-                return true; // made while the game runs: shortcut: brought back from the game's own record of it
-                             // (0x849730), in an order R58 leaves open; it keeps its place here
+                return true; // made while the game runs: kept, or brought back by pushDropped
             if ((file.mFlags & ESM4::Rec_Persistent) != 0)
                 persistent.emplace_back(file.mOrder, ref);
             else if (file.mFromMaster && file.mCell == id)
@@ -637,17 +637,64 @@ void OFWorld::WorldModel::noteCellLoaded(CellStore& cell)
                 notePushed(ref);
         }
     }
+    pushDropped(id);
 }
 
 void OFWorld::WorldModel::noteCellUnloaded(CellStore& cell)
 {
     const auto* record = cell.getCell()->isEsm4() ? &cell.getCell()->getEsm4() : nullptr;
-    if (record == nullptr || !cell.isExterior() || !mStore.get<ESM4::Cell>().fromMasterFile(record->mId))
+    if (record == nullptr)
         return;
-    // the square and its list are gone; it loads as the first time
-    mLoadedCells.erase(record->mId);
+    const ESM::RefId id = record->mId;
+    // 0x5508B0 walks the list from its front and 0x849730 keeps what it drops that was made or moved in
+    std::vector<std::pair<std::uint64_t, ESM::RefNum>> list;
     cell.forEach([&](const Ptr& ptr) {
-        mPushStamps.erase(ptr.getCellRef().getRefNum());
+        const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+        if (ref.isSet())
+            list.emplace_back(listKey(ref, !cell.isExterior()), ref);
         return true;
     });
+    std::stable_sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    Dropped& dropped = mDropped[id];
+    for (const auto& [key, ref] : list)
+    {
+        if (keptOnUnload(ref))
+            continue;
+        const FileReference file = fileReferenceOf(ref);
+        if (file.mOrder == 0)
+            dropped.mMade.push_back(ref);
+        else if (file.mCell != id)
+            dropped.mMovedIn.push_back(ref);
+    }
+    if (!cell.isExterior() || !mStore.get<ESM4::Cell>().fromMasterFile(id))
+        return;
+    // the square and its list are gone; it loads as the first time
+    mLoadedCells.erase(id);
+    for (const auto& [key, ref] : list)
+        mPushStamps.erase(ref);
+}
+
+void OFWorld::WorldModel::pushDropped(const ESM::RefId& cell)
+{
+    const auto found = mDropped.find(cell);
+    if (found == mDropped.end())
+        return;
+    Dropped dropped = std::move(found->second);
+    mDropped.erase(found);
+    for (const ESM::RefNum ref : dropped.mMade)
+        notePushed(ref);
+    std::stable_sort(dropped.mMovedIn.begin(), dropped.mMovedIn.end(),
+        [&](ESM::RefNum a, ESM::RefNum b) { return fileReferenceOf(a).mOrder < fileReferenceOf(b).mOrder; });
+    for (const ESM::RefNum ref : dropped.mMovedIn)
+        notePushed(ref);
+}
+
+std::uint64_t OFWorld::WorldModel::listKey(ESM::RefNum ref, bool interior) const
+{
+    if (const std::uint64_t stamp = pushStamp(ref))
+        return (std::uint64_t(3) << 60) + stamp;
+    const FileReference file = fileReferenceOf(ref);
+    const bool persistent = (file.mFlags & ESM4::Rec_Persistent) != 0;
+    const std::uint64_t tier = interior ? (persistent ? 0 : 1) : (persistent ? 1 : 0);
+    return (tier << 59) + file.mOrder;
 }
