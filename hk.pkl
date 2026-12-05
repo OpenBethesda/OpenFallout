@@ -37,6 +37,9 @@ hooks {
             ["documentation links"] {
                 check = "python3 CI/check_documentation.py"
             }
+            ["a measured action settles first"] {
+                check = "python3 scripts/openfallout/check_measured_action.py"
+            }
         }
     }
 }
