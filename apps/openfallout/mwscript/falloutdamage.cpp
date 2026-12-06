@@ -525,9 +525,8 @@ namespace OFScript
         // actors that are loaded with a body (0x11E0E80) and kill each as Kill does (0x89D900). A character that a
         // saved game brought back in a cell that is not loaded is known to the scripts but has no body, so it is not on
         // that list. One that is disabled or deleted has no body in the world either (the test that the active
-        // references use). Kill skips a child that is not the player (0x89D96E-0x89D985). Missing feature: the two
-        // other child tests of 0x8D40E0 (a body model path with "child", a 3D height below 110), the race flag is the
-        // one here
+        // references use). Kill skips a child that is not the player (0x89D96E-0x89D985): the child of traitsOf, the
+        // whole test of vfunc 0x1A0 = 0x8D40E0 (race flag 4, "child" in a body model path, a 3D height below 110)
         std::vector<FalloutScript::FormId> actors;
         for (const auto& [reference, ptr] : mReferences)
         {
