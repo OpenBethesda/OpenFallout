@@ -1091,12 +1091,8 @@ namespace FalloutScript
                 law.clearEnemyFlags(law.crimeFactions(call.mReference));
             return 0.0;
         });
-        // Whether a faction of the character is an enemy of the player. The other command, that asks about the crimes of
-        // the character, reads the character's own list of crimes (0x5A4930) and not the flags of the factions.
-        const auto enemyOfPlayer = [&law, &world](CallContext& call) {
-            return call.mReference != 0 && law.anyEnemy(world.factionsOf(call.mReference)) ? 1.0 : 0.0;
-        };
-        interpreter.setHandler("GetActorFactionPlayerEnemy", enemyOfPlayer);
+        // GetActorFactionPlayerEnemy walks the relations (combatcommands.cpp). This one reads the character's own list
+        // of crimes (0x5A4930) and not the flags of the factions.
         interpreter.setHandler("GetActorCrimePlayerEnemy", [&law](CallContext& call) {
             return call.mReference != 0 && law.crimeListed(call.mReference) ? 1.0 : 0.0;
         });

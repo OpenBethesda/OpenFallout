@@ -52,8 +52,10 @@ namespace FalloutScript
     /// say about each faction of the one toward each faction of the other (FalloutNV.exe 0x8B87A0): an ally when any
     /// pair says so; otherwise the pairs fold in order, where a friend gives way only to an ally and an enemy to
     /// anything said. A faction that counts the player as its enemy, toward the player, counts as an enemy pair.
-    CombatState::Relation relationOfActors(
-        CombatState& combat, ActorState& actors, CombatWorld& world, FormId actor, FormId target);
+    /// `flagged`, when given, is the flag 0x8B87A0 writes: a faction that counts the player as its enemy was met before
+    /// the walk ended, and the two do not both carry faction changes (GetActorFactionPlayerEnemy)
+    CombatState::Relation relationOfActors(CombatState& combat, ActorState& actors, CombatWorld& world, FormId actor,
+        FormId target, bool* flagged = nullptr);
 
     /// How a faction stands to the target by the target's factions (the rule of relationOfActors, for a faction alone):
     /// what the media location controllers of New Vegas choose their music by
@@ -74,9 +76,9 @@ namespace FalloutScript
     /// Gives the commands about fighting to the interpreter: StartCombat, StopCombat, StopCombatAlarmOnActor,
     /// IsInCombat, GetCombatTarget, IsCombatTarget, GetDetected, SetAlert, GetIsAlerted, GetAttacked, GetShouldAttack,
     /// SetUnconscious, GetUnconscious, SetRestrained, GetRestrained, SetEssential, SetActorRefEssential, IsEssential,
-    /// IsActorRefEssential, SetEnemy, SetAlly, GetFactionCombatReaction, GetHitLocation, GetKillingBlowLimb,
-    /// GetLastHitCritical, IsKiller, GetFriendHit, SetIgnoreFriendlyHits and GetIgnoreFriendlyHits. Those that the
-    /// command table does not have are left out.
+    /// IsActorRefEssential, SetEnemy, SetAlly, GetActorFactionPlayerEnemy, GetFactionCombatReaction, GetHitLocation,
+    /// GetKillingBlowLimb, GetLastHitCritical, IsKiller, GetFriendHit, SetIgnoreFriendlyHits and GetIgnoreFriendlyHits.
+    /// Those that the command table does not have are left out.
     void addCombatCommands(Interpreter& interpreter, CombatState& combat, ActorState& actors, CombatWorld& world);
 }
 

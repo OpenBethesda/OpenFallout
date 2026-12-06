@@ -1018,7 +1018,6 @@ namespace
     constexpr std::uint16_t OpClearFactionPlayerEnemyFlag = 0x11C9;
     constexpr std::uint16_t OpClearActorsFactionsPlayerEnemyFlag = 0x11CA;
     constexpr std::uint16_t OpGetActorCrimePlayerEnemy = 0x11CB;
-    constexpr std::uint16_t OpGetActorFactionPlayerEnemy = 0x11CC;
     constexpr std::uint16_t OpGetTrespassWarningLevel = 0x1090;
     constexpr std::uint16_t OpIsTrespassing = 0x1091;
     constexpr std::uint16_t OpIsInMyOwnedCell = 0x1092;
@@ -1112,9 +1111,8 @@ namespace
     TEST(FalloutScriptCrimeCommandsTest, the_enemy_flags_are_asked_and_cleared_by_faction_and_by_character)
     {
         Runner run;
-        EXPECT_EQ(run.call(OpGetActorFactionPlayerEnemy, doc), 0.0);
         run.mFixture.mLaw.setFlag(town, FactionFlag::PlayerEnemy, true);
-        EXPECT_EQ(run.call(OpGetActorFactionPlayerEnemy, doc), 1.0);
+        EXPECT_TRUE(run.mFixture.mObjects.enemyOfFaction(town));
         // the flag of a faction is no crime of the character (0x5A4930 reads the character's own list of crimes)
         EXPECT_EQ(run.call(OpGetActorCrimePlayerEnemy, doc), 0.0);
         Law::Blow hit;
@@ -1125,10 +1123,8 @@ namespace
         EXPECT_EQ(run.call(OpGetActorCrimePlayerEnemy, trudy), 1.0);
         EXPECT_EQ(run.call(OpGetActorCrimePlayerEnemy, raider), 0.0);
         EXPECT_EQ(run.call(OpGetActorCrimePlayerEnemy, 0), 0.0);
-        EXPECT_EQ(run.call(OpGetActorFactionPlayerEnemy, raider), 0.0);
-        EXPECT_EQ(run.call(OpGetActorFactionPlayerEnemy, 0), 0.0);
         run.call(OpClearActorsFactionsPlayerEnemyFlag, doc);
-        EXPECT_EQ(run.call(OpGetActorFactionPlayerEnemy, doc), 0.0);
+        EXPECT_FALSE(run.mFixture.mObjects.enemyOfFaction(town));
         run.mFixture.mLaw.setFlag(town, FactionFlag::PlayerEnemy, true);
         run.mFixture.mLaw.setFlag(gang, FactionFlag::PlayerEnemy, true);
         run.call(OpClearFactionPlayerEnemyFlag, 0, { town });

@@ -59,12 +59,16 @@ namespace FalloutScript
     }
 
     CombatState::Relation relationOfActors(
-        CombatState& combat, ActorState& actors, CombatWorld& world, FormId actor, FormId target)
+        CombatState& combat, ActorState& actors, CombatWorld& world, FormId actor, FormId target, bool* flagged)
     {
+        if (flagged != nullptr)
+            *flagged = false;
         std::vector<std::pair<FormId, int>> mine;
         std::vector<std::pair<FormId, int>> theirs;
-        if (!actors.factions(actor, mine) || !actors.factions(target, theirs))
+        if (!actors.orderedFactions(actor, mine) || !actors.orderedFactions(target, theirs))
             return CombatState::Relation::Neutral;
+        // When both carry faction changes (extra 0x5E) the walk of 0x8B8B5E-0x8B8C8A never writes the flag
+        const bool tells = flagged != nullptr && !(actors.factionsChanged(actor) && actors.factionsChanged(target));
         CombatState::Relation result = CombatState::Relation::Neutral;
         for (const auto& [first, firstRank] : mine)
         {
@@ -73,6 +77,8 @@ namespace FalloutScript
             if (world.playerEnemyOf(first, target))
             {
                 result = CombatState::Relation::Enemy;
+                if (tells)
+                    *flagged = true;
                 continue;
             }
             for (const auto& [second, secondRank] : theirs)
@@ -177,6 +183,15 @@ namespace FalloutScript
         // of a target that is not in a fight with it (0x59EDDE-0x59EE0E and 0x8B0812-0x8B0852 need the combat groups of
         // #293): 100 by its aggression and how it stands to the target (relation 0x8B87A0), with no test of death or of
         // itself
+        // GetActorFactionPlayerEnemy (eval 0x5A49F0): 0 unless an actor, else the flag of 0x8B87A0 toward the player
+        interpreter.setHandler("GetActorFactionPlayerEnemy", [&combat, &actors, &world](CallContext& call) {
+            const FormId player = call.mHost.player();
+            if (call.mReference == 0 || player == 0 || !world.isCharacter(call.mReference))
+                return 0.0;
+            bool flagged = false;
+            relationOfActors(combat, actors, world, call.mReference, player, &flagged);
+            return flagged ? 1.0 : 0.0;
+        });
         interpreter.setHandler("GetShouldAttack", [&combat, &actors, &world](CallContext& call) {
             const FormId target = formArgument(call, 0);
             if (call.mReference == 0 || target == 0 || !world.isCharacter(target))

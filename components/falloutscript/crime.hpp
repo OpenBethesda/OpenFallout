@@ -532,10 +532,10 @@ namespace FalloutScript
     /// GetCrimeKnown, IsGuard, IsPCAMurderer, GetPCExpelled, SetPCExpelled, GetPCFactionAttack, SetPCFactionAttack,
     /// GetPCFactionMurder, SetPCFactionMurder, GetAlarmed, GetDetectionLevel, IsActorDetected, GetAmountSoldStolen,
     /// ModAmountSoldStolen, SendAssaultAlarm, SendTrespassAlarm, ClearFactionPlayerEnemyFlag,
-    /// ClearActorsFactionsPlayerEnemyFlag, GetActorFactionPlayerEnemy, GetActorCrimePlayerEnemy,
-    /// GetTrespassWarningLevel, IsTrespassing, IsInMyOwnedCell, IsCellOwner, IsActorAVictim and ClearOwnership. Those that the command
-    /// table does not have are left out. (SetPCEnemyofFaction and GetPCEnemyofFaction are the commands of ObjectState,
-    /// which holds the flag.)
+    /// ClearActorsFactionsPlayerEnemyFlag, GetActorCrimePlayerEnemy,
+    /// GetTrespassWarningLevel, IsTrespassing, IsInMyOwnedCell, IsCellOwner, IsActorAVictim and ClearOwnership. Those
+    /// that the command table does not have are left out. (SetPCEnemyofFaction and GetPCEnemyofFaction are the commands
+    /// of ObjectState, which holds the flag.)
     void addLawCommands(
         Interpreter& interpreter, Law& law, ObjectState& objects, LawRecords& records, LawWorld& world);
 }

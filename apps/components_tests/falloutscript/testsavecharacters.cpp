@@ -128,6 +128,8 @@ namespace
         EXPECT_EQ(loaded.itemCount(guard, stimpak), 2);
         EXPECT_EQ(loaded.factionRank(guard, faction), 2);
         EXPECT_EQ(loaded.factionRank(guard, otherFaction), -1);
+        EXPECT_TRUE(loaded.factionsChanged(guard));
+        EXPECT_FALSE(loaded.factionsChanged(raider));
         EXPECT_TRUE(loaded.isDead(raider));
         EXPECT_EQ(loaded.killerOf(raider), guard);
         EXPECT_FALSE(loaded.isDead(guard));

@@ -195,6 +195,13 @@ namespace FalloutScript
         /// The factions the actor is in (the form of the faction and the rank), in the order of the forms. False when
         /// the host can not tell yet what the record says.
         bool factions(FormId actor, std::vector<std::pair<FormId, int>>& result);
+        /// The same in the order the exe walks them (0x8B8CA0): the factions of the record in the record's order, then
+        /// the ones scripts added. shortcut: the added ones go in the order of the forms, the exe's in the order of its
+        /// list of changes (extra 0x5E); upgrade if a walk ever stops between two added factions.
+        bool orderedFactions(FormId actor, std::vector<std::pair<FormId, int>>& result);
+        /// Whether a script changed the actor's factions at all (the exe's extra 0x5E, which every faction edit makes:
+        /// 0x42E760 from 0x5C839D, 0x8B863C, 0x8B8E5D, 0x8B8F5D), kept in a saved game
+        bool factionsChanged(FormId actor) const;
         /// The factions the record of the actor lists, whatever scripts changed since; false when the host can not tell
         bool recordFactions(FormId actor, std::vector<std::pair<FormId, int>>& result)
         {
@@ -244,6 +251,7 @@ namespace FalloutScript
             std::map<FormId, int> mFactionEdits;
             bool mItemsKnown = false;
             bool mFactionsKnown = false;
+            bool mFactionsChanged = false;
         };
 
         /// What a stack is kept under: the condition (0 to 1000) with the mods over its ten low bits. A copy of full

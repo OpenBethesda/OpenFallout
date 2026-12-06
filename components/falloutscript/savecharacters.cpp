@@ -138,6 +138,12 @@ namespace FalloutScript
             out.count(state.mDeadToCount.size());
             for (const FormId actor : state.mDeadToCount)
                 out.form(actor);
+            // The characters whose factions a script changed (the exe's extra 0x5E is saved with the reference)
+            std::set<FormId> changed;
+            for (const auto& [id, holder] : state.mHolders)
+                if (holder.mFactionsChanged)
+                    changed.insert(id);
+            writeForms(out, changed);
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -209,6 +215,10 @@ namespace FalloutScript
                 for (std::size_t i = 0; i < waiting; ++i)
                     if (const std::optional<FormId> actor = in.form())
                         deadToCount.push_back(*actor);
+                // (an older save has no marks: its characters count as unchanged)
+                for (const FormId actor : readForms(in))
+                    if (const auto found = holders.find(actor); found != holders.end())
+                        found->second.mFactionsChanged = true;
             }
             else
             {

@@ -67,6 +67,7 @@ namespace
     constexpr std::uint16_t OpGetLastHitCritical = 0x11FE;
     constexpr std::uint16_t OpIsCombatTarget = 0x1203;
     constexpr std::uint16_t OpSetActorRefEssential = 0x1273;
+    constexpr std::uint16_t OpGetActorFactionPlayerEnemy = 0x11CC;
 
     class FakeWorld : public FalloutScript::ActorRecords, public FalloutScript::CombatWorld
     {
@@ -814,6 +815,34 @@ namespace
         ally.mWorld.mRecorded[{ gang, mutants }] = Relation::Ally;
         EXPECT_EQ(
             FalloutScript::relationOfActors(ally.mCombat, ally.mActors, ally.mWorld, guard, ghoul), Relation::Ally);
+    }
+
+    TEST(FalloutScriptCombatCommandsTest, the_faction_enemy_flag_is_what_the_relation_walk_met_before_it_ended)
+    {
+        using Relation = CombatState::Relation;
+        constexpr FormId you = FalloutScript::playerReference;
+        Runner setup;
+        setup.mWorld.mPlayer = you;
+        setup.mWorld.mFactions[guard] = { { gang, 0 }, { vault, 0 } };
+        setup.mWorld.mFactions[you] = { { mutants, 0 } };
+        setup.mWorld.mEnemiesOfPlayer.insert(vault);
+        const auto ask = [&setup](FormId actor) { return setup.mInterpreter.call(0x11CC, actor, true, {}); };
+        EXPECT_EQ(ask(guard), 1.0);
+        EXPECT_EQ(ask(0), 0.0);
+        setup.mWorld.mNotCharacters.insert(raider);
+        setup.mWorld.mFactions[raider] = { { vault, 0 } };
+        EXPECT_EQ(ask(raider), 0.0);
+        // An ally met first, in the order of the record, ends the walk before the flagged faction (0x8B88C0)
+        setup.mWorld.mRecorded[{ gang, mutants }] = Relation::Ally;
+        EXPECT_EQ(ask(guard), 0.0);
+        setup.mWorld.mRecorded.clear();
+        // Faction changes on one side keep the flag; on both, the merged walk never writes it (0x8B8B5E-0x8B8C8A)
+        setup.mActors.setFactionRank(guard, vault, 0);
+        EXPECT_EQ(ask(guard), 1.0);
+        setup.mActors.setFactionRank(you, mutants, 0);
+        EXPECT_EQ(ask(guard), 0.0);
+        EXPECT_TRUE(setup.mActors.factionsChanged(you));
+        EXPECT_FALSE(setup.mActors.factionsChanged(raider));
     }
 
     TEST(FalloutScriptCombatCommandsTest, a_faction_stands_to_a_character_by_the_factions_of_the_character)

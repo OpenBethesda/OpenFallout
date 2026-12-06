@@ -563,6 +563,35 @@ namespace FalloutScript
         return true;
     }
 
+    bool ActorState::orderedFactions(FormId actor, std::vector<std::pair<FormId, int>>& result)
+    {
+        std::vector<std::pair<FormId, int>> listed;
+        if (!mRecords.initialFactions(actor, listed))
+            return false;
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(actor);
+        knowFactions(actor, entry);
+        if (!entry.mFactionsKnown)
+            return false;
+        result.clear();
+        std::set<FormId> seen;
+        for (const auto& [faction, rank] : listed)
+            if (const auto now = entry.mFactions.find(faction);
+                now != entry.mFactions.end() && seen.insert(faction).second)
+                result.emplace_back(faction, now->second);
+        for (const auto& [faction, rank] : entry.mFactions)
+            if (!seen.contains(faction))
+                result.emplace_back(faction, rank);
+        return true;
+    }
+
+    bool ActorState::factionsChanged(FormId actor) const
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mHolders.find(actor);
+        return found != mHolders.end() && found->second.mFactionsChanged;
+    }
+
     bool ActorState::baseOf(FormId reference, FormId& base)
     {
         return mRecords.baseFormOf(reference, base);
@@ -606,6 +635,7 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Holder& entry = holder(actor);
         knowFactions(actor, entry);
+        entry.mFactionsChanged = true;
         // A rank below -1 is kept in the exe's list of changes (0x436F20, 0x436F80) and only -1 there takes away a
         // faction the record gives: the actor is in the faction exactly when its record lists it (0x8B8E90)
         if (rank <= -2)
