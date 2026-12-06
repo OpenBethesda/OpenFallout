@@ -69,8 +69,50 @@ namespace FalloutScript
                     noteChange(id, item, -static_cast<int>(pending));
         entry.mItems.clear();
         entry.mWorn.clear();
+        entry.mOwned.clear();
         entry.mItemEdits.clear();
         entry.mItemsKnown = false;
+    }
+
+    void ActorState::stampOwner(FormId id, FormId item, FormId owner, int count)
+    {
+        if (item == 0 || owner == 0 || count <= 0)
+            return;
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(id);
+        entry.mOwned[item][owner] += count;
+        trimOwnedLocked(entry, item, heldLocked(id, item));
+    }
+
+    std::map<FormId, int> ActorState::owners(FormId id, FormId item)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mHolders.find(id);
+        if (found == mHolders.end())
+            return {};
+        const auto owned = found->second.mOwned.find(item);
+        return owned != found->second.mOwned.end() ? owned->second : std::map<FormId, int>();
+    }
+
+    void ActorState::trimOwnedLocked(Holder& entry, FormId item, int held)
+    {
+        const auto found = entry.mOwned.find(item);
+        if (found == entry.mOwned.end())
+            return;
+        int total = 0;
+        for (const auto& [owner, count] : found->second)
+            total += count;
+        // shortcut: which owned copies leave with a plain RemoveItem is the order of the exe's extra lists, which this
+        // does not keep; the last owners in form order go first
+        for (auto it = found->second.rbegin(); total > std::max(held, 0) && it != found->second.rend(); ++it)
+        {
+            const int taken = std::min(it->second, total - std::max(held, 0));
+            it->second -= taken;
+            total -= taken;
+        }
+        std::erase_if(found->second, [](const auto& entry) { return entry.second <= 0; });
+        if (found->second.empty())
+            entry.mOwned.erase(found);
     }
 
     void ActorState::knowItems(FormId id, Holder& entry)
@@ -375,6 +417,7 @@ namespace FalloutScript
             edit.remove(count);
             const int removed = static_cast<int>(before - edit.apply(0));
             noteChange(id, item, -removed);
+            trimOwnedLocked(entry, item, static_cast<int>(edit.apply(0)));
             return removed;
         }
         const auto found = entry.mItems.find(item);
@@ -382,9 +425,11 @@ namespace FalloutScript
             return 0;
         const int removed = std::min(count, found->second);
         found->second -= removed;
+        const int left = found->second;
         if (found->second <= 0)
             entry.mItems.erase(found);
         noteChange(id, item, -removed);
+        trimOwnedLocked(entry, item, left);
         return removed;
     }
 

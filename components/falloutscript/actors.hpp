@@ -119,6 +119,14 @@ namespace FalloutScript
         /// inventory is what a new one is (ResetInventory). Factions, death and the worn state are not touched.
         void resetItems(FormId holder);
 
+        /// The owner of copies of an item (the extra 0x21, ExtraOwnership, of their stack; RemoveAllItems with its
+        /// second argument stamps it, NV 0x4CE7D7 and 0x4CE99B): `count` more copies the holder has carry `owner`.
+        /// Owned copies are stacks of their own (0x4126C0 never merges a list with 0x21); the owners are kept in the
+        /// save. A copy that leaves the holder by any other way takes its owner with it out of this count.
+        void stampOwner(FormId holder, FormId item, FormId owner, int count);
+        /// The owners of copies of the item and how many carry each; the rest of the count has no owner
+        std::map<FormId, int> owners(FormId holder, FormId item);
+
         /// A change that a script made to what a holder has: a positive count was added, a negative one taken away
         struct ItemChange
         {
@@ -219,6 +227,8 @@ namespace FalloutScript
             /// The copies that are below full condition or have mods installed: copyKey -> how many. The rest of the count
             /// is full and has no mods.
             std::map<FormId, std::map<int, int>> mWorn;
+            /// The copies that carry an owner: item -> owner -> how many (stampOwner)
+            std::map<FormId, std::map<FormId, int>> mOwned;
             std::map<FormId, ItemEdit> mItemEdits; // what scripts did until then
             std::map<FormId, int> mFactions; // the same for the factions
             std::map<FormId, int> mFactionEdits; // until then: the rank scripts gave, -1 for out of the faction
@@ -238,6 +248,8 @@ namespace FalloutScript
         void noteChange(FormId holder, FormId item, int count);
         /// The caller holds the lock
         int heldLocked(FormId id, FormId item);
+        /// No more owned copies than `held` (the caller holds the lock)
+        static void trimOwnedLocked(Holder& entry, FormId item, int held);
         /// The caller holds the lock
         int removeLocked(FormId id, FormId item, int count);
         /// Takes `count` copies off the count without asking which: the caller says which stacks it took them from. The

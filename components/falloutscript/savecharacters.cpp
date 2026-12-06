@@ -127,6 +127,24 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.i32(change.mCount);
             }
+            // Version 3: the owners of copies (extra 0x21)
+            std::size_t owning = 0;
+            for (const auto& [id, holder] : state.mHolders)
+                if (!holder.mOwned.empty())
+                    ++owning;
+            out.count(owning);
+            for (const auto& [id, holder] : state.mHolders)
+            {
+                if (holder.mOwned.empty())
+                    continue;
+                out.form(id);
+                out.count(holder.mOwned.size());
+                for (const auto& [item, owners] : holder.mOwned)
+                {
+                    out.form(item);
+                    writeCounts(out, owners);
+                }
+            }
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -180,6 +198,23 @@ namespace FalloutScript
                 const int amount = in.i32();
                 if (holder && item)
                     changes.push_back({ *holder, *item, amount });
+            }
+            // (a save before version 3 has no owners of copies: none carries one)
+            if (version >= 3)
+            {
+                const std::size_t owning = in.count(8);
+                for (std::size_t i = 0; i < owning; ++i)
+                {
+                    const std::optional<FormId> id = in.form();
+                    const std::size_t items = in.count(8);
+                    for (std::size_t j = 0; j < items; ++j)
+                    {
+                        const std::optional<FormId> item = in.form();
+                        std::map<FormId, int> owners = readCounts(in);
+                        if (id && item && holders.contains(*id))
+                            holders[*id].mOwned[*item] = std::move(owners);
+                    }
+                }
             }
 
             const std::lock_guard lock(state.mMutex);

@@ -578,11 +578,16 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
-    void Equipment::removeAllItems(FormId source, FormId target, bool quiet)
+    void Equipment::removeAllItems(FormId source, FormId target, bool retain, bool quiet)
     {
         std::vector<std::pair<FormId, int>> held;
         if (source == 0 || !mState.items(source, held))
             return;
+        const bool moves = target != 0 && target != source;
+        const FormId stamp = moves && retain && mStampOwnerOf ? mStampOwnerOf(source) : 0;
+        const FormId playerBase = moves && target == mPlayer && mPlayerBase ? mPlayerBase() : 0;
+        // 0x892590: the player takes no stamp of its own base
+        const auto owned = [&](FormId owner) { return owner != 0 && !(target == mPlayer && owner == playerBase); };
         for (const auto& entry : held)
         {
             const FormId item = entry.first;
@@ -597,16 +602,39 @@ namespace FalloutScript
             // 0x4CE580: armor whose record has the general flag 0x40 stays
             if (known && info.mKind == ItemKind::Armor && info.mNonPlayable)
                 continue;
-            // Each stack of copies goes with the condition it has; what a script took is off the character
+            // Each stack of copies goes with the condition it has; what a script took is off the character. The owners
+            // the copies have go with them (the 0x21 is in their extra list)
+            const std::map<FormId, int> owners = moves ? mState.owners(source, item) : std::map<FormId, int>();
             int whole = 0;
+            int stacked = 0;
             for (const ActorState::ConditionStack& stack : mState.conditions(source, item))
             {
                 const int removed = mState.removeItem(source, item, stack.mCount, stack.mCondition, stack.mMods);
-                if (target != 0 && target != source)
+                if (moves)
                     mState.addItem(target, item, removed, stack.mCondition, stack.mMods);
                 // 0x4CEAD7: the copies with no extra data move together with the notice; a worn or modded one alone
                 if (stack.mCondition == ActorState::fullCondition && stack.mMods == 0)
                     whole += removed;
+                else
+                    stacked += removed;
+            }
+            if (moves)
+            {
+                int ownedCopies = 0;
+                for (const auto& [owner, count] : owners)
+                {
+                    ownedCopies += count;
+                    if (owned(owner))
+                        mState.stampOwner(target, item, owner, count);
+                }
+                if (owned(stamp))
+                {
+                    // 0x4CE7F8: a stack of caps takes no stamp; the plain copies left after the stacks do (0x4CE99B)
+                    constexpr FormId caps = 0xF;
+                    const int unowned = std::max(0, whole + stacked - ownedCopies);
+                    const int stamped = item == caps ? std::min(unowned, whole) : unowned;
+                    mState.stampOwner(target, item, stamp, stamped);
+                }
             }
             if (target != 0 && target == mPlayer && !quiet && whole > 0 && mItemAdded)
                 mItemAdded(item, whole);
@@ -630,7 +658,8 @@ namespace FalloutScript
         // RemoveAllItems target, retain ownership, hide the notice (NV 0x5B5690); no result
         interpreter.setHandler("RemoveAllItems", [&equipment](CallContext& call) {
             if (call.mReference != 0)
-                equipment.removeAllItems(call.mReference, formArgument(call, 0), intArgument(call, 2) != 0);
+                equipment.removeAllItems(
+                    call.mReference, formArgument(call, 0), intArgument(call, 1) != 0, intArgument(call, 2) != 0);
             return 0.0;
         });
         // NV 0x5DC6A0: any value but 0 lets the player wear power armor; no result

@@ -2366,6 +2366,9 @@ namespace OFScript
         const ESM4::EncounterZone* zoneOfCell(const ESM4::Cell* cell);
         FalloutScript::NavMeshDoors::Owner ownerOf(FalloutScript::FormId form, int rank);
         FalloutScript::NavMeshDoors::Owner cellOwnerOf(const ESM4::Cell* cell);
+        /// The owner RemoveAllItems stamps on what it moves from `source` (NV 0x4CE783 to 0x4CE7D4, 0x567790), 0 for
+        /// none
+        FalloutScript::FormId stampOwnerOf(FalloutScript::FormId source);
         /// The rank of the actor in the faction by the list of its base (NV 0x47D680), -1 when it is not in it
         int baseFactionRank(FalloutScript::FormId actor, FalloutScript::FormId faction);
         /// A character that is not a guard is in a cell whose owner it does not belong to (NV 0x546DA0)

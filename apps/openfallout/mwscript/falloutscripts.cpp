@@ -289,6 +289,11 @@ namespace OFScript
                                        int after) { itemWorn(holder, item, before, after); });
         mEquipment.setWearSettings([this]() -> const FalloutScript::Wear::Settings& { return wearSettings(); });
         mEquipment.setPlayer(mPlayer);
+        mEquipment.setStampOwner([this](FalloutScript::FormId source) { return stampOwnerOf(source); },
+            [this] {
+                ESM::FormId base;
+                return baseOf(mPlayer, base) ? numberOf(base) : FalloutScript::FormId(0);
+            });
         // NV 0x4CEAD7: what RemoveAllItems gives the player is told, "%i %s%s %s" or "%s %s", for the kinds the switch
         // there names (clothing, ingredients and notes have none)
         mEquipment.setItemAddedListener([this](FalloutScript::FormId item, int count) {

@@ -124,6 +124,35 @@ namespace
         EXPECT_FALSE(loaded.takeChanges().empty());
     }
 
+    TEST(FalloutScriptSaveCharactersTest, the_owners_of_copies_come_back_and_an_older_save_has_none)
+    {
+        Records records;
+        ActorState state(records);
+        state.addItem(guard, stimpak, 3);
+        state.stampOwner(guard, stimpak, raider, 2);
+        SaveWriter out;
+        FalloutScript::writeActors(state, out);
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(loaded.owners(guard, stimpak), (std::map<FormId, int>{ { raider, 2 } }));
+
+        // Version 2 ended before the owners: the same items, with no owner
+        ActorState plain(records);
+        plain.addItem(guard, stimpak, 3);
+        SaveWriter older;
+        FalloutScript::writeActors(plain, older);
+        std::string bytes = older.bytes();
+        bytes.resize(bytes.size() - 4); // the count of the owners (0)
+        ActorState fromOlder(records);
+        SaveReader olderIn(bytes);
+        FalloutScript::readActors(fromOlder, olderIn, 2);
+        EXPECT_TRUE(olderIn.atEnd());
+        EXPECT_EQ(fromOlder.itemCount(guard, stimpak), 3);
+        EXPECT_TRUE(fromOlder.owners(guard, stimpak).empty());
+    }
+
     TEST(FalloutScriptSaveCharactersTest, a_death_that_waits_keeps_the_weapon_of_the_blow_that_killed)
     {
         Records records;

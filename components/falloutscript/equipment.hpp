@@ -123,8 +123,18 @@ namespace FalloutScript
         /// RemoveAllItems (NV 0x5B5690, mover 0x4CE380): what the source holds goes to the target, or out of the game
         /// with none. The player's quest items stay and a worn one is only taken off (0x4CE4C1); armor with the
         /// general flag 0x40 stays (0x4CE580). The listener is told each item the player gets with the number of whole
-        /// copies (no wear, no mods) that moved, unless `quiet` (0x4CEAD7).
-        void removeAllItems(FormId source, FormId target, bool quiet);
+        /// copies (no wear, no mods) that moved, unless `quiet` (0x4CEAD7; the second loop's notice, 0x4CF7AE, is for
+        /// the same copies of the items the source gained in play). Owned copies keep their owner. With `retain` (the
+        /// second argument, 0x5B56E6) the copies that had none get the source's owner (`stampOwner`, 0x4CE783): every
+        /// plain copy, and a worn or modded one unless it is caps, form 0xF (0x4CE7F8); none goes to the player
+        /// when the owner is the player's base (0x892590).
+        void removeAllItems(FormId source, FormId target, bool retain, bool quiet);
+        /// The host's owner for the stamp of RemoveAllItems (NV 0x4CE783 to 0x4CE7D4), and the player's base
+        void setStampOwner(std::function<FormId(FormId source)> ownerOf, std::function<FormId()> playerBase)
+        {
+            mStampOwnerOf = std::move(ownerOf);
+            mPlayerBase = std::move(playerBase);
+        }
         void setItemAddedListener(std::function<void(FormId item, int count)> listener)
         {
             mItemAdded = std::move(listener);
@@ -276,6 +286,8 @@ namespace FalloutScript
         bool mPowerArmorTraining = false;
         std::function<void()> mPowerArmorRefused;
         std::function<void(FormId, int)> mItemAdded;
+        std::function<FormId(FormId)> mStampOwnerOf;
+        std::function<FormId()> mPlayerBase;
         mutable std::mutex mMutex;
         std::map<FormId, Worn> mWorn;
         std::vector<WornChange> mChanges;

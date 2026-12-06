@@ -23,8 +23,9 @@ namespace FalloutScript
     /// out.
 
     /// The items and factions that scripts gave or took, who is dead and who killed them, and the deaths and item
-    /// changes that the game has not raised the events of yet. Version 2 keeps the weapon of each death that is waiting.
-    constexpr std::uint32_t actorsSectionVersion = 2;
+    /// changes that the game has not raised the events of yet. Version 2 keeps the weapon of each death that is
+    /// waiting, version 3 the owners of copies (ActorState::stampOwner).
+    constexpr std::uint32_t actorsSectionVersion = 3;
     void writeActors(ActorState& state, SaveWriter& out);
     void readActors(ActorState& state, SaveReader& in, std::uint32_t version);
 

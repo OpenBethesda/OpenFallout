@@ -152,6 +152,43 @@ namespace OFScript
         return owner;
     }
 
+    FalloutScript::FormId FalloutScripts::stampOwnerOf(FalloutScript::FormId source)
+    {
+        ESM::FormId base;
+        const bool hasBase = baseOf(source, base);
+        // 0x4CE78B to 0x4CE7B9: an actor's own base (the one its leveled list gave, extra 0x2E +0xC, which is the base
+        // the engine placed it with)
+        if (hasBase
+            && (mStore.get<ESM4::Npc>().search(base) != nullptr
+                || mStore.get<ESM4::Creature>().search(base) != nullptr))
+            return base.hasContentFile() ? base.toUint32() : 0;
+        // 0x567790: its own owner, its partner's
+        FalloutScript::FormId owner = mObjectState.owner(source);
+        const ESM4::Reference* placed = mStore.get<ESM4::Reference>().search(worldIdOf(source));
+        if (owner == 0 && placed != nullptr && !placed->mDoor.destDoor.isZeroOrUnset())
+            owner = mObjectState.owner(placed->mDoor.destDoor.toUint32());
+        if (owner != 0)
+            return owner;
+        const OFWorld::Ptr ptr = findReference(source);
+        const ESM4::Cell* cell = ptr.isEmpty() ? nullptr : cellRecordOf(ptr.getCell());
+        // 0x567805 to 0x567863: the zone's owner (its own XEZN, else the cell's or the world space's, 0x567D20), not
+        // for furniture (0x568680, type 0x27), a door (0x1C) or an activator (0x15)
+        const bool zoneless = hasBase
+            && (mStore.get<ESM4::Furniture>().search(base) != nullptr
+                || mStore.get<ESM4::Door>().search(base) != nullptr
+                || mStore.get<ESM4::Activator>().search(base) != nullptr);
+        if (!zoneless)
+        {
+            const ESM4::EncounterZone* zone = placed != nullptr && !placed->mEncounterZone.isZeroOrUnset()
+                ? mStore.get<ESM4::EncounterZone>().search(placed->mEncounterZone)
+                : zoneOfCell(cell);
+            if (zone != nullptr && zone->mData.mOwner != 0)
+                return zone->mData.mOwner;
+        }
+        // 0x567874 to 0x567887: the owner of its cell
+        return cellOwnerOf(cell).mForm;
+    }
+
     FalloutScript::NavMeshDoors::Owner FalloutScripts::cellOwnerOf(const ESM4::Cell* cell)
     {
         // 0x546A40 and 0x546AC0: a cell's owner (its own, else its zone's) with the rank of the cell (-1 is 0)
