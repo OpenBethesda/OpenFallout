@@ -229,22 +229,24 @@ namespace OFScript
             return VV::threatRatio(threatOf(call.mReference), threatOf(other));
         });
 
-        // ObjectUnderReticle [range]: the reference of the object the camera looks at, 0 when it sees none within the range
+        // ObjectUnderReticle [min] [max]: the reference of the object the camera looks at within max (FalloutNV.exe
+        // 0x5DF5D0): the first number is never read, max is capped at 50000 and an omitted one is a ray of no length
+        // (0x5DF649-0x5DF661); a physics ray from the camera with the player's group (0x458420). Open: the collision
+        // layer 6 table (0xC828F0)
         mInterpreter.setHandler("ObjectUnderReticle", [this](FalloutScript::CallContext& call) {
-            const double asked = FalloutScript::argument(call, 0);
-            const float range = asked > 0 ? static_cast<float>(std::min<double>(asked, maxReticleRange)) : maxReticleRange;
+            const float range = static_cast<float>(std::min<double>(FalloutScript::argument(call, 1), maxReticleRange));
             OFBase::World* world = OFBase::Environment::get().getWorld();
             OFRender::Camera* camera = world->getCamera();
-            if (camera == nullptr)
+            if (camera == nullptr || !(range > 0))
                 return 0.0;
             const osg::Vec3f direction = cameraDirection(*camera);
             const osg::Vec3f from(camera->getPosition().x(), camera->getPosition().y(), camera->getPosition().z());
-            OFPhysics::RayCastingResult result;
             const OFWorld::Ptr player = world->getPlayerPtr();
-            std::vector<OFWorld::Ptr> ignore;
+            std::vector<OFWorld::ConstPtr> ignore;
             if (!player.isEmpty())
                 ignore.push_back(player);
-            world->castRenderingRay(result, from, from + direction * range, false, false, false, ignore);
+            const OFPhysics::RayCastingResult result
+                = world->getRayCasting()->castRay(from, from + direction * range, ignore);
             if (!result.mHit || result.mHitObject.isEmpty())
                 return 0.0;
             return static_cast<double>(referenceOf(result.mHitObject));
