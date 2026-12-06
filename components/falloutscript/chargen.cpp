@@ -169,8 +169,7 @@ namespace FalloutScript
 
     int Chargen::taggedCount() const
     {
-        return static_cast<int>(
-            std::count_if(mTagSlots.begin(), mTagSlots.end(), [](int skill) { return skill != 0; }));
+        return static_cast<int>(tagsLocked().size());
     }
 
     int Chargen::menu() const
@@ -460,7 +459,9 @@ namespace FalloutScript
         for (const int skill : mTagSlots)
             if (skill != 0)
                 result.push_back(skill);
+        // A skill can be in two places (SetPlayerTagSkill does not clear the others); it is one tag
         std::sort(result.begin(), result.end());
+        result.erase(std::unique(result.begin(), result.end()), result.end());
         return result;
     }
 
@@ -491,7 +492,7 @@ namespace FalloutScript
         const auto found = std::find(mTagSlots.begin(), mTagSlots.end(), skill);
         if (found != mTagSlots.end())
         {
-            *found = 0;
+            std::replace(mTagSlots.begin(), mTagSlots.end(), skill, 0);
             return true;
         }
         if (taggedCount() >= mTagsAllowed)
@@ -506,11 +507,12 @@ namespace FalloutScript
 
     bool Chargen::setTagSlot(int slot, int skill)
     {
-        constexpr int slotLimit = 16;
+        // The class has four places (FalloutNV.exe 0x5D962E-0x5D9639); the skill is written with no test of the other
+        // places (0x5F6EA9)
+        constexpr int slotLimit = 4;
         if (slot < 0 || slot >= slotLimit || !isSkill(skill))
             return false;
         const std::lock_guard lock(mMutex);
-        std::replace(mTagSlots.begin(), mTagSlots.end(), skill, 0);
         if (mTagSlots.size() <= static_cast<std::size_t>(slot))
             mTagSlots.resize(static_cast<std::size_t>(slot) + 1, 0);
         mTagSlots[static_cast<std::size_t>(slot)] = skill;
@@ -794,8 +796,11 @@ namespace FalloutScript
         });
         // The tests of the games fill the places of the tags one after the other, and the screen of the skills starts
         // from them
+        // Missing feature: the places start from the tags of the player's class record (CLAS DATA 0..15), which the
+        // engine does not read; they start empty. The result is not written (0x5D9658)
         interpreter.setHandler("SetPlayerTagSkill", [&chargen](CallContext& call) {
-            return chargen.setTagSlot(intArgument(call, 1), intArgument(call, 0)) ? 1.0 : 0.0;
+            chargen.setTagSlot(intArgument(call, 1), intArgument(call, 0));
+            return 0.0;
         });
         interpreter.setHandler("IsPlayerTagSkill",
             [&chargen](CallContext& call) { return chargen.tagged(intArgument(call, 0)) ? 1.0 : 0.0; });

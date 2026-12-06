@@ -779,10 +779,11 @@ namespace
         EXPECT_THAT(setup.mChargen.tags(), ElementsAre(34, 37, 41));
         // all three are tagged, so a fourth is not
         EXPECT_FALSE(setup.mChargen.toggleTag(40));
-        // a skill that goes to another place leaves the first, and a number that is no skill is no tag
+        // a skill put in a second place stays in the first too (FalloutNV.exe 0x5F6EA9), and is one tag; a number that
+        // is no skill is no tag
         EXPECT_TRUE(setup.mChargen.setTagSlot(0, 34));
         EXPECT_THAT(setup.mChargen.tags(), ElementsAre(34, 37));
-        // the free place is taken by the next skill that is ticked, and a skill that moves leaves its old place
+        // the fourth place is taken by the next skill that is ticked
         EXPECT_TRUE(setup.mChargen.toggleTag(41));
         EXPECT_THAT(setup.mChargen.tags(), ElementsAre(34, 37, 41));
         EXPECT_TRUE(setup.mChargen.setTagSlot(2, 34));
