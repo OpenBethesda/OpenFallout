@@ -125,6 +125,10 @@ namespace FalloutScript
         interpreter.setHandler("GetOpenState", [&states, &world](CallContext& call) {
             return call.mReference != 0 ? static_cast<double>(states.stateOf(call.mReference, world)) : 0.0;
         });
+        // FalloutNV.exe 0x5CED30: Open activates the object when its state is above 2 (0x5CED86), Close when below 3
+        // (0x5CEDB6), and with no argument it closes; the activation turns it and plays the group. The name it stores
+        // after (0x578A30: 0x47C850 is a stub, so only extra 0x41) is read when the 3D is built (0x55F970), so an
+        // object at rest is not played again
         interpreter.setHandler("SetOpenState", [&states, &world](CallContext& call) {
             if (call.mReference != 0)
                 states.request(call.mReference, intArgument(call, 0) != 0, world);
