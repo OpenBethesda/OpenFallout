@@ -126,8 +126,15 @@ namespace FalloutScript
 
     void addCombatCommands(Interpreter& interpreter, CombatState& combat, ActorState& actors, CombatWorld& world)
     {
-        interpreter.setHandler("StartCombat", [&combat, &actors](CallContext& call) {
-            startFight(combat, actors, call.mReference, formArgument(call, 0));
+        interpreter.setHandler("StartCombat", [&combat, &actors, &world](CallContext& call) {
+            const FormId target = formArgument(call, 0);
+            const bool player = target != 0 && target == call.mHost.player();
+            if (call.mReference != 0 && !player && world.inConversation(call.mReference))
+                return 0.0;
+            if (player && call.mReference != 0 && target != 0 && !actors.isDead(call.mReference)
+                && !actors.isDead(target))
+                world.endPlayerConversation();
+            startFight(combat, actors, call.mReference, target);
             return 0.0;
         });
         interpreter.setHandler("StopCombat", [&combat](CallContext& call) {
@@ -166,17 +173,22 @@ namespace FalloutScript
         interpreter.setHandler("GetAttacked", [&combat](CallContext& call) {
             return call.mReference != 0 && combat.attacked(call.mReference) ? 1.0 : 0.0;
         });
+        // 0x59ED30 -> 0x8B06D0, for a character that is no teammate or follower (0x8B06E7-0x8B07DE wait for the host)
+        // of a target that is not in a fight with it (0x59EDDE-0x59EE0E and 0x8B0812-0x8B0852 need the combat groups of
+        // #293): 100 by its aggression and how it stands to the target (relation 0x8B87A0), with no test of death or of
+        // itself
         interpreter.setHandler("GetShouldAttack", [&combat, &actors, &world](CallContext& call) {
             const FormId target = formArgument(call, 0);
-            if (call.mReference == 0 || target == 0 || call.mReference == target || actors.isDead(target))
+            if (call.mReference == 0 || target == 0 || !world.isCharacter(target))
                 return 0.0;
-            // 100 when it should (0x59ee39; Fallout3.exe 0x50fff3). The decision 0x8b06d0 is unread: the rule below is
-            // the engine's (see docs/openfallout/exe-ledger/scripts-commands.md)
-            if (combat.target(call.mReference) == target)
+            const int aggression = world.aggression(call.mReference);
+            if (aggression == 3)
                 return 100.0;
-            return relationOfActors(combat, actors, world, call.mReference, target) == CombatState::Relation::Enemy
-                ? 100.0
-                : 0.0;
+            const CombatState::Relation relation = relationOfActors(combat, actors, world, call.mReference, target);
+            const bool attacks = (aggression == 1 && relation == CombatState::Relation::Enemy)
+                || (aggression == 2
+                    && (relation == CombatState::Relation::Enemy || relation == CombatState::Relation::Neutral));
+            return attacks ? 100.0 : 0.0;
         });
 
         interpreter.setHandler("SetUnconscious", [&combat, &actors](CallContext& call) {

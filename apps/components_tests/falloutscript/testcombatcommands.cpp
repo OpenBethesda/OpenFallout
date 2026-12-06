@@ -104,6 +104,16 @@ namespace
         bool essentialByMode(FormId actor) override { return mCompanions.count(actor) != 0; }
         std::vector<FormId> mAlarmsStopped;
         void alarmStopped(FormId actor) override { mAlarmsStopped.push_back(actor); }
+        std::map<FormId, int> mAggression;
+        int aggression(FormId actor) override
+        {
+            const auto found = mAggression.find(actor);
+            return found == mAggression.end() ? 1 : found->second;
+        }
+        std::set<FormId> mNotCharacters;
+        bool isCharacter(FormId reference) override { return mNotCharacters.count(reference) == 0; }
+        std::set<FormId> mTalking;
+        bool inConversation(FormId actor) override { return mTalking.count(actor) != 0; }
         std::optional<CombatState::Relation> recordedRelation(FormId first, FormId second) override
         {
             const auto found = mRecorded.find({ first, second });
@@ -408,6 +418,46 @@ namespace
         EXPECT_EQ(setup.variable(6), 2);
     }
 
+    TEST(FalloutScriptCombatCommandsTest, how_aggressive_a_character_is_decides_whom_it_should_attack)
+    {
+        // FalloutNV.exe 0x8B06D0: aggression 1 attacks enemies, 2 enemies and neutrals, 3 anyone, 0 no one
+        Runner setup;
+        setup.mWorld.mRecorded[{ vault, mutants }] = CombatState::Relation::Ally;
+        ScriptBuilder builder;
+        const std::uint16_t neutral = builder.form(raider);
+        const std::uint16_t ally = builder.form(ghoul);
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('s', 1), callToken(OpGetShouldAttack, oneArg(neutral)))
+            + setTo(var('s', 2), callToken(OpGetShouldAttack, oneArg(ally))) + end());
+        builder.variable(1, integerVariable, "neutral").variable(2, integerVariable, "ally");
+        const auto ask = [&](int aggression) {
+            setup.mWorld.mAggression[guard] = aggression;
+            setup.run(builder);
+            return std::pair(setup.variable(1), setup.variable(2));
+        };
+        EXPECT_EQ(ask(0), std::pair(0.0, 0.0));
+        EXPECT_EQ(ask(1), std::pair(0.0, 0.0));
+        EXPECT_EQ(ask(2), std::pair(100.0, 0.0));
+        EXPECT_EQ(ask(3), std::pair(100.0, 100.0));
+        // A target that is not a character is never one to attack (0x59ED4D)
+        setup.mWorld.mNotCharacters.insert(raider);
+        EXPECT_EQ(ask(3), std::pair(0.0, 100.0));
+    }
+
+    TEST(FalloutScriptCombatCommandsTest, a_character_in_a_conversation_starts_no_fight_but_with_the_player)
+    {
+        Runner setup;
+        setup.mWorld.mTalking.insert(guard);
+        ScriptBuilder builder;
+        const std::uint16_t enemy = builder.form(raider);
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpStartCombat, oneArg(enemy)) + end());
+        setup.run(builder);
+        EXPECT_FALSE(setup.mCombat.inCombat(guard));
+        setup.mWorld.mTalking.clear();
+        setup.run(builder);
+        EXPECT_TRUE(setup.mCombat.inCombat(guard));
+    }
+
     TEST(FalloutScriptCombatCommandsTest, the_flags_of_set_enemy_and_set_ally_say_how_each_faction_stands_to_the_other)
     {
         Runner setup;
@@ -473,8 +523,9 @@ namespace
         EXPECT_EQ(setup.variable(4), 0);
     }
 
-    TEST(FalloutScriptCombatCommandsTest, a_character_does_not_attack_a_dead_one_or_itself)
+    TEST(FalloutScriptCombatCommandsTest, the_decision_has_no_test_of_death_or_of_the_character_itself)
     {
+        // FalloutNV.exe 0x59ED30 and 0x8B06D0 ask neither (the itself case is neutral to its own faction here)
         Runner setup;
         setup.mWorld.mRecorded[{ vault, gang }] = CombatState::Relation::Enemy;
         setup.mActors.setDead(raider, true);
@@ -488,7 +539,7 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 0);
+        EXPECT_EQ(setup.variable(1), 100);
         EXPECT_EQ(setup.variable(2), 0);
     }
 
