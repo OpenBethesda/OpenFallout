@@ -144,12 +144,18 @@ namespace FalloutScript
         {
             const int sum = attributeSum();
             const int total = screen.mCount <= 0 ? attributePoints : screen.mAdd ? sum + screen.mCount : screen.mCount;
-            mPointTotal = std::clamp(total, attributeCount * minimumAttribute, attributeCount * maximumAttribute);
+            // The book keeps its number as it is, the total of the seven (FalloutNV.exe 0x7C608F, 0x794D80)
+            mPointTotal = screen.mMenu == ChargenMenu::specialBookMenu
+                ? screen.mCount
+                : std::clamp(total, attributeCount * minimumAttribute, attributeCount * maximumAttribute);
         }
         else if (screen.mPage == ChargenPage::Skills)
         {
+            // SetTagSkills with a second number other than 1 does not count the tags the player has against the
+            // number (0x5D73A1-0x5D73B4 flag k == 1; 0x753CD9-0x753CED)
+            const bool countsTagged = screen.mValues.size() < 2 || screen.mValues[1] == 1.0;
             const int allowed = screen.mCount <= 0 ? tagLimit
-                : screen.mAdd                      ? taggedCount() + screen.mCount
+                : screen.mAdd || !countsTagged     ? taggedCount() + screen.mCount
                                                    : screen.mCount;
             mTagsAllowed = std::clamp(allowed, 0, static_cast<int>(mSkills.size()));
             mTagsAtStart = tagsLocked();
@@ -163,8 +169,7 @@ namespace FalloutScript
 
     int Chargen::taggedCount() const
     {
-        return static_cast<int>(
-            std::count_if(mTagSlots.begin(), mTagSlots.end(), [](int skill) { return skill != 0; }));
+        return static_cast<int>(tagsLocked().size());
     }
 
     int Chargen::menu() const
@@ -200,8 +205,11 @@ namespace FalloutScript
             return std::nullopt;
         const Screen screen = mScreens.front();
         const ChargenPage done = screen.mPage;
-        // More points given than the screen has: the player takes some back before going on
-        if (done == ChargenPage::Special && attributeSum() > mPointTotal)
+        // More points given than the screen has: the player takes some back before going on. The book goes on only
+        // when the seven add up to its number (0x7C65B6)
+        if (done == ChargenPage::Special
+            && (screen.mMenu == ChargenMenu::specialBookMenu ? attributeSum() != mPointTotal
+                                                             : attributeSum() > mPointTotal))
             return std::nullopt;
         mLastAdd = screen.mAdd;
         mLastTagged.clear();
@@ -451,7 +459,9 @@ namespace FalloutScript
         for (const int skill : mTagSlots)
             if (skill != 0)
                 result.push_back(skill);
+        // A skill can be in two places (SetPlayerTagSkill does not clear the others); it is one tag
         std::sort(result.begin(), result.end());
+        result.erase(std::unique(result.begin(), result.end()), result.end());
         return result;
     }
 
@@ -482,7 +492,7 @@ namespace FalloutScript
         const auto found = std::find(mTagSlots.begin(), mTagSlots.end(), skill);
         if (found != mTagSlots.end())
         {
-            *found = 0;
+            std::replace(mTagSlots.begin(), mTagSlots.end(), skill, 0);
             return true;
         }
         if (taggedCount() >= mTagsAllowed)
@@ -497,11 +507,12 @@ namespace FalloutScript
 
     bool Chargen::setTagSlot(int slot, int skill)
     {
-        constexpr int slotLimit = 16;
+        // The class has four places (FalloutNV.exe 0x5D962E-0x5D9639); the skill is written with no test of the other
+        // places (0x5F6EA9)
+        constexpr int slotLimit = 4;
         if (slot < 0 || slot >= slotLimit || !isSkill(skill))
             return false;
         const std::lock_guard lock(mMutex);
-        std::replace(mTagSlots.begin(), mTagSlots.end(), skill, 0);
         if (mTagSlots.size() <= static_cast<std::size_t>(slot))
             mTagSlots.resize(static_cast<std::size_t>(slot) + 1, 0);
         mTagSlots[static_cast<std::size_t>(slot)] = skill;
@@ -711,13 +722,23 @@ namespace FalloutScript
         // The Gene Projector of Tale of Two Wastelands is the menu of the face and the race, called where Fallout 3
         // calls ShowRaceMenu (its own interface is the extender's, so this is the menu the engine has)
         interpreter.setHandler("TTW_ShowGeneProjector", open({ { ChargenPage::Race }, raceSexMenu }));
-        // The scripts of the games give the book and the vigor tester 40 points, and SetSPECIALPoints too; the commands
-        // without a number have the default, which is that
+        // The scripts of the games give the book and the vigor tester 40 points, and SetSPECIALPoints too
         const Menu book{ { ChargenPage::Special }, specialBookMenu, true };
         const Menu tester{ { ChargenPage::Special }, loveTesterMenu, true };
-        interpreter.setHandler("ShowSPECIALBookMenu", open(book));
+        // Without a number the book and the tester have 35 points (FalloutNV.exe 0x7C5FB3 and 0x7915E3; Fallout3.exe
+        // 0x679590): the parser fails for a command without parameters (0x5ACCB9) and the exec takes its default
+        const auto defaultPoints = [&chargen, opened](const Menu& menu) {
+            return [&chargen, opened, menu](CallContext&) {
+                constexpr int points = 35;
+                chargen.open(menu.mPages, { points }, menu.mNumber, points, menu.mAdd);
+                if (opened)
+                    opened();
+                return 0.0;
+            };
+        };
+        interpreter.setHandler("ShowSPECIALBookMenu", defaultPoints(book));
         interpreter.setHandler("ShowSPECIALBookMenuParams", open(book));
-        interpreter.setHandler("ShowLoveTesterMenu", open(tester));
+        interpreter.setHandler("ShowLoveTesterMenu", defaultPoints(tester));
         interpreter.setHandler("ShowLoveTesterMenuParams", open(tester));
         // These four are what the scripts of the games use to give out the points of SPECIAL and to pick the tags,
         // when the player makes the character and again with each perk that gives a point or a tag
@@ -726,39 +747,60 @@ namespace FalloutScript
         interpreter.setHandler("SetTagSkills", open({ { ChargenPage::Skills }, chargenMenu, true, true }));
         interpreter.setHandler("AddTagSkills", open({ { ChargenPage::Skills }, chargenMenu, true, true, true }));
         // The menu with the numbers: the first number is the points of SPECIAL, and when there are none the third is
-        // the skills to tag; with none the games open nothing. No script of the games calls these.
-        const auto numbered = [&chargen, opened](CallContext& call) {
-            std::vector<double> values;
-            for (const Value& argument : call.mArguments)
-                values.push_back(argument.mNumber);
-            const auto at = [&values](std::size_t index) { return index < values.size() ? countOf(values[index]) : 0; };
-            if (at(0) > 0)
-                chargen.open({ ChargenPage::Special }, values, chargenMenu, at(0));
-            else if (at(2) > 0)
-                chargen.open({ ChargenPage::Skills }, values, chargenMenu, at(2));
-            else
+        // the skills to tag; with none the games open nothing. No script of the games calls these. ModValues adds to
+        // what the player has (0x7062A0 with add 1, 0x5D7252/0x5D726C), Params sets (add 0, 0x5D71B5)
+        const auto numberedAdding = [&chargen, opened](bool add) {
+            return [&chargen, opened, add](CallContext& call) {
+                std::vector<double> values;
+                for (const Value& argument : call.mArguments)
+                    values.push_back(argument.mNumber);
+                const auto at
+                    = [&values](std::size_t index) { return index < values.size() ? countOf(values[index]) : 0; };
+                if (at(0) > 0)
+                    chargen.open({ ChargenPage::Special }, values, chargenMenu, at(0), add);
+                else if (at(2) > 0)
+                    chargen.open({ ChargenPage::Skills }, values, chargenMenu, at(2), add);
+                else
+                    return 0.0;
+                if (opened)
+                    opened();
                 return 0.0;
-            if (opened)
-                opened();
-            return 0.0;
+            };
         };
-        interpreter.setHandler("ShowChargenMenu", numbered);
-        interpreter.setHandler("ShowChargenMenuParams", numbered);
-        interpreter.setHandler("ShowChargenMenuModValues", numbered);
+        // ShowChargenMenu has no parameter list, so the parser fails and the exec returns false having opened nothing
+        // (FalloutNV.exe 0x5D7197, 0x5D71A6)
+        interpreter.setHandler("ShowChargenMenu", [](CallContext& call) {
+            call.mFailed = true;
+            return 0.0;
+        });
+        interpreter.setHandler("ShowChargenMenuParams", numberedAdding(false));
+        interpreter.setHandler("ShowChargenMenuModValues", numberedAdding(true));
         interpreter.setHandler("ShowTraitMenu", open({ { ChargenPage::Traits }, traitMenu }));
         interpreter.setHandler("ShowTraitSelectMenu", open({ { ChargenPage::Traits }, traitSelectMenu }));
 
         // The sex of the player, which a script picks from the answer of a message with two buttons
+        // 0x5C65A0: the sex (default -1) and a flag; -1 turns the sex over, 1 is female and any other number male
+        // (0x5C6699-0x5C66BA); the same sex as now changes nothing (0x5C664E); the result is not written. Only the
+        // player here: another character's base form is a missing feature, and so is turning over a sex no script set
+        // (the host knows the record's)
         interpreter.setHandler("SexChange", [&chargen](CallContext& call) {
-            if (call.mArguments.empty() || call.mReference != call.mHost.player())
+            if (call.mReference != 0 && call.mReference != call.mHost.player())
                 return 0.0;
-            chargen.setFemale(intArgument(call, 0) != 0);
-            return 1.0;
+            const int sex = call.mArguments.empty() ? -1 : intArgument(call, 0);
+            const std::optional<bool> now = chargen.female();
+            if (sex != -1)
+                chargen.setFemale(sex == 1);
+            else if (now)
+                chargen.setFemale(!*now);
+            return 0.0;
         });
         // The tests of the games fill the places of the tags one after the other, and the screen of the skills starts
         // from them
+        // Missing feature: the places start from the tags of the player's class record (CLAS DATA 0..15), which the
+        // engine does not read; they start empty. The result is not written (0x5D9658)
         interpreter.setHandler("SetPlayerTagSkill", [&chargen](CallContext& call) {
-            return chargen.setTagSlot(intArgument(call, 1), intArgument(call, 0)) ? 1.0 : 0.0;
+            chargen.setTagSlot(intArgument(call, 1), intArgument(call, 0));
+            return 0.0;
         });
         interpreter.setHandler("IsPlayerTagSkill",
             [&chargen](CallContext& call) { return chargen.tagged(intArgument(call, 0)) ? 1.0 : 0.0; });

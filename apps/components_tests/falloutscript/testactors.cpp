@@ -64,7 +64,15 @@ namespace
         std::set<FormId> mUnknown;
         std::set<FormId> mStartDead;
         std::map<FormId, FormId> mBases;
+        std::set<FormId> mNonHolders;
+        std::set<FormId> mQuestItems;
+        std::set<FormId> mNonPlayable;
         int mItemQuestions = 0;
+
+        bool holdsItems(FormId holder) override { return mNonHolders.count(holder) == 0; }
+        bool hasQuestItemFlag(FormId item) override { return mQuestItems.count(item) != 0; }
+        bool isNonPlayable(FormId item) override { return mNonPlayable.count(item) != 0; }
+        bool isPlayer(FormId reference) override { return reference == player; }
 
         bool initiallyDead(FormId actor, bool& dead) override
         {
@@ -144,6 +152,16 @@ namespace
         return arguments(2).add(refArg(item)).add(intArg(count));
     }
 
+    TEST(FalloutScriptActorStateTest, the_entries_of_a_record_are_summed_with_their_signs_and_count_by_size)
+    {
+        // FalloutNV.exe 0x4C8F30: a signed sum per form (0x482A90), then its absolute value (0x4C8F6F-0x4C8F7B)
+        FakeRecords records;
+        records.mItems[guard] = { { caps, -3 }, { stimpak, 2 }, { stimpak, -5 }, { caps, 0 } };
+        ActorState state(records);
+        EXPECT_EQ(state.itemCount(guard, caps), 3);
+        EXPECT_EQ(state.itemCount(guard, stimpak), 3);
+    }
+
     TEST(FalloutScriptActorStateTest, a_holder_has_what_its_record_holds_until_a_script_changes_it)
     {
         FakeRecords records;
@@ -176,7 +194,8 @@ namespace
         FakeRecords records;
         records.mItems[guard] = { { stimpak, 2 } };
         ActorState state(records);
-        EXPECT_THAT(state.conditions(guard, stimpak), ElementsAre(Field(&ActorState::ConditionStack::mCondition, 1000)));
+        EXPECT_THAT(
+            state.conditions(guard, stimpak), ElementsAre(Field(&ActorState::ConditionStack::mCondition, 1000)));
         state.addItem(guard, stimpak, 3, 400);
         state.addItem(guard, stimpak, 1, 750);
         EXPECT_EQ(state.itemCount(guard, stimpak), 6);
@@ -630,6 +649,7 @@ namespace
         EXPECT_EQ(state.killingLimb(guard), -1);
     }
 
+    // FalloutNV.exe 0x89ECAE: the count goes up when one dies and stays when it comes back to life
     TEST(FalloutScriptActorStateTest, the_dead_are_counted_by_the_form_they_were_made_from)
     {
         FakeRecords records;
@@ -648,7 +668,9 @@ namespace
         EXPECT_EQ(state.deadCount(raider), 2);
         EXPECT_EQ(state.deadCount(other), 1);
         state.setDead(0x01000201, false);
-        EXPECT_EQ(state.deadCount(raider), 1);
+        EXPECT_EQ(state.deadCount(raider), 2);
+        state.setDead(0x01000201, true);
+        EXPECT_EQ(state.deadCount(raider), 3);
     }
 
     TEST(FalloutScriptActorStateTest, factions_come_from_the_record_and_scripts_change_them)
@@ -781,6 +803,48 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    TEST(FalloutScriptActorCommandsTest, a_quest_item_of_the_player_and_an_item_that_is_not_playable_stay_put)
+    {
+        constexpr FormId outfit = 0x0100F003;
+        Runner setup;
+        setup.mRecords.mItems[player] = { { caps, 5 }, { stimpak, 1 } };
+        setup.mRecords.mItems[crate] = { { stimpak, 2 }, { outfit, 1 } };
+        setup.mRecords.mQuestItems = { stimpak };
+        setup.mRecords.mNonPlayable = { outfit };
+        ScriptBuilder builder;
+        const std::uint16_t you = builder.form(player);
+        const std::uint16_t chest = builder.form(crate);
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpRemoveAllItems, arguments(1).add(refArg(chest)), you)
+            + command(OpRemoveAllItems, arguments(0), chest) + end());
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.mState.itemCount(player, stimpak), 1);
+        EXPECT_EQ(setup.mState.itemCount(player, caps), 0);
+        // The quest item of a holder that is not the player goes; what is not playable stays with anyone
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 0);
+        EXPECT_EQ(setup.mState.itemCount(crate, caps), 0);
+        EXPECT_EQ(setup.mState.itemCount(crate, outfit), 1);
+    }
+
+    TEST(FalloutScriptActorCommandsTest, a_reference_that_holds_nothing_counts_no_items)
+    {
+        Runner setup;
+        setup.mRecords.mItems[crate] = { { caps, 4 } };
+        setup.mRecords.mNonHolders = { crate };
+        ScriptBuilder builder;
+        const std::uint16_t chest = builder.form(crate);
+        const std::uint16_t money = builder.form(caps);
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('s', 1), callToken(OpGetItemCount, arguments(1).add(refArg(money)), chest)) + end());
+        builder.variable(1, integerVariable, "count");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), 0);
+    }
+
     TEST(FalloutScriptActorCommandsTest, moving_and_copying_all_items_keeps_the_condition_of_each_copy)
     {
         Runner setup;
@@ -884,6 +948,15 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    TEST(FalloutScriptActorCommandsTest, kill_actor_puts_the_death_on_the_limb_it_names)
+    {
+        // FalloutNV.exe 0x5BE2AD-0x5BE2B4: the killer, then the limb (default -1)
+        Runner setup;
+        setup.mInterpreter.call(OpKillActor, guard, true, { FalloutScript::Value{ 0 }, FalloutScript::Value{ 3 } });
+        EXPECT_TRUE(setup.mState.isDead(guard));
+        EXPECT_EQ(setup.mState.killingLimb(guard), 3);
+    }
+
     TEST(FalloutScriptActorStateTest, an_actor_whose_record_gives_it_no_health_starts_dead)
     {
         FakeRecords records;
@@ -953,7 +1026,8 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptActorCommandsTest, a_living_actor_has_all_its_health_and_a_dead_one_none)
+    // KillActor writes no health: the share stays (0x893590 has no test of life)
+    TEST(FalloutScriptActorCommandsTest, an_actor_killed_by_a_script_keeps_its_share_of_health)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -965,7 +1039,7 @@ namespace
         setup.run(builder);
 
         EXPECT_EQ(setup.variable(1), 1);
-        EXPECT_EQ(setup.variable(2), 0);
+        EXPECT_EQ(setup.variable(2), 1);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
@@ -991,14 +1065,42 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 3);
+        // GetFactionRank tells 1 for a member whatever its rank (FalloutNV.exe 0x8B8290)
+        EXPECT_EQ(setup.variable(1), 1);
         EXPECT_EQ(setup.variable(2), 1);
-        EXPECT_EQ(setup.variable(3), 4);
+        EXPECT_EQ(setup.variable(3), 1);
         EXPECT_EQ(setup.variable(4), 0);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptActorCommandsTest, a_rank_below_nothing_is_the_lowest_rank)
+    // FalloutNV.exe 0x5D5390: the rank is kept as given, and a rank below 0 is not in the faction (0x8B8CCC)
+    TEST(FalloutScriptActorCommandsTest, a_rank_below_minus_1_leaves_the_record_to_say)
+    {
+        // Only -1 takes away a faction the record gives (0x436F20, 0x436F80, 0x8B8E90)
+        Runner setup;
+        setup.mRecords.mFactions[guard] = { { ncr, 3 } };
+        ScriptBuilder builder;
+        const std::uint16_t listed = builder.form(ncr);
+        const std::uint16_t other = builder.form(legion);
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetFactionRank, itemArgs(listed, -2))
+            + setTo(var('s', 1), callToken(OpGetInFaction, arguments(1).add(refArg(listed))))
+            + command(OpRemoveFromFaction, arguments(1).add(refArg(listed)))
+            + command(OpSetFactionRank, itemArgs(listed, -5))
+            + setTo(var('s', 2), callToken(OpGetInFaction, arguments(1).add(refArg(listed))))
+            + command(OpAddToFaction, itemArgs(other, 1)) + command(OpSetFactionRank, itemArgs(other, -2))
+            + setTo(var('s', 3), callToken(OpGetInFaction, arguments(1).add(refArg(other)))) + end());
+        builder.variable(1, integerVariable, "kept")
+            .variable(2, integerVariable, "back")
+            .variable(3, integerVariable, "scriptOnly");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), 1);
+        EXPECT_EQ(setup.variable(2), 1);
+        EXPECT_EQ(setup.variable(3), 0);
+    }
+
+    TEST(FalloutScriptActorCommandsTest, adding_to_a_faction_at_a_rank_below_0_leaves_the_actor_out)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1009,6 +1111,6 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 0);
+        EXPECT_EQ(setup.variable(1), -1);
     }
 }

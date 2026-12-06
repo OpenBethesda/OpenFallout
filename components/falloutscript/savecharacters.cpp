@@ -127,6 +127,23 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.i32(change.mCount);
             }
+            state.settleDeadCounts();
+            out.count(state.mDeadCounts.size());
+            for (const auto& [base, count] : state.mDeadCounts)
+            {
+                out.form(base);
+                out.i32(count);
+            }
+            // The dead whose base was not known yet are counted when it is
+            out.count(state.mDeadToCount.size());
+            for (const FormId actor : state.mDeadToCount)
+                out.form(actor);
+            // The characters whose factions a script changed (the exe's extra 0x5E is saved with the reference)
+            std::set<FormId> changed;
+            for (const auto& [id, holder] : state.mHolders)
+                if (holder.mFactionsChanged)
+                    changed.insert(id);
+            writeForms(out, changed);
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -181,6 +198,34 @@ namespace FalloutScript
                 if (holder && item)
                     changes.push_back({ *holder, *item, amount });
             }
+            // (version 2 and older counted the dead that were dead at the time of the question)
+            std::map<FormId, std::int16_t> deadCounts;
+            std::vector<FormId> deadToCount;
+            if (version >= 3)
+            {
+                const std::size_t countCount = in.count(8);
+                for (std::size_t i = 0; i < countCount; ++i)
+                {
+                    const std::optional<FormId> base = in.form();
+                    const std::int32_t value = in.i32();
+                    if (base)
+                        deadCounts[*base] = static_cast<std::int16_t>(value);
+                }
+                const std::size_t waiting = in.count(4);
+                for (std::size_t i = 0; i < waiting; ++i)
+                    if (const std::optional<FormId> actor = in.form())
+                        deadToCount.push_back(*actor);
+                // (an older save has no marks: its characters count as unchanged)
+                for (const FormId actor : readForms(in))
+                    if (const auto found = holders.find(actor); found != holders.end())
+                        found->second.mFactionsChanged = true;
+            }
+            else
+            {
+                // An older save gets the count it answered then: its dead, by base form, counted when first asked
+                // for, since the objects made during play are not back before the references load
+                deadToCount.assign(dead.begin(), dead.end());
+            }
 
             const std::lock_guard lock(state.mMutex);
             state.mHolders = std::move(holders);
@@ -190,6 +235,8 @@ namespace FalloutScript
             state.mKillingLimbs = std::move(limbs);
             state.mDeaths = std::move(deaths);
             state.mChanges = std::move(changes);
+            state.mDeadCounts = std::move(deadCounts);
+            state.mDeadToCount = std::move(deadToCount);
         }
     };
 
@@ -275,7 +322,7 @@ namespace FalloutScript
             }
         }
 
-        static void read(ActorValues& values, SaveReader& in, std::uint32_t)
+        static void read(ActorValues& values, SaveReader& in, std::uint32_t version)
         {
             std::map<std::pair<FormId, int>, ActorValues::Entry> entries;
             const std::size_t count = in.count(29);
@@ -295,6 +342,29 @@ namespace FalloutScript
             }
             const std::lock_guard lock(values.mMutex);
             values.mEntries = std::move(entries);
+            // Version 2 and older put the rads and needs that items and the hours gave into the base, and
+            // DamageActorValue lowered them with a positive damage. Now they rise with a damage that is never above
+            // nothing. The current value is kept: a positive damage goes into the base first, then what the base has
+            // over the record's goes to the damage, where food, water and RadAway take it from. Version 2 kept no mark
+            // of a base that a script set, so such a base above the record's is taken for rads or needs gained and read
+            // back as damage (GetBaseActorValue then gives the record's).
+            if (version < 3)
+                for (auto& [key, entry] : values.mEntries)
+                {
+                    if (!isLevelValue(key.second))
+                        continue;
+                    const double start = values.startOf(key.first, key.second);
+                    if (entry.mDamage > 0)
+                    {
+                        entry.mBase = entry.mBase.value_or(start) - entry.mDamage;
+                        entry.mDamage = 0;
+                    }
+                    const double excess = entry.mBase ? *entry.mBase - start : 0.0;
+                    if (excess <= 0)
+                        continue;
+                    entry.mBase.reset();
+                    entry.mDamage -= excess;
+                }
         }
     };
 
@@ -949,14 +1019,16 @@ namespace FalloutScript
                         const int condition = in.i32();
                         const int number = in.i32();
                         // A stack is kept under its condition and the mods over it (a save of before the mods has none)
-                        if (id && item && condition >= 0 && ActorState::keyCondition(condition) <= ActorState::fullCondition
-                            && ActorState::keyMods(condition) <= ActorState::allMods && condition != ActorState::fullCondition
-                            && number > 0)
+                        if (id && item && condition >= 0
+                            && ActorState::keyCondition(condition) <= ActorState::fullCondition
+                            && ActorState::keyMods(condition) <= ActorState::allMods
+                            && condition != ActorState::fullCondition && number > 0)
                             worn[*id][*item][condition] += number;
                     }
                 }
             }
-            std::map<FormId, std::pair<int, std::map<FormId, int>>> conditions; // the weapon's condition with mods over it
+            std::map<FormId, std::pair<int, std::map<FormId, int>>>
+                conditions; // the weapon's condition with mods over it
             const std::size_t actors = in.count(8);
             for (std::size_t i = 0; i < actors; ++i)
             {
@@ -972,10 +1044,9 @@ namespace FalloutScript
                         armor[*item] = condition;
                 }
                 if (actor)
-                    conditions[*actor]
-                        = { std::clamp(weapon & 1023, 0, int(ActorState::fullCondition))
-                                | (std::clamp(weapon >> 10, 0, int(ActorState::allMods)) << 10),
-                            std::move(armor) };
+                    conditions[*actor] = { std::clamp(weapon & 1023, 0, int(ActorState::fullCondition))
+                            | (std::clamp(weapon >> 10, 0, int(ActorState::allMods)) << 10),
+                        std::move(armor) };
             }
 
             {

@@ -91,9 +91,10 @@ namespace FalloutScript
             return;
         if (isLevelValue(actorValue))
         {
-            // A level goes up when it is hurt and down when it is restored, and does not go below none. Its modifiers
-            // and damage stay as they are, and a change made at the same time counts too.
-            mValues.addBase(actor, actorValue, detrimental ? amount : -amount, 0.0);
+            // A level goes up when it is hurt and down when it is restored, in its damage (FalloutNV.exe 0x881130 ->
+            // 0x92CF30 -> 0x937480, mode 1 for the values of flag 0x200; the sign by 0x82BD20): the base stays, and
+            // what DamageActorValue added comes off the same way
+            mValues.damage(actor, actorValue, detrimental ? amount : -amount);
         }
         else if (detrimental && actorValue == ActorValue::health)
         {

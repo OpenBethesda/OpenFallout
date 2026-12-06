@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -35,6 +36,8 @@ namespace FalloutScript
         bool mRecover = false;
         /// The effect is on the character only when these hold for it (none: always)
         std::vector<ESM4::TargetCondition> mConditions;
+        /// The flags of the magic effect's DATA, when the records tell them (Dispel tests 0x400000, 0x405E40)
+        std::optional<std::uint32_t> mEffectFlags;
     };
 
     struct SpellInfo
@@ -122,7 +125,9 @@ namespace FalloutScript
         /// Forgets everything, as for a new game
         void clear();
 
-        /// Gives the spell to the character. False when it has the spell already or the form is no spell.
+        /// Gives the spell to the character. False when the form is no spell, or when the character has it already,
+        /// unless it is an ability, a disease or an addiction none of whose effects (but the usage monitor's) runs:
+        /// then its effects go on again (FalloutNV.exe 0x8C32F0, 0x822B90)
         bool addSpell(FormId actor, FormId spell);
         /// Takes the spell away and ends the effects it put on. False when the character did not have it.
         bool removeSpell(FormId actor, FormId spell);
@@ -137,7 +142,7 @@ namespace FalloutScript
         void noteEffect(FormId actor, FormId effect, FormId source, double seconds, double magnitude = 0);
 
         /// Whether a magic effect is running on the character
-        bool hasEffect(FormId actor, FormId effect);
+        bool hasEffect(FormId actor, FormId effect, bool onlyActive = false);
         /// Whether the character is the target of a spell that is running
         bool isSpellTarget(FormId actor, FormId spell);
 
@@ -155,13 +160,16 @@ namespace FalloutScript
         /// 0x8249D0; what the executable asks of an enchantment, the number at +0x34, is not read, so all of them stay).
         /// Returns how many it ended.
         int dispelAll(FormId actor);
-        /// The sum of the magnitudes of the effects the spell or item has running on the character (GetSpellUsageNum
-        /// adds the float at +0x1C of each active effect, 0x822EB0, which is set from the number the effect item starts
-        /// with, 0x803DCF: its magnitude)
+        /// What GetSpellUsageNum answers (0x822EB0): 0 unless an effect of the spell or item other than the usage
+        /// monitor runs on the character (enabled or not, 0x822B90 with flag 1); then the sum of the magnitudes (the
+        /// float at +0x1C, 0x803DCF) of its usage monitor effects (MGEF 0x14F) that run
         double usage(FormId actor, FormId source);
-        /// Asks again the conditions of all the effects the character's spells keep, at once (EvaluateSpellConditions,
-        /// 0x5D7B50 calls the function that updates them all, 0x8255A0)
+        /// Asks again the conditions of all the effects the character's spells keep (EvaluateSpellConditions, 0x5D7B50
+        /// -> 0x8255A0 -> 0x8043F0): only the answer changes, and the effects start or finish by it at the next update
         void evaluateConditions(FormId actor);
+
+        /// The usage monitor effect that the executables make (0x409051) and chems carry
+        static constexpr FormId usageMonitorEffect = 0x14F;
 
         /// The spell or power the player has chosen (SelectPlayerSpell), 0 for none. Nothing reads it.
         void selectSpell(FormId spell);
@@ -187,6 +195,9 @@ namespace FalloutScript
             /// them), and whether they hold: an effect they do not hold for is on the list and does nothing
             std::vector<ESM4::TargetCondition> mConditions;
             bool mEnabled = true;
+            /// What the conditions answered when they were asked last (+0x10 of the active effect): the effect starts
+            /// or finishes by it at the next update (not saved: a save takes the state it is in)
+            bool mHolds = true;
             /// The seconds the conditions have been counted for since they were asked last
             double mSinceAsked = 0;
             /// Which effect it is among those that run (saved from version 2 of the section, which the saved
@@ -194,6 +205,9 @@ namespace FalloutScript
             EffectId mId = 0;
         };
 
+        /// Starts the effects whose conditions hold now (when the step may start them) and finishes those whose
+        /// conditions stopped holding
+        void settle(bool mayStart);
         /// Takes the effects of a spell whose conditions do not hold for the character out of its record
         void dropFailing(FormId actor, SpellInfo& info);
         /// Whether the conditions of the effect hold for the character (they do when it has none)

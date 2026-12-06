@@ -2,6 +2,7 @@
 #define OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_ENABLEPARENTS_H
 
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,8 @@ namespace FalloutScript
         void add(FormId child, FormId parent, bool inversed);
 
         bool empty() const { return mChildren.empty(); }
+        /// Whether the reference follows a parent
+        bool hasParent(FormId child) const { return mHasParent.contains(child); }
 
         /// The references to put in a state when `parent` is disabled (true) or enabled (false), by the state each is
         /// to have (true: disabled): the children first, then theirs. A reference that is a child of itself, even by
@@ -33,6 +36,7 @@ namespace FalloutScript
             bool mInversed = false;
         };
         std::map<FormId, std::vector<Child>> mChildren;
+        std::set<FormId> mHasParent;
     };
 }
 

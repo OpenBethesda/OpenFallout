@@ -167,6 +167,15 @@ namespace
         EXPECT_THAT(setup.mScreen.mAskedBy, ElementsAre(otherCrate, crate));
     }
 
+    // 0x5B4AC2: with no reference and no owner the command fails
+    TEST(FalloutScriptMessageCommandsTest, the_button_is_not_read_without_an_owner)
+    {
+        Runner setup;
+        setup.mScreen.mAnswer.picked(crate, 1);
+        EXPECT_EQ(setup.mInterpreter.call(OpGetButtonPressed, 0, false, {}), 0.0);
+        EXPECT_EQ(setup.mInterpreter.call(OpGetButtonPressed, crate, true, {}), 1.0);
+    }
+
     TEST(FalloutScriptMessageCommandsTest, show_message_tells_who_asked_and_the_values_after_its_form)
     {
         Runner setup;

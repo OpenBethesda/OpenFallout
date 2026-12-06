@@ -153,8 +153,9 @@ namespace FalloutScript
         /// what the armor lets through (the share of a blow the damage threshold stops is the threshold over 30, at most
         /// 0.99). 0 for an actor that has no health or level.
         double threat(double level, double health, double damageThreshold);
-        /// The threat of the other actor over the threat of the actor the command is called on (what the port takes the
-        /// ratio to mean: 0 when the actor itself has none).
+        /// The threat of the actor the command is called on over the threat of the other actor (FalloutNV.exe
+        /// 0x5A4CD0); like the exe's x87 division, an other with no threat gives an infinity (or NaN when neither has
+        /// one).
         double threatRatio(double own, double other);
 
         /// The kinds of action that are attacks (the table at 0x66DDE0: the kinds 0 to 0x15 that the jump table marks).

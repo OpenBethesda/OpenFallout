@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include <components/esm4/script.hpp>
@@ -47,6 +48,9 @@ namespace FalloutScript
 
         /// What the function of the condition tells, before it is compared
         double value(const ESM4::TargetCondition& condition, const ConditionContext& context);
+        /// What the function tells, or nothing when the condition fails before it is compared (a function that needs an
+        /// object has none)
+        std::optional<double> evaluate(const ESM4::TargetCondition& condition, const ConditionContext& context);
         /// Whether the condition holds
         bool holds(const ESM4::TargetCondition& condition, const ConditionContext& context);
         /// Whether the conditions hold together: they all must, but a condition that is marked OR is joined with the

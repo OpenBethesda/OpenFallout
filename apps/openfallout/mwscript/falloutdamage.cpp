@@ -1,3 +1,4 @@
+#include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
 #include <algorithm>
@@ -43,21 +44,13 @@ namespace OFScript
         constexpr FalloutScript::FormId fistsNumber = 0x1F4;
 
         /// The local number of the activator DefaultAshPile1 in the first master
+        // DefaultAshPile1 and DefaultAshPile2, the activators the executables look up by these ids (0x46A7D4-0x46A8F4)
         constexpr FalloutScript::FormId defaultAshPileNumber = 0x1B;
+        constexpr FalloutScript::FormId secondAshPileNumber = 0x22;
 
         /// The actor value of the skill Unarmed and of Bloody Mess
         constexpr int unarmedSkill = 45;
         constexpr int bloodyMessValue = 55;
-
-        /// The magic effect archetype of a concussion
-        constexpr std::uint32_t concussionArchetype = 33;
-
-        template <class Record>
-        const ESM4::Destruction* destructionOf(const OFWorld::ESMStore& store, const ESM::FormId& base)
-        {
-            const Record* record = store.get<Record>().search(base);
-            return record != nullptr && record->mDestruction.mPresent ? &record->mDestruction : nullptr;
-        }
 
         bool isActorRecord(const OFWorld::Ptr& ptr)
         {
@@ -70,23 +63,7 @@ namespace OFScript
         ESM::FormId base;
         if (!baseOf(reference, base) || base.isZeroOrUnset())
             return false;
-        const ESM4::Destruction* source = destructionOf<ESM4::Activator>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::MovableStatic>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Container>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Creature>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Npc>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Door>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::TalkingActivator>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Furniture>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Terminal>(mStore, base);
+        const ESM4::Destruction* source = destructionOfBase(mStore, base);
         if (source == nullptr)
             return false;
         data = FalloutScript::DestructionData();
@@ -162,30 +139,26 @@ namespace OFScript
                 return skill == unarmedSkill ? 1.0 : 0.0;
             return weapon->mHasGameData && static_cast<int>(weapon->mGame.mSkill) == skill ? 1.0 : 0.0;
         });
-        // IsWeaponInList: the weapon that the reference is (the fists when it is none) is in the list. 0x5A05E0.
+        // IsWeaponInList: the weapon the actor holds (the fists when it holds none) is in the list. 0x5A05E0: an actor
+        // only (0x5A0608), its process's weapon (0x5A0654, a WEAP: 0x5A0687), else the fists (0x11CA278). Fallout3.exe
+        // 0x514D30 has no fists: an actor without a weapon answers 0 (0x514D6D-0x514D7A)
         mInterpreter.setHandler("IsWeaponInList", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId list = FalloutScript::formArgument(call, 0);
-            if (list == 0)
+            if (list == 0 || call.mReference == 0 || !isActor(call.mReference))
                 return 0.0;
-            FalloutScript::FormId base = 0;
-            FalloutScript::FormId weapon = 0;
-            if (call.mReference != 0 && baseFormOf(call.mReference, base) && base != 0
-                && mStore.get<ESM4::Weapon>().search(refId(base)) != nullptr)
-                weapon = base;
-            else
+            FalloutScript::FormId weapon = mEquipment.weapon(call.mReference);
+            if (weapon == 0 || mStore.get<ESM4::Weapon>().search(refId(weapon)) == nullptr)
+            {
+                if (!isNewVegas())
+                    return 0.0;
                 weapon = masterForm(fistsNumber);
+            }
             return mFormLists.contains(list, weapon) ? 1.0 : 0.0;
         });
-        // GetConcussed: a magic effect of the concussion archetype (33) runs on the character. 0x5A5020.
-        mInterpreter.setHandler("GetConcussed", [this](FalloutScript::CallContext& call) {
-            if (call.mReference == 0 || !isActor(call.mReference))
-                return 0.0;
-            for (const ESM4::MagicEffect& effect : mStore.get<ESM4::MagicEffect>())
-                if (effect.mData.mArchetype == concussionArchetype
-                    && mMagic.hasEffect(call.mReference, effect.mId.toUint32()))
-                    return 1.0;
-            return 0.0;
-        });
+        // GetConcussed: 1 only while the concussion effect's reaction runs (the byte 0x11DBE50, set at 0x80BEC9 and
+        // cleared at 0x80BF82 within one call of 0x80BE40) and a concussion effect (archetype 33) is on the character
+        // (0x5A506F). The engine has no such reaction (a missing feature), so outside it the answer is the exe's 0.
+        mInterpreter.setHandler("GetConcussed", [](FalloutScript::CallContext&) { return 0.0; });
         // GetTimeDead: the hours since the character died (whole hours of the game, as the executable counts them: the
         // days passed with their fraction times 24, floored, which here is the days and the hour of the day), 0 for one
         // that is not dead. 0x5A3A30.
@@ -246,16 +219,14 @@ namespace OFScript
             runOnMainThread([this, killer] { killAllActors(killer); });
             return 0.0;
         });
-        // AttachAshPile [form]: the ash pile is put where the character lies (0x5DB870 places a reference at the position of
-        // the character). Without a form the executable takes the default one, whose record the port could not find in the
-        // default objects; it takes the activator the files name DefaultAshPile1 (the local number 0x1B of the first
-        // master), which is the one of a character of a human size.
+        // AttachAshPile [number]: the ash pile is put where the character lies (0x5DB870). The optional number picks
+        // the pile: 2 DefaultAshPile2, anything else DefaultAshPile1 (0x5DBCFD-0x5DBD1D). Missing feature: the ground
+        // ray (z + 32 down to z - 256), the character's heading and the ash pile kept on the character (extra 0x89)
         mInterpreter.setHandler("AttachAshPile", [this](FalloutScript::CallContext& call) {
             if (call.mReference == 0 || !isActor(call.mReference))
                 return 0.0;
-            FalloutScript::FormId pile = FalloutScript::formArgument(call, 0);
-            if (pile == 0)
-                pile = masterForm(defaultAshPileNumber);
+            const FalloutScript::FormId pile
+                = masterForm(FalloutScript::intArgument(call, 0) == 2 ? secondAshPileNumber : defaultAshPileNumber);
             if (mStore.get<ESM4::Activator>().search(refId(pile)) == nullptr)
             {
                 Log(Debug::Info) << "AttachAshPile: " << FalloutScript::hex(pile) << " is no activator: no ash pile";
@@ -273,6 +244,12 @@ namespace OFScript
     void FalloutScripts::updateDamage(float frametime)
     {
         mDismemberment.newFrame();
+        // shortcut: the exe keeps a queued actor while the 3D wait test 0x5AA8C0 holds (unread: vfunc 0x10 of the 3D
+        // root, its flag 0x8000 and float +0xB8); here it is disabled on the next frame. 0x574400 refuses the player
+        // and one disabled already.
+        for (const FalloutScript::FormId actor : mActorStatus.takeDisableQueue())
+            if (actor != mPlayer && !isDisabled(actor))
+                setDisabled(actor, true);
         mDestruction.update(frametime);
         mKnocks.advance(frametime);
     }
@@ -550,15 +527,21 @@ namespace OFScript
 
     void FalloutScripts::killAllActors(FalloutScript::FormId killer)
     {
-        // Every character and creature of the loaded cells but the player: the executables go through the list of the actors
-        // that are loaded with a body (0x11E0E80) and kill each as Kill does (0x89D900). A character that a saved game
-        // brought back in a cell that is not loaded is known to the scripts but has no body, so it is not on that list.
-        // One that is disabled or deleted has no body in the world either (the test that the active references use).
+        // Every character and creature of the loaded cells but the player: the executables go through the list of the
+        // actors that are loaded with a body (0x11E0E80) and kill each as Kill does (0x89D900). A character that a
+        // saved game brought back in a cell that is not loaded is known to the scripts but has no body, so it is not on
+        // that list. One that is disabled or deleted has no body in the world either (the test that the active
+        // references use). Kill skips a child that is not the player (0x89D96E-0x89D985): the child of traitsOf, the
+        // whole test of vfunc 0x1A0 = 0x8D40E0 (race flag 4, "child" in a body model path, a 3D height below 110)
         std::vector<FalloutScript::FormId> actors;
         for (const auto& [reference, ptr] : mReferences)
+        {
+            FalloutScript::ActorTraits traits;
             if (reference != mPlayer && isActorRecord(ptr) && ptr.isInCell() && !leftLoadedCells(reference)
-                && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted())
+                && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted()
+                && !(traitsOf(reference, traits) && traits.mChild))
                 actors.push_back(reference);
+        }
         int killed = 0;
         int dead = 0;
         for (const FalloutScript::FormId reference : actors)

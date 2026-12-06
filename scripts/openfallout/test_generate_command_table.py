@@ -31,7 +31,16 @@ class GenerateCommandTableTest(unittest.TestCase):
             "0,0x0000,GameMode,,0,,0x0\n1,0x0124,SetGameSetting,SetGS,0,0 0,0x0\n2,0x1039,SetStage,,0,14 23,0x0,0x4F2A10\n",
         )
         self.assertEqual(list(commands), [0x1039])
-        self.assertEqual(commands[0x1039], ("SetStage", "", False, "14 23", 0))
+        self.assertEqual(commands[0x1039], ("SetStage", "", False, "14 23", 0, True))
+
+    def test_reads_whether_a_condition_can_name_the_command(self):
+        commands = self.commands(
+            "a.csv", "2,0x1039,SetStage,,0,14 23,0x0,0x4F2A10,0x0\n2,0x103A,GetStage,,0,14,0x0,0x4F2A10,0x59D3A0\n"
+        )
+        self.assertFalse(commands[0x1039][5])
+        self.assertTrue(commands[0x103A][5])
+        rows = generate.merge(commands, commands)
+        self.assertEqual([(r[8], r[9]) for r in rows], [(False, False), (True, True)])
 
     def test_marks_the_commands_fallout_3_has_and_the_parameters_that_differ(self):
         fallout3 = self.commands("f.csv", "2,0x1039,SetStage,,0,14 23,0x0\n2,0x11C1,HasPerk,,1,39,0x0\n")
@@ -60,7 +69,7 @@ class GenerateCommandTableTest(unittest.TestCase):
         out = io.StringIO()
         generate.write(generate.merge(fallout3, new_vegas), out)
         lines = [line for line in out.getvalue().splitlines() if not line.startswith("//")]
-        self.assertEqual(lines, ['{ 0x11C1, "HasPerk", "", true, 0x0, "39 1?", true, "39" },'])
+        self.assertEqual(lines, ['{ 0x11C1, "HasPerk", "", true, 0x0, "39 1?", true, "39", true, true },'])
 
     def test_writes_the_parameter_types_of_the_condition_functions(self):
         new_vegas = self.commands(

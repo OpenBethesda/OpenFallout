@@ -444,6 +444,7 @@ namespace
     constexpr std::uint16_t OpShowSpecialBookParams = 0x11EE;
     constexpr std::uint16_t OpShowChargenMenu = 0x1197;
     constexpr std::uint16_t OpShowChargenMenuParams = 0x11B2;
+    constexpr std::uint16_t OpShowChargenMenuModValues = 0x11F9;
     constexpr std::uint16_t OpShowTraitMenu = 0x1268;
     constexpr std::uint16_t OpSexChange = 0x11E7;
     constexpr std::uint16_t OpSetSpecialPoints = 0x1218;
@@ -592,6 +593,52 @@ namespace
         EXPECT_THAT(menus, ElementsAre(1060, 1048, 1048, 1084));
     }
 
+    // FalloutNV.exe 0x7C5FB3: the book without a number has 35 points
+    TEST(FalloutScriptChargenCommandsTest, the_book_without_a_number_has_35_points)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpShowSpecialBook, arguments(0)) + end());
+        setup.run(builder);
+        ASSERT_TRUE(setup.mChargen.menuOpen());
+        EXPECT_EQ(setup.mChargen.pointTotal(), 35);
+    }
+
+    // The book's number is the total of the seven as it is, and Done needs the seven to add up to it (FalloutNV.exe
+    // 0x7C608F, 0x7C65B6)
+    TEST(FalloutScriptChargenCommandsTest, the_book_is_done_only_when_the_seven_add_up_to_its_number)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpShowSpecialBookParams, arguments(1).add(intArg(80))) + end());
+        setup.run(builder);
+        ASSERT_TRUE(setup.mChargen.menuOpen());
+        EXPECT_EQ(setup.mChargen.pointTotal(), 80);
+        // Seven tens are 70, never 80: the screen cannot be done
+        for (int attribute = 5; attribute < 12; ++attribute)
+            while (setup.mChargen.adjustAttribute(attribute, 1))
+            {
+            }
+        EXPECT_FALSE(setup.mChargen.finishPage());
+    }
+
+    // SetTagSkills n k with k other than 1 lets n new tags be picked beside those the player has (0x5D73A1-0x5D73B4)
+    TEST(FalloutScriptChargenCommandsTest, set_tag_skills_with_a_second_number_not_1_does_not_count_the_tags_held)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSetTagSkills, arguments(2).add(intArg(1)).add(intArg(1)))
+            + command(OpSetTagSkills, arguments(2).add(intArg(1)).add(intArg(0))) + end());
+        setup.run(builder);
+        EXPECT_EQ(setup.mChargen.tagsAllowed(), 1);
+        EXPECT_TRUE(setup.mChargen.toggleTag(32));
+        setup.mChargen.finishPage();
+        EXPECT_EQ(setup.mChargen.tagsAllowed(), 2);
+        EXPECT_TRUE(setup.mChargen.toggleTag(41));
+    }
+
     TEST(FalloutScriptChargenCommandsTest, the_menu_with_numbers_opens_the_screen_of_the_first_number_or_else_the_third)
     {
         {
@@ -605,6 +652,20 @@ namespace
             EXPECT_THAT(setup.mChargen.values(), ElementsAre(42, 0, 2));
             setup.mChargen.finishPage();
             EXPECT_FALSE(setup.mChargen.menuOpen());
+            // Params sets (0x7062A0 add 0, 0x5D71B4)
+            EXPECT_FALSE(setup.mChargen.lastFinishAdded());
+        }
+        {
+            // ModValues adds (add 1, 0x5D7254)
+            Runner setup;
+            ScriptBuilder builder;
+            builder.code(scriptName() + begin(BlockType::OnActivate)
+                + command(OpShowChargenMenuModValues, arguments(3).add(intArg(3)).add(intArg(0)).add(intArg(0)))
+                + end());
+            setup.run(builder);
+            EXPECT_EQ(setup.mChargen.page(), std::optional<ChargenPage>(ChargenPage::Special));
+            setup.mChargen.finishPage();
+            EXPECT_TRUE(setup.mChargen.lastFinishAdded());
         }
         {
             Runner setup;
@@ -616,11 +677,15 @@ namespace
             EXPECT_EQ(setup.mChargen.tagsAllowed(), 2);
         }
         {
-            // with no number, and without the numbers, the games open nothing
+            // with no number, and without the numbers, the games open nothing; ShowChargenMenu has no parameter list,
+            // so its parse fails and it stops the script (0x5D71A6)
             Runner setup;
             ScriptBuilder builder;
-            builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpShowChargenMenu, arguments(0))
-                + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(4)).add(intArg(0))) + end());
+            builder.code(scriptName() + begin(BlockType::OnActivate)
+                + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(4)).add(intArg(0)))
+                + command(OpShowChargenMenu, arguments(0))
+                // not reached: the failure stops the script
+                + command(OpShowChargenMenuParams, arguments(3).add(intArg(42)).add(intArg(0)).add(intArg(0))) + end());
             setup.run(builder);
             EXPECT_FALSE(setup.mChargen.menuOpen());
             EXPECT_EQ(setup.mOpened, 0);
@@ -714,10 +779,11 @@ namespace
         EXPECT_THAT(setup.mChargen.tags(), ElementsAre(34, 37, 41));
         // all three are tagged, so a fourth is not
         EXPECT_FALSE(setup.mChargen.toggleTag(40));
-        // a skill that goes to another place leaves the first, and a number that is no skill is no tag
+        // a skill put in a second place stays in the first too (FalloutNV.exe 0x5F6EA9), and is one tag; a number that
+        // is no skill is no tag
         EXPECT_TRUE(setup.mChargen.setTagSlot(0, 34));
         EXPECT_THAT(setup.mChargen.tags(), ElementsAre(34, 37));
-        // the free place is taken by the next skill that is ticked, and a skill that moves leaves its old place
+        // the fourth place is taken by the next skill that is ticked
         EXPECT_TRUE(setup.mChargen.toggleTag(41));
         EXPECT_THAT(setup.mChargen.tags(), ElementsAre(34, 37, 41));
         EXPECT_TRUE(setup.mChargen.setTagSlot(2, 34));
@@ -737,7 +803,7 @@ namespace
             + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), other)
             + command(OpSexChange, arguments(0), player) + end());
         setup.run(builder);
-        // neither a character that is not the player nor a call with no sex changes anything
+        // a character that is not the player changes nothing here, and no sex to turn over is known yet
         EXPECT_EQ(setup.mChargen.female(), std::nullopt);
 
         Runner again;
@@ -756,6 +822,33 @@ namespace
             + command(OpSexChange, arguments(2).add(Bytes().u16(0)).add(intArg(1)), me) + end());
         male.run(back);
         EXPECT_EQ(male.mChargen.female(), std::optional<bool>(false));
+
+        // no number turns the sex over, and a number other than 1 is male (0x5C6699-0x5C66BA)
+        Runner over;
+        ScriptBuilder turn;
+        const std::uint16_t self = turn.form(0x14);
+        turn.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(0)).add(intArg(0)), self)
+            + command(OpSexChange, arguments(0), self) + end());
+        over.run(turn);
+        EXPECT_EQ(over.mChargen.female(), std::optional<bool>(true));
+        Runner two;
+        ScriptBuilder number;
+        const std::uint16_t mine = number.form(0x14);
+        number.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), mine)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(2)).add(intArg(0)), mine) + end());
+        two.run(number);
+        EXPECT_EQ(two.mChargen.female(), std::optional<bool>(false));
+        // a compiled -1 is the word 0xFFFF, which the parser widens with its sign (0x5ADFD3): it turns the sex over
+        Runner compiled;
+        ScriptBuilder minus;
+        const std::uint16_t widened = minus.form(0x14);
+        minus.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), widened)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(0xFFFF)).add(intArg(0)), widened) + end());
+        compiled.run(minus);
+        EXPECT_EQ(compiled.mChargen.female(), std::optional<bool>(false));
     }
 
     TEST(FalloutScriptChargenCommandsTest, the_parameters_of_a_menu_are_kept_with_it)

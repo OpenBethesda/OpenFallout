@@ -129,6 +129,7 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         mFactions.clear();
         mActorMinor.clear();
+        mTrespassers.clear();
         mPlayerMinor = 0;
         mPlayerMajor = 0;
         mValues = {};
@@ -192,6 +193,19 @@ namespace FalloutScript
             default:
                 break;
         }
+    }
+
+    bool Law::trespasser(FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mTrespassers.find(actor);
+        return found != mTrespassers.end() && found->second;
+    }
+
+    void Law::setTrespasser(FormId actor, bool trespassing)
+    {
+        const std::lock_guard lock(mMutex);
+        mTrespassers[actor] = trespassing;
     }
 
     void Law::clearEnemyFlags(const std::vector<FormId>& factions)
@@ -336,6 +350,20 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         return std::any_of(mCrimes.begin(), mCrimes.end(),
             [actor](const Crime& crime) { return crime.mVictim == actor || contains(crime.mWitnesses, actor); });
+    }
+
+    std::vector<FormId> Law::crimeFactions(FormId actor)
+    {
+        std::vector<FormId> factions;
+        if (actor == 0)
+            return factions;
+        const std::lock_guard lock(mMutex);
+        for (const Crime& crime : mCrimes)
+            if (crime.mVictim == actor || contains(crime.mWitnesses, actor))
+                for (const FormId faction : crime.mFactions)
+                    if (!contains(factions, faction))
+                        factions.push_back(faction);
+        return factions;
     }
 
     void Law::advance(double seconds)
@@ -963,20 +991,25 @@ namespace FalloutScript
             return static_cast<double>(isPlayer(call.mReference) ? law.playerMajorCrimes()
                                                                   : law.majorCrimes(world.factionsOf(call.mReference)));
         });
-        // The one that is asked is the victim and a witness; the criminal is the character that the script names; without
-        // a kind any kind counts
-        interpreter.setHandler("GetCrime", [&law](CallContext& call) {
-            if (call.mReference == 0)
-                return 0.0;
+        // The one that is asked is the victim and a witness; the criminal is the character that the script names;
+        // without a kind any kind counts 0x5A0F90: the criminal is a reference (0x5A0FBB-0x5A0FCB) and the victim, who
+        // is also the witness, a character (vfunc 0x100); a kind of crime outside 0..4, the -1 of no kind given
+        // included, is never found (0x5A100B-0x5A1015, then 0x972609)
+        interpreter.setHandler("GetCrime", [&law, &world](CallContext& call) {
+            const FormId criminal = formArgument(call, 0);
             const int kind = call.mArguments.size() > 1 ? intArgument(call, 1) : -1;
-            return law.hasCrime(call.mReference, formArgument(call, 0), kind, call.mReference) ? 1.0 : 0.0;
-        });
-        interpreter.setHandler("GetCrimeKnown", [&law](CallContext& call) {
-            if (call.mReference == 0)
+            if (kind < 0 || kind > 4 || !world.isReference(criminal) || !world.isActor(call.mReference))
                 return 0.0;
-            return law.hasCrime(formArgument(call, 2), formArgument(call, 1), intArgument(call, 0), call.mReference)
-                ? 1.0
-                : 0.0;
+            return law.hasCrime(call.mReference, criminal, kind, call.mReference) ? 1.0 : 0.0;
+        });
+        // 0x5CC240: the kind is searched as given, and 0x972600 finds nothing for one outside 0..5 (0x972609-0x972615);
+        // the witness is the reference when it is a character, else anyone (0x5CC2A7-0x5CC2B7)
+        interpreter.setHandler("GetCrimeKnown", [&law, &world](CallContext& call) {
+            const int kind = intArgument(call, 0);
+            if (call.mReference == 0 || kind < 0 || kind > 5)
+                return 0.0;
+            const FormId witness = world.isActor(call.mReference) ? call.mReference : 0;
+            return law.hasCrime(formArgument(call, 2), formArgument(call, 1), kind, witness) ? 1.0 : 0.0;
         });
         interpreter.setHandler("IsGuard", [&world](CallContext& call) {
             return call.mReference != 0 && world.isGuard(call.mReference) ? 1.0 : 0.0;
@@ -989,7 +1022,8 @@ namespace FalloutScript
             });
             interpreter.setHandler(set, [&law, which](CallContext& call) {
                 if (const FormId faction = formArgument(call, 0); faction != 0)
-                    law.setFlag(faction, which, argument(call, 1) > 0);
+                    // a whole number, set when it is not 0 (FalloutNV.exe 0x5CE019)
+                    law.setFlag(faction, which, intArgument(call, 1) != 0);
                 return 0.0;
             });
         };
@@ -1015,19 +1049,33 @@ namespace FalloutScript
         });
         // The alarm of an assault: the crime of attack against the character that calls (or the one named), which that
         // character answers by fighting
-        interpreter.setHandler("SendAssaultAlarm", [&law, &world](CallContext& call) {
-            const FormId victim = call.mArguments.empty() || formArgument(call, 0) == 0 ? call.mReference
-                                                                                          : formArgument(call, 0);
+        // 0x5DA2E0: a caller that is no character does nothing (0x5DA2FC). The victim is the caller when neither an
+        // actor nor a faction is named (0x5DA30E), the actor when it is not the player and is in the world (0x5DA36E),
+        // and else the nearest member of the faction that sees the player (0x970B30), which is not done here: nothing
+        // then
+        interpreter.setHandler("SendAssaultAlarm", [&law, &world, &records](CallContext& call) {
+            if (!world.isActor(call.mReference))
+                return 0.0;
+            const FormId named = formArgument(call, 0);
+            const FormId faction = call.mArguments.size() > 1 ? formArgument(call, 1) : 0;
+            FormId victim = 0;
+            if (named == 0 && faction == 0)
+                victim = call.mReference;
+            else if (named != 0 && named != records.player() && world.isActor(named))
+                victim = named;
             if (victim == 0)
                 return 0.0;
             const Outcome outcome = law.assaultAlarm(victim, world.factionsOf(victim), world.watchers(victim));
             world.carryOut(outcome, victim);
             return 0.0;
         });
+        // 0x5D47E0: the argument is only a gate (0x5D483D; 0x8C0EC0 never reads it), and the caller must be a
+        // character; those that answer are the ones that share a faction with the caller (0x8C1010)
         interpreter.setHandler("SendTrespassAlarm", [&law, &world](CallContext& call) {
-            const FormId subject = formArgument(call, 0);
+            if (formArgument(call, 0) == 0 || !world.isActor(call.mReference))
+                return 0.0;
             Law::Alarm alarm;
-            alarm.mResponders = world.responders(call.mReference, subject);
+            alarm.mResponders = world.responders(call.mReference, 0);
             const Outcome outcome = law.alarm(alarm);
             world.carryOut(outcome, call.mReference);
             return 0.0;
@@ -1037,51 +1085,84 @@ namespace FalloutScript
                 law.setFlag(faction, FactionFlag::PlayerEnemy, false);
             return 0.0;
         });
+        // 0x5D9550 -> 0x8BCB40: the factions of the crimes in the character's own list, not its factions
         interpreter.setHandler("ClearActorsFactionsPlayerEnemyFlag", [&law, &world](CallContext& call) {
-            if (call.mReference != 0)
-                law.clearEnemyFlags(world.factionsOf(call.mReference));
+            if (world.isActor(call.mReference))
+                law.clearEnemyFlags(law.crimeFactions(call.mReference));
             return 0.0;
         });
-        // Whether a faction of the character is an enemy of the player. The other command, that asks about the crimes of
-        // the character, reads the character's own list of crimes (0x5A4930) and not the flags of the factions.
-        const auto enemyOfPlayer = [&law, &world](CallContext& call) {
-            return call.mReference != 0 && law.anyEnemy(world.factionsOf(call.mReference)) ? 1.0 : 0.0;
-        };
-        interpreter.setHandler("GetActorFactionPlayerEnemy", enemyOfPlayer);
+        // GetActorFactionPlayerEnemy walks the relations (combatcommands.cpp). This one reads the character's own list
+        // of crimes (0x5A4930) and not the flags of the factions.
         interpreter.setHandler("GetActorCrimePlayerEnemy", [&law](CallContext& call) {
             return call.mReference != 0 && law.crimeListed(call.mReference) ? 1.0 : 0.0;
         });
-        interpreter.setHandler("GetTrespassWarningLevel", [&law](CallContext& call) {
-            return call.mReference != 0 ? static_cast<double>(law.trespassLevel(call.mReference)) : -1.0;
+        // 0x5A1770: -1 first, and for a reference that is no character (vfunc 0x100, 0x5A1788-0x5A17AB)
+        interpreter.setHandler("GetTrespassWarningLevel", [&law, &world](CallContext& call) {
+            return world.isActor(call.mReference) ? static_cast<double>(law.trespassLevel(call.mReference)) : -1.0;
         });
-        interpreter.setHandler("IsTrespassing", [&world](CallContext& call) {
-            return call.mReference != 0 && world.trespassingNow(call.mReference) ? 1.0 : 0.0;
+        // The rank that 0x47D680 finds for the owning faction: that of the base record's list, where the player skips a
+        // faction that expelled it (flag 0x8, 0x47D6BC-0x47D6D1)
+        const auto rankIn = [&law, &world, isPlayer](FormId actor, FormId faction) {
+            if (isPlayer(actor) && law.flag(faction, FactionFlag::PlayerExpelled))
+                return -1;
+            return world.recordFactionRank(actor, faction);
+        };
+        // 0x546DA0, which the character's update runs while its 3D is in a loaded cell (vfunc 0x44C = 0x8D2A40, called
+        // at 0x888CB5): not a guard (vfunc 0x304 reads +0x1C1, which 0x55DC1F-0x55DC52 copy from flag 0x2 of the
+        // class), an owner (0x546A40), a cell that is neither public nor opened by its owner (0x5443E0: flags 0x20
+        // and 0x40) and whose ownership names no global (0x546AA0), a character (vfunc 0x218), and then a character
+        // owner that is not its base (0x546E41-0x546E4E) or an owning faction in which its rank is below the cell's
+        // (0x546E77-0x546ECE)
+        const auto trespasses = [&objects, &world, rankIn](FormId actor) {
+            if (world.isGuard(actor))
+                return false;
+            const FormId cell = world.cellOf(actor);
+            const FormId owner = cell != 0 ? objects.cellOwner(cell) : 0;
+            if (owner == 0 || objects.cellPublic(cell) || objects.cellOpenedByOwner(cell)
+                || world.cellOwnedThroughGlobal(cell) || world.isCreature(actor))
+                return false;
+            if (!world.isFaction(owner))
+                return owner != world.ownerForm(actor);
+            return rankIn(actor, owner) < world.cellRequiredRank(cell);
+        };
+        // 0x5A1900: the byte that the last update set (vfunc 0x448 = 0x8D1E70 reads +0x1C0)
+        interpreter.setHandler("IsTrespassing", [&law, &world, trespasses](CallContext& call) {
+            if (!world.isActor(call.mReference))
+                return 0.0;
+            if (world.loaded(call.mReference))
+                law.setTrespasser(call.mReference, trespasses(call.mReference));
+            return law.trespasser(call.mReference) ? 1.0 : 0.0;
         });
-        // Whether the cell the character is in is the character's own (0x546CA0): its owner is the character or a faction
-        // that it is in
-        interpreter.setHandler("IsInMyOwnedCell", [&objects, &world](CallContext& call) {
-            if (call.mReference == 0)
+        // Whether the cell the character is in is the character's own (0x546CA0): its owner is the character's base
+        // (0x546D04-0x546D11) or a faction in which its rank is at least the cell's (0x546D3D-0x546D8C); a creature
+        // never is (vfunc 0x218, 0x546CC5-0x546CD7)
+        interpreter.setHandler("IsInMyOwnedCell", [&objects, &world, rankIn](CallContext& call) {
+            if (!world.isActor(call.mReference) || world.isCreature(call.mReference))
                 return 0.0;
             const FormId cell = world.cellOf(call.mReference);
             const FormId owner = cell != 0 ? objects.cellOwner(cell) : 0;
-            return owner != 0 && Law::mayTake(owner, world.ownerForm(call.mReference), world.factionsOf(call.mReference))
-                ? 1.0
-                : 0.0;
+            if (owner == 0)
+                return 0.0;
+            if (!world.isFaction(owner))
+                return owner == world.ownerForm(call.mReference) ? 1.0 : 0.0;
+            return rankIn(call.mReference, owner) >= world.cellRequiredRank(cell) ? 1.0 : 0.0;
         });
         // The owner of the cell is the character or faction named (0x546A40 and the form compared at 0x5A2ED0)
-        interpreter.setHandler("IsCellOwner", [&objects, &world](CallContext& call) {
-            FormId cell = formArgument(call, 0);
-            if (cell == 0 && call.mReference != 0)
-                cell = world.cellOf(call.mReference);
-            const FormId owner = call.mArguments.size() > 1 ? formArgument(call, 1)
-                                                            : world.ownerForm(call.mReference);
+        // 0x5D1760: no owner (or 0) is the base form of the player (0x5D17B2-0x5D17C3), and the eval 0x5A2ED0 compares
+        // it with the owner of the cell (0x546A40); a cell is required (the exe has no fallback)
+        interpreter.setHandler("IsCellOwner", [&objects, &world, &records](CallContext& call) {
+            const FormId cell = formArgument(call, 0);
+            FormId owner = call.mArguments.size() > 1 ? formArgument(call, 1) : 0;
+            if (owner == 0)
+                owner = world.ownerForm(records.player());
             return cell != 0 && owner != 0 && objects.cellOwner(cell) == owner ? 1.0 : 0.0;
         });
-        // The character is the victim of the crime whose line is being said (0x5A3460)
+        // The character is the victim of the crime whose line is being said (0x5A3460): a character, not a creature
+        // (vfunc 0x218, 0x5A34A9), whose base form is the victim's (0x5A34BF-0x5A34DF)
         interpreter.setHandler("IsActorAVictim", [&law, &world](CallContext& call) {
             const FormId victim = law.lineVictim();
-            return call.mReference != 0 && victim != 0
-                    && (call.mReference == victim || world.ownerForm(call.mReference) == victim)
+            return victim != 0 && world.isActor(call.mReference) && !world.isCreature(call.mReference)
+                    && world.ownerForm(call.mReference) == world.ownerForm(victim)
                 ? 1.0
                 : 0.0;
         });

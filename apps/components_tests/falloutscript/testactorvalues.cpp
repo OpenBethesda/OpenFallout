@@ -14,6 +14,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <thread>
 #include <utility>
@@ -79,6 +80,17 @@ namespace
                 return false;
             return true;
         }
+        bool hasProcess(FormId actor) override { return mNoProcess.count(actor) == 0; }
+        bool isDisabled(FormId actor) override { return mDisabled.count(actor) != 0; }
+        bool isChild(FormId actor) override { return mChildren.count(actor) != 0; }
+        bool has3D(FormId actor) override { return mNo3D.count(actor) == 0; }
+        std::optional<double> minFatigue() override { return mMinFatigue; }
+
+        std::set<FormId> mNoProcess;
+        std::set<FormId> mDisabled;
+        std::set<FormId> mChildren;
+        std::set<FormId> mNo3D;
+        std::optional<double> mMinFatigue;
     };
 
     struct Runner
@@ -497,20 +509,21 @@ namespace
 
     TEST(FalloutScriptActorValueCommandsTest, a_health_set_below_a_point_by_a_command_kills_as_damage_does)
     {
-        // Rule D1 holds whatever lowered the health: ForceActorValue, SetActorValue and ModActorValue too
+        // Rule D1 holds whatever lowered the health: ForceActorValue, SetActorValue and ModActorValue too. They take
+        // a whole number, so 0.5 is 0 and -9.5 is -9 (0x5bdcd0)
         for (const std::uint16_t command : { OpForceActorValue, OpSetActorValue, OpModActorValue })
         {
             Runner setup;
             ScriptBuilder builder;
             builder.code(scriptName() + begin(BlockType::OnActivate)
-                + FalloutScriptTest::command(OpSetActorValue, valueAndInteger(ActorValue::health, 10))
+                + FalloutScriptTest::command(OpSetActorValue, valueAndInteger(ActorValue::health, 9))
                 + FalloutScriptTest::command(
                     command, valueAndFloat(ActorValue::health, command == OpModActorValue ? -9.5f : 0.5f))
                 + end());
 
             setup.run(guard, builder);
 
-            EXPECT_DOUBLE_EQ(setup.mValues.current(guard, ActorValue::health), 0.5) << "command " << command;
+            EXPECT_DOUBLE_EQ(setup.mValues.current(guard, ActorValue::health), 0) << "command " << command;
             EXPECT_TRUE(setup.mActors.isDead(guard)) << "command " << command;
         }
     }
@@ -531,7 +544,7 @@ namespace
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + command(OpDamageActorValue, valueAndFloat(ActorValue::health, 100))
-            + command(OpResurrectActor, arguments(0)) + end());
+            + command(OpResurrectActor, arguments(1).add(intArg(1))) + end());
 
         setup.run(guard, builder);
         probe.join();
@@ -593,7 +606,7 @@ namespace
             + setTo(var('f', 4), callToken(OpGetHealthPercentage, arguments(0)))
             + setTo(var('s', 5), callToken(OpGetDead, arguments(0)))
             + setTo(var('f', 6), callToken(OpGetActorValue, valueOnly(ActorValue::health)))
-            + command(OpResurrectActor, arguments(0))
+            + command(OpResurrectActor, arguments(1).add(intArg(1)))
             + setTo(var('f', 7), callToken(OpGetHealthPercentage, arguments(0)))
             + setTo(var('s', 8), callToken(OpGetDead, arguments(0))) + end());
         builder.variable(1, 0, "all")
@@ -637,7 +650,8 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptActorValueCommandsTest, a_character_killed_by_a_script_has_no_health_left)
+    // A death writes no health (0x89D900, KillActor) and the current value has no test of life (0x8805F0)
+    TEST(FalloutScriptActorValueCommandsTest, a_character_killed_by_a_script_keeps_its_health)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -648,38 +662,38 @@ namespace
 
         setup.run(guard, builder);
 
-        EXPECT_EQ(setup.variable(guard, 1), 0);
-        EXPECT_EQ(setup.variable(guard, 2), 0);
+        EXPECT_TRUE(setup.mActors.isDead(guard));
+        EXPECT_GT(setup.variable(guard, 1), 0);
+        EXPECT_EQ(setup.variable(guard, 2), 1);
     }
 
-    TEST(FalloutScriptActorValueCommandsTest, the_karma_and_experience_of_the_player_are_what_the_story_rewards)
+    TEST(FalloutScriptActorValueCommandsTest, only_the_story_rewards_change_karma_and_experience)
     {
+        // Flag 0x4000 of Karma and XP: SetAV, ModAV, ForceAV, DamageAV and RestoreAV leave them alone (0x5bdd41)
         Runner setup;
         setup.mProgress.rewardKarma(-40);
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
-            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(ActorValue::karma)))
             + command(OpSetActorValue, valueAndInteger(ActorValue::karma, 100))
             + command(OpModActorValue, valueAndInteger(ActorValue::karma, -30))
-            + setTo(var('f', 2), callToken(OpGetActorValue, valueOnly(ActorValue::karma)))
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::karma, 5))
+            + command(OpRestoreActorValue, valueAndFloat(ActorValue::karma, 5))
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(ActorValue::karma)))
             + command(OpRewardXP, arguments(1).add(intArg(250)))
-            + setTo(var('f', 3), callToken(OpGetActorValue, valueOnly(ActorValue::experience)))
             + command(OpForceActorValue, valueAndInteger(ActorValue::experience, 100))
-            + setTo(var('f', 4), callToken(OpGetActorValue, valueOnly(ActorValue::experience))) + end());
-        builder.variable(1, 0, "before").variable(2, 0, "karma").variable(3, 0, "xp").variable(4, 0, "forced xp");
+            + setTo(var('f', 2), callToken(OpGetActorValue, valueOnly(ActorValue::experience))) + end());
+        builder.variable(1, 0, "karma").variable(2, 0, "xp");
 
         setup.run(thePlayer, builder);
 
         EXPECT_EQ(setup.variable(thePlayer, 1), -40);
-        EXPECT_EQ(setup.variable(thePlayer, 2), 70);
-        EXPECT_EQ(setup.variable(thePlayer, 3), 250);
-        EXPECT_EQ(setup.variable(thePlayer, 4), 100);
-        EXPECT_EQ(setup.mProgress.karma(), 70);
-        EXPECT_EQ(setup.mProgress.experience(), 100);
+        EXPECT_EQ(setup.variable(thePlayer, 2), 250);
+        EXPECT_EQ(setup.mProgress.karma(), -40);
+        EXPECT_EQ(setup.mProgress.experience(), 250);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptActorValueCommandsTest, the_karma_of_anyone_else_is_their_own)
+    TEST(FalloutScriptActorValueCommandsTest, no_script_sets_the_karma_of_anyone_else_either)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -690,8 +704,213 @@ namespace
 
         setup.run(guard, builder);
 
-        EXPECT_EQ(setup.variable(guard, 1), 30);
+        EXPECT_EQ(setup.variable(guard, 1), 0);
         EXPECT_EQ(setup.mProgress.karma(), 0);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, the_ai_values_stay_within_their_choices_and_only_set_changes_them)
+    {
+        // Aggression 0 has 4 choices (0x66f2be): SetAV clamps to 0..3 (0x880750-0x8807af); ModAV, ForceAV and
+        // DamageAV leave it (0x880ca1, 0x880e51, 0x88117f)
+        constexpr int aggression = 0;
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSetActorValue, valueAndInteger(aggression, 7))
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(aggression)))
+            + command(OpSetActorValue, valueAndInteger(aggression, -2))
+            + setTo(var('f', 2), callToken(OpGetActorValue, valueOnly(aggression)))
+            + command(OpSetActorValue, valueAndInteger(aggression, 2))
+            + command(OpModActorValue, valueAndInteger(aggression, 1))
+            + command(OpForceActorValue, valueAndInteger(aggression, 0))
+            + command(OpDamageActorValue, valueAndFloat(aggression, 1))
+            + setTo(var('f', 3), callToken(OpGetActorValue, valueOnly(aggression))) + end());
+        builder.variable(1, 0, "too high").variable(2, 0, "too low").variable(3, 0, "left alone");
+
+        setup.run(guard, builder);
+
+        EXPECT_EQ(setup.variable(guard, 1), 3);
+        EXPECT_EQ(setup.variable(guard, 2), 0);
+        EXPECT_EQ(setup.variable(guard, 3), 2);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, damage_and_restore_go_by_the_size_of_the_amount)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetActorValue, valueAndInteger(barter, 50))
+            + command(OpDamageActorValue, valueAndFloat(barter, -20))
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(barter)))
+            + command(OpRestoreActorValue, valueAndFloat(barter, -5))
+            + setTo(var('f', 2), callToken(OpGetActorValue, valueOnly(barter)))
+            + command(OpRestoreActorValue, valueAndFloat(barter, 100))
+            + setTo(var('f', 3), callToken(OpGetActorValue, valueOnly(barter))) + end());
+        builder.variable(1, 0, "damaged").variable(2, 0, "restored").variable(3, 0, "no more than the damage");
+
+        setup.run(guard, builder);
+
+        EXPECT_EQ(setup.variable(guard, 1), 30);
+        EXPECT_EQ(setup.variable(guard, 2), 35);
+        EXPECT_EQ(setup.variable(guard, 3), 50);
+    }
+
+    // FalloutNV.exe 0x92CF88: the rads and the needs keep their damage as a sum of at least 0 that is added to them
+    TEST(FalloutScriptActorValueCommandsTest, damage_raises_the_rads_and_restore_lowers_them_to_none)
+    {
+        constexpr int rads = 54;
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpDamageActorValue, valueAndFloat(rads, 30))
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(rads)))
+            + command(OpDamageActorValue, valueAndFloat(rads, -10))
+            + setTo(var('f', 2), callToken(OpGetActorValue, valueOnly(rads)))
+            + command(OpRestoreActorValue, valueAndFloat(rads, -50))
+            + setTo(var('f', 3), callToken(OpGetActorValue, valueOnly(rads)))
+            + command(OpRestoreActorValue, valueAndFloat(rads, 100))
+            + setTo(var('f', 4), callToken(OpGetActorValue, valueOnly(rads))) + end());
+        builder.variable(1, 0).variable(2, 0).variable(3, 0).variable(4, 0);
+
+        setup.run(guard, builder);
+
+        EXPECT_EQ(setup.variable(guard, 1), 30);
+        EXPECT_EQ(setup.variable(guard, 2), 20);
+        EXPECT_EQ(setup.variable(guard, 3), 20);
+        EXPECT_EQ(setup.variable(guard, 4), 0);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, reset_health_also_restores_the_head_and_limbs)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::health, 40))
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::firstCondition, 60))
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::lastCondition, 100))
+            + command(OpResetHealth, arguments(0)) + end());
+
+        setup.run(guard, builder);
+
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::health), setup.mValues.permanent(guard, ActorValue::health));
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::firstCondition), 100);
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::lastCondition), 100);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest,
+        resurrect_1_sets_the_health_to_its_base_and_anything_else_forgets_the_values)
+    {
+        // FalloutNV.exe 0x89F780: with 1 and the 3D loaded the health goes to the base by the damage path
+        // (0x89F861-0x89F8C5); otherwise the set values, the modifiers and, but for the player, the damage go
+        // (0x89F944-0x89FA2A)
+        Runner setup;
+        const double full = setup.mValues.permanent(guard, ActorValue::health);
+        ScriptBuilder hurt;
+        hurt.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::health, 30))
+            + command(OpModActorValue, valueAndInteger(ActorValue::strength, 2))
+            + command(OpResurrectActor, arguments(1).add(intArg(0))) + end());
+        setup.run(guard, hurt);
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::health), full);
+        EXPECT_EQ(setup.mValues.modifier(guard, ActorValue::strength), 0);
+        setup.run(thePlayer, hurt);
+        EXPECT_EQ(setup.mValues.current(thePlayer, ActorValue::health), full - 30);
+        EXPECT_EQ(setup.mValues.modifier(thePlayer, ActorValue::strength), 0);
+
+        // With 1 a modifier stays and the health is the base all the same
+        Runner second;
+        ScriptBuilder raised;
+        raised.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpModActorValue, valueAndInteger(ActorValue::health, 20))
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::health, 5))
+            + command(OpResurrectActor, arguments(1).add(intArg(1))) + end());
+        second.run(guard, raised);
+        EXPECT_EQ(second.mValues.current(guard, ActorValue::health), full);
+        EXPECT_EQ(second.mValues.modifier(guard, ActorValue::health), 20);
+        // Without its 3D the actor is cleared as for any other number
+        second.mLevels.mNo3D.insert(guard);
+        second.run(guard, raised);
+        EXPECT_EQ(second.mValues.modifier(guard, ActorValue::health), 0);
+        EXPECT_EQ(second.mValues.current(guard, ActorValue::health), full);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, an_actor_with_no_process_or_disabled_reads_its_base_or_its_record)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(ActorValue::strength))) + end());
+        builder.variable(1, 0, "strength");
+        setup.mValues.setBase(guard, ActorValue::strength, 7.5);
+        setup.mValues.modify(guard, ActorValue::strength, 2);
+        setup.run(guard, builder);
+        EXPECT_EQ(setup.variable(guard, 1), 9.5);
+        // No process (0x8805FC): the base as a whole number
+        setup.mLevels.mNoProcess.insert(guard);
+        setup.run(guard, builder);
+        EXPECT_EQ(setup.variable(guard, 1), 7);
+        // Disabled (0x59C533): what the record gives, whatever scripts set
+        setup.mLevels.mDisabled.insert(guard);
+        setup.run(guard, builder);
+        EXPECT_EQ(setup.variable(guard, 1), 5);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, get_actor_value_reads_a_skill_past_100)
+    {
+        // 0x59C558 calls the owner's vfunc 0xC, not the clamping 0x66EF50
+        constexpr int repair = 39;
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(repair))) + end());
+        builder.variable(1, 0, "repair");
+        setup.mValues.setBase(guard, repair, 100);
+        setup.mValues.modify(guard, repair, 20);
+        setup.run(guard, builder);
+        EXPECT_EQ(setup.variable(guard, 1), 120);
+        EXPECT_EQ(setup.mValues.current(guard, repair), 100);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, fatigue_stops_at_its_floor_and_a_condition_at_nothing)
+    {
+        Runner setup;
+        setup.mLevels.mMinFatigue = -30.0;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::fatigue, 200))
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::firstCondition, 150)) + end());
+        setup.run(guard, builder);
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::fatigue), -30);
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::firstCondition), 0);
+        setup.run(guard, builder);
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::fatigue), -30);
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::firstCondition), 0);
+        // Fallout 3 has no floor (no setting)
+        Runner fallout3;
+        fallout3.run(guard, builder);
+        EXPECT_EQ(fallout3.mValues.current(guard, ActorValue::fatigue), -100);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, a_child_loses_no_health_and_only_a_loss_of_health_kills)
+    {
+        Runner setup;
+        setup.mLevels.mChildren.insert(guard);
+        const double full = setup.mValues.current(guard, ActorValue::health);
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::health, 500))
+            + command(OpModActorValue, valueAndInteger(ActorValue::health, -500)) + end());
+        setup.run(guard, builder);
+        // DamageActorValue stored nothing (0x5BDFAF), ModActorValue did, and the child is not dead (0x89D961)
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::health), full - 500);
+        EXPECT_FALSE(setup.mActors.isDead(guard));
+
+        // A rise of the health asks nothing (0x880D2F), even when the health stays below 1
+        Runner second;
+        second.mValues.setBase(guard, ActorValue::health, -5);
+        ScriptBuilder rise;
+        rise.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpModActorValue, valueAndInteger(ActorValue::health, 1)) + end());
+        second.run(guard, rise);
+        EXPECT_FALSE(second.mActors.isDead(guard));
     }
 
     TEST(FalloutScriptActorValueCommandsTest,

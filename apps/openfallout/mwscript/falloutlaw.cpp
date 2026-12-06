@@ -165,6 +165,24 @@ namespace OFScript
         return mHost.cellOf(reference);
     }
 
+    bool LawGlue::isActor(FormId reference)
+    {
+        return reference != 0 && mHost.isActor(reference);
+    }
+
+    bool LawGlue::isReference(FormId form)
+    {
+        // Only a reference has a base form: the records of placed objects, the objects made in play and the player
+        ESM::FormId base;
+        return form != 0 && mHost.baseOf(form, base) && !base.isZeroOrUnset();
+    }
+
+    bool LawGlue::isCreature(FormId actor)
+    {
+        FalloutScript::ActorTraits traits;
+        return mHost.traitsOf(actor, traits) && traits.mCreature;
+    }
+
     bool LawGlue::isGuard(FormId actor)
     {
         ESM::FormId base;
@@ -187,10 +205,9 @@ namespace OFScript
             return 0;
         switch (mHost.sightOf(from, to))
         {
+            // The exe stores only 0 or 3 (the writers 0x8989CD, 0x8A155A, 0x8C02AA, 0x8F05C6)
             case Sighting::Seen:
                 return 3;
-            case Sighting::Noticed:
-                return 2;
             default:
                 return 0;
         }
@@ -244,12 +261,41 @@ namespace OFScript
         return false;
     }
 
-    bool LawGlue::trespassingNow(FormId actor)
+    int LawGlue::recordFactionRank(FormId actor, FormId faction)
     {
-        // IsTrespassing asks of the character that trespasses (0x5A1900 asks the actor itself): here only the player can,
-        // and it does while someone minds it in a place that is not its own. The trespass that the law keeps is that of
-        // the watchers (the characters that warn), which are not the trespassers.
-        return actor != 0 && actor == mHost.mPlayer && mLaw.anyTrespass();
+        std::vector<std::pair<FormId, int>> factions;
+        if (actor == 0 || !mHost.initialFactions(actor, factions))
+            return -1;
+        for (const auto& [listed, rank] : factions)
+            if (listed == faction)
+                return rank;
+        return -1;
+    }
+
+    bool LawGlue::isFaction(FormId form)
+    {
+        const ESM::FormId id = ESM::FormId::fromUint32(form);
+        return !id.isZeroOrUnset() && mHost.mStore.get<ESM4::Faction>().search(id) != nullptr;
+    }
+
+    int LawGlue::cellRequiredRank(FormId cell)
+    {
+        const ESM::FormId id = ESM::FormId::fromUint32(cell);
+        const ESM4::Cell* record = id.isZeroOrUnset() ? nullptr : mHost.mStore.get<ESM4::Cell>().search(id);
+        return record != nullptr && record->mFactionRank != -1 ? record->mFactionRank : 0;
+    }
+
+    bool LawGlue::cellOwnedThroughGlobal(FormId cell)
+    {
+        const ESM::FormId id = ESM::FormId::fromUint32(cell);
+        const ESM4::Cell* record = id.isZeroOrUnset() ? nullptr : mHost.mStore.get<ESM4::Cell>().search(id);
+        return record != nullptr && !record->mGlobal.isZeroOrUnset();
+    }
+
+    bool LawGlue::loaded(FormId actor)
+    {
+        const OFWorld::Ptr ptr = mHost.findReference(actor);
+        return !ptr.isEmpty() && ptr.isInCell() && ptr.getRefData().getBaseNode() != nullptr;
     }
 
     std::vector<FalloutScript::Witness> LawGlue::gather(FormId victim)
@@ -381,16 +427,19 @@ namespace OFScript
         if (!mHost.traitsOf(self, mine) || !mHost.traitsOf(other, theirs))
             return false;
         ESM::FormId base;
+        // The record's word is read unsigned (0x87FEB3: movzx)
         if (mHost.baseOf(self, base) && !base.isZeroOrUnset())
             if (const ESM4::Npc* npc = mHost.mStore.get<ESM4::Npc>().search(base))
-                input.mBase = npc->mBaseConfig.fo3.dispositionBase;
+                input.mBase = static_cast<std::uint16_t>(npc->mBaseConfig.fo3.dispositionBase);
         input.mCreature = mine.mCreature;
         input.mCharisma = mHost.mActorValues.current(other, AV::charisma);
         input.mKarma = karmaOf(other);
         input.mResponsibility = mHost.mActorValues.current(self, responsibilityValue);
+        // The race term looks the character's own race up in its own race's list: both the list and the key are the
+        // race of the one asked (0x87FDD8, 0x87FE89 -> 0x88022B-0x880232; Fallout3.exe 0x70D1ED-0x70D223 the same)
         if (const ESM4::Race* race = mHost.mStore.get<ESM4::Race>().search(ESM::FormId::fromUint32(mine.mRace)))
         {
-            const auto found = race->mDisposition.find(ESM::FormId::fromUint32(theirs.mRace));
+            const auto found = race->mDisposition.find(ESM::FormId::fromUint32(mine.mRace));
             if (found != race->mDisposition.end())
                 input.mRace = found->second;
         }
@@ -399,8 +448,10 @@ namespace OFScript
         input.mFactionPair = pair.mFound;
         input.mFactionReaction = pair.mReaction;
         input.mWeaponDrawn = mHost.mEquipment.weaponDrawn(other);
-        // The same character is the same reference (two characters of one base record are not the same)
-        input.mSame = self == other;
+        // The same character is one of the same base record: two references of one record answer 100 to each other
+        // (0x87FF2D-0x87FF3F compares the base forms)
+        ESM::FormId otherBase;
+        input.mSame = self == other || (!base.isZeroOrUnset() && mHost.baseOf(other, otherBase) && otherBase == base);
         return true;
     }
 
@@ -451,7 +502,40 @@ namespace OFScript
 
     bool LawGlue::isEvil(FormId actor)
     {
-        return FalloutScript::Standing::actorEvil(factionsOf(actor), [this](FormId faction) { return evil(faction); });
+        // 0x5678A0: an owner of the reference decides first: a faction by its own flag 0x2, a character by its
+        // record's list, anything else is not evil
+        const auto recordEvil = [this](const std::vector<ESM4::ActorFaction>& list) {
+            std::vector<FormId> factions;
+            for (const ESM4::ActorFaction& faction : list)
+                factions.push_back(faction.faction);
+            return FalloutScript::Standing::actorEvil(factions, [this](FormId faction) { return evil(faction); });
+        };
+        if (const FormId owner = mHost.mObjectState.owner(actor); owner != 0)
+        {
+            const ESM::FormId form = ESM::FormId::fromUint32(owner);
+            if (mHost.mStore.get<ESM4::Faction>().search(form) != nullptr)
+                return evil(owner);
+            if (const ESM4::Npc* npc = mHost.mStore.get<ESM4::Npc>().search(form))
+                return recordEvil(npc->mFactions);
+            return false;
+        }
+        // No owner: the record's own list, every entry whatever its rank and whatever scripts changed since (0x47D740);
+        // a creature is not evil (0x567944)
+        FalloutScript::ActorTraits traits;
+        if (!mHost.traitsOf(actor, traits) || traits.mCreature)
+            return false;
+        std::vector<std::pair<FormId, int>> listed;
+        if (!mHost.mActors.recordFactions(actor, listed))
+            return false;
+        std::vector<FormId> factions;
+        for (const auto& [faction, rank] : listed)
+            factions.push_back(faction);
+        return FalloutScript::Standing::actorEvil(factions, [this](FormId faction) { return evil(faction); });
+    }
+
+    bool LawGlue::playerExpelled(FormId faction)
+    {
+        return mLaw.flag(faction, FalloutScript::FactionFlag::PlayerExpelled);
     }
 
     // ---- the events ----

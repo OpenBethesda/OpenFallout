@@ -88,8 +88,9 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         LockEdit& edit = mLocks[reference];
         edit.mLocked = true;
-        if (level >= 0)
-            edit.mLevel = level;
+        // 0x5CC08B-0x5CC093: a level other than 0 is written as a byte (a negative one wraps); 0 keeps the level
+        if (level != 0)
+            edit.mLevel = static_cast<std::uint8_t>(level);
     }
 
     void ReferenceState::unlock(FormId reference)
@@ -121,11 +122,11 @@ namespace FalloutScript
         interpreter.setHandler("GetLockLevel", [&state](CallContext& call) {
             return call.mReference != 0 ? static_cast<double>(state.lockLevel(call.mReference)) : 0.0;
         });
-        // The level is the first argument and optional; the second says whether the lock is hidden from the player,
-        // which nothing here shows
+        // The level is the first argument and optional (0 when not given, 0x5CBF93); the second refreshes the door on
+        // the other side (0x43A210), which nothing here has
         interpreter.setHandler("Lock", [&state](CallContext& call) {
             if (call.mReference != 0)
-                state.lock(call.mReference, call.mArguments.empty() ? -1 : intArgument(call, 0));
+                state.lock(call.mReference, call.mArguments.empty() ? 0 : intArgument(call, 0));
             return 0.0;
         });
         interpreter.setHandler("UnLock", [&state](CallContext& call) {

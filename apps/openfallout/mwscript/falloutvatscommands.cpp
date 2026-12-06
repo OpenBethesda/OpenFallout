@@ -1,8 +1,11 @@
+#include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 #include <components/debug/debuglog.hpp>
@@ -15,7 +18,9 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwphysics/collisiontype.hpp"
 #include "../mwphysics/raycasting.hpp"
+#include "../mwrender/animation.hpp"
 #include "../mwrender/camera.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -66,6 +71,47 @@ namespace OFScript
 
         /// The farthest the camera ray of the reticle commands goes (the executable's limit, 50000 units)
         constexpr float maxReticleRange = 50000.f;
+
+        bool isCharacterOrCreature(const OFWorld::Ptr& ptr)
+        {
+            return !ptr.isEmpty()
+                && (ptr.getType() == ESM4::Npc::sRecordId || ptr.getType() == ESM4::Creature::sRecordId);
+        }
+
+        /// Where a node of the reference's 3D is in the world (its world translate, 0x45BB80); none without it
+        std::optional<osg::Vec3f> nodePosition(const OFWorld::Ptr& ptr, std::string_view name)
+        {
+            const OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr);
+            const osg::Node* node = animation != nullptr && !name.empty() ? animation->getNode(name) : nullptr;
+            if (node == nullptr)
+                return std::nullopt;
+            const osg::NodePathList paths = node->getParentalNodePaths();
+            if (paths.empty())
+                return std::nullopt;
+            return osg::Vec3f(osg::computeLocalToWorld(paths.front()).getTrans());
+        }
+
+        /// The middle of the world bound of the reference's 3D (the exe's [root+0x20], 0x43D450; the writers 0xA80710
+        /// and 0xA5E2D0 make it the world sphere of the whole tree; the zero vector when it has none); none without 3D.
+        /// shortcut: osg grows its sphere its own way, not by the exe's merge 0xA7F3F0, so the middle can be a few
+        /// units off for odd shapes; read 0xA7F3F0 to match it exactly.
+        std::optional<osg::Vec3f> boundCentre(const OFWorld::Ptr& ptr)
+        {
+            OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr);
+            osg::Group* root = animation != nullptr ? animation->getObjectRoot() : nullptr;
+            if (root == nullptr)
+                return std::nullopt;
+            const osg::BoundingSphere& bound = root->getBound();
+            if (!bound.valid())
+                return osg::Vec3f();
+            const osg::NodePathList paths = root->getParentalNodePaths();
+            if (paths.empty())
+                return osg::Vec3f(bound.center());
+            // The bound of a node is in the space of its parent
+            osg::NodePath path = paths.front();
+            path.pop_back();
+            return osg::Vec3f(bound.center() * osg::computeLocalToWorld(path));
+        }
     }
 
     void FalloutScripts::setVatsValue(int mode, const VV::Action& action)
@@ -127,21 +173,26 @@ namespace OFScript
             });
         });
 
-        // SetVATSTarget (0x5DAAE0): the reference is made a target of V.A.T.S. (1) or not (0), whatever its record says
+        // SetVATSTarget (0x5DAAE0): the reference is made a target of V.A.T.S. (1) or not (0), whatever its record
+        // says. It acts only on a reference whose base has a destruction stage that V.A.T.S. can show (the flag
+        // 0x01000000, 0x5DAB23; 0x4753D0 -> 0x475A00); the record's answer is bit 0 of the flags of DEST (0x576100)
         mInterpreter.setHandler("SetVATSTarget", [this](FalloutScript::CallContext& call) {
-            if (call.mReference == 0)
+            ESM::FormId base;
+            if (call.mReference == 0 || !baseOf(call.mReference, base) || base.isZeroOrUnset())
+                return 0.0;
+            const ESM4::Destruction* destruction = destructionOfBase(mStore, base);
+            if (destruction == nullptr || !hasEffectStage(*destruction))
                 return 0.0;
             const bool wanted = FalloutScript::intArgument(call, 0) != 0;
-            // The record of a character or creature takes part in V.A.T.S. unless the reference is turned round; the port
-            // has no target for anything else, which has the mark set for a 1 (the record says no)
-            const bool record = isActor(call.mReference);
             const std::lock_guard lock(mVatsValueMutex);
-            mVatsMarks.set(call.mReference, VV::targetMark(wanted, record));
+            mVatsMarks.set(call.mReference, VV::targetMark(wanted, vatsTargetableRecord(*destruction)));
             return 0.0;
         });
 
-        // GetVatsTargetHeight (0x5A25F0): in the playback of an attack, how high above the player the part that is aimed at
-        // is. The port has the height of the middle of the target's box, which it takes for the part's node.
+        // GetVatsTargetHeight (0x5A25F0): in the playback of an attack, how high above the player the part that is
+        // aimed at is. The point is the node of the part (the first of the first 15 parts of the body part data whose
+        // actor value is the part, 0x5E5130; its BPNT node, 0x43B230) for a character or creature, else the middle of
+        // the bound of its 3D, else its position (0x5A2664-0x5A2775)
         mInterpreter.setHandler("GetVatsTargetHeight", [this](FalloutScript::CallContext&) {
             int mode = 0;
             VV::Action action;
@@ -154,12 +205,24 @@ namespace OFScript
                 return 0.0;
             const OFWorld::Ptr target = findReference(action.mTargetReference);
             const OFWorld::Ptr player = OFBase::Environment::get().getWorld()->getPlayerPtr();
-            if (target.isEmpty() || !target.isInCell() || player.isEmpty())
+            if (target.isEmpty() || player.isEmpty())
                 return 0.0;
-            const osg::Vec3f half = OFBase::Environment::get().getWorld()->getHalfExtents(target);
-            const double node = target.getRefData().getPosition().pos[2] + half.z();
+            std::optional<osg::Vec3f> point;
+            std::vector<FalloutScript::BodyPart> parts;
+            if (action.mPart != -1 && isCharacterOrCreature(target) && bodyParts(action.mTargetReference, parts))
+            {
+                const auto last = parts.begin() + std::min<std::size_t>(parts.size(), 15);
+                const auto part = std::find_if(parts.begin(), last,
+                    [&](const FalloutScript::BodyPart& entry) { return entry.mCondition == action.mPart; });
+                if (part != last)
+                    point = nodePosition(target, part->mTarget);
+            }
+            if (!point)
+                point = boundCentre(target);
+            if (!point)
+                point = target.getRefData().getPosition().asVec3();
             return VV::targetHeight(
-                mode, VV::isAttackKind(action.mKind), true, node, player.getRefData().getPosition().pos[2]);
+                mode, VV::isAttackKind(action.mKind), true, point->z(), player.getRefData().getPosition().pos[2]);
         });
 
         // The areas around an actor (0x8BD830, 0x8BDBD0): a ray from the actor's position raised by
@@ -191,10 +254,19 @@ namespace OFScript
                 // (the world answers the length for a ray that meets nothing)
                 return VV::freeArea(reached >= length ? -1.0 : reached / length);
             });
+            // 0x8BDBD0: rays from points along the side toward the middle of the target's bound (no height added,
+            // 0x8BDCC5), on layer 35 with the actor's group (0x8BDDB9-0x8BDDE3): CollisionType_Default is that layer's
+            // row of the pair table (0x1267F20, built at 0xC828F0). A hit blocks the step when it has a reference (a
+            // terrain hit has none), is not the target, lies within 0.85 of the way (0x8BDFB0) and is not an actor more
+            // than 256 units along (0x8BE01C)
             mInterpreter.setHandler(entry.mVisible, [this, side](FalloutScript::CallContext& call) {
                 const OFWorld::Ptr actor = call.mReference != 0 ? findReference(call.mReference) : OFWorld::Ptr();
                 const OFWorld::Ptr target = findReference(FalloutScript::formArgument(call, 0));
-                if (actor.isEmpty() || !actor.isInCell() || target.isEmpty() || !target.isInCell())
+                if (actor.isEmpty() || !actor.isInCell() || !isCharacterOrCreature(actor) || target.isEmpty()
+                    || !target.isInCell())
+                    return 0.0;
+                const std::optional<osg::Vec3f> goal = boundCentre(target);
+                if (!goal)
                     return 0.0;
                 const double height = gameSettingValue("fVATSSmartCameraCheckHeight");
                 const double stepDistance = gameSettingValue("fVATSSmartCameraCheckStepDistance");
@@ -202,20 +274,48 @@ namespace OFScript
                 const osg::Vec3f start = actor.getRefData().getPosition().asVec3()
                     + osg::Vec3f(0.f, 0.f, static_cast<float>(height));
                 const osg::Vec3f along = headingDirection(actor.getRefData().getPosition().rot[2] + VV::sideAngle(side));
-                const osg::Vec3f goal = target.getRefData().getPosition().asVec3()
-                    + osg::Vec3f(0.f, 0.f, static_cast<float>(height));
+                const OFPhysics::RayCastingInterface* rays = OFBase::Environment::get().getWorld()->getRayCasting();
                 return VV::visibleDistance(stepDistance, stepCount, [&](int step) {
                     const osg::Vec3f from = start + along * static_cast<float>((step + 1) * stepDistance);
-                    const osg::Vec3f toGoal = goal - from;
-                    const float apart = toGoal.length();
-                    return apart < 1.f || rayDistance(from, toGoal, apart) >= apart - 1.f;
+                    const osg::Vec3f toGoal = *goal - from;
+                    const float total = toGoal.length();
+                    if (total < 1e-3f)
+                        return true;
+                    const osg::Vec3f direction = toGoal / total;
+                    std::vector<OFWorld::ConstPtr> ignore{ actor };
+                    osg::Vec3f cursor = from;
+                    // (the exe goes through every hit of one ray; the engine's ray gives the nearest, so it is cast
+                    // again past each hit that does not block)
+                    for (int hits = 0; hits < 16; ++hits)
+                    {
+                        const OFPhysics::RayCastingResult result
+                            = rays->castRay(cursor, *goal, ignore, {}, OFPhysics::CollisionType_Default);
+                        if (!result.mHit)
+                            return true;
+                        const float reached = (result.mHitPos - from).length();
+                        if (reached > 0.85f * total)
+                            return true;
+                        if (result.mHitObject.isEmpty())
+                        {
+                            cursor = result.mHitPos + direction;
+                            continue;
+                        }
+                        if (result.mHitObject == target
+                            || (isCharacterOrCreature(result.mHitObject) && reached > 256.f))
+                        {
+                            ignore.push_back(result.mHitObject);
+                            continue;
+                        }
+                        return false;
+                    }
+                    return false;
                 });
             });
         }
 
-        // GetThreatRatio (a reference command with an actor): how dangerous the other is, by level, health and the armor
-        // that stops part of a blow, compared with the actor itself. The formula is the executable's (the threat of one
-        // actor); which of the two goes on top is not read.
+        // GetThreatRatio (a reference command with an actor): how dangerous the actor is, by level, health and the
+        // armor that stops part of a blow, over the other (FalloutNV.exe 0x5A4CD0: the actor's threat over the
+        // target's)
         mInterpreter.setHandler("GetThreatRatio", [this](FalloutScript::CallContext& call) {
             namespace AV = FalloutScript::ActorValue;
             const auto threatOf = [this](FalloutScript::FormId actor) {
@@ -229,22 +329,25 @@ namespace OFScript
             return VV::threatRatio(threatOf(call.mReference), threatOf(other));
         });
 
-        // ObjectUnderReticle [range]: the reference of the object the camera looks at, 0 when it sees none within the range
+        // ObjectUnderReticle [min] [max]: the reference of the object the camera looks at within max (FalloutNV.exe
+        // 0x5DF5D0): the first number is never read, max is capped at 50000 and an omitted one is a ray of no length
+        // (0x5DF649-0x5DF661); a physics ray from the camera on layer 6 with the player's group (0x458420). Layer 6's
+        // row of the pair table (0x1267F20, built at 0xC828F0) hits the world, doors, actors, the ground, projectiles
+        // and water: CollisionType_AnyPhysical; water has no reference, so a ray that meets it first gives 0
         mInterpreter.setHandler("ObjectUnderReticle", [this](FalloutScript::CallContext& call) {
-            const double asked = FalloutScript::argument(call, 0);
-            const float range = asked > 0 ? static_cast<float>(std::min<double>(asked, maxReticleRange)) : maxReticleRange;
+            const float range = static_cast<float>(std::min<double>(FalloutScript::argument(call, 1), maxReticleRange));
             OFBase::World* world = OFBase::Environment::get().getWorld();
             OFRender::Camera* camera = world->getCamera();
-            if (camera == nullptr)
+            if (camera == nullptr || !(range > 0))
                 return 0.0;
             const osg::Vec3f direction = cameraDirection(*camera);
             const osg::Vec3f from(camera->getPosition().x(), camera->getPosition().y(), camera->getPosition().z());
-            OFPhysics::RayCastingResult result;
             const OFWorld::Ptr player = world->getPlayerPtr();
-            std::vector<OFWorld::Ptr> ignore;
+            std::vector<OFWorld::ConstPtr> ignore;
             if (!player.isEmpty())
                 ignore.push_back(player);
-            world->castRenderingRay(result, from, from + direction * range, false, false, false, ignore);
+            const OFPhysics::RayCastingResult result = world->getRayCasting()->castRay(
+                from, from + direction * range, ignore, {}, OFPhysics::CollisionType_AnyPhysical);
             if (!result.mHit || result.mHitObject.isEmpty())
                 return 0.0;
             return static_cast<double>(referenceOf(result.mHitObject));

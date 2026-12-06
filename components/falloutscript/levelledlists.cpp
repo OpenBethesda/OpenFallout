@@ -122,10 +122,18 @@ namespace FalloutScript
             LevelledAddition entry;
             entry.mForm = item;
             entry.mLevel = sixteenBits(intArgument(call, 2));
-            entry.mCount = sixteenBits(intArgument(call, 3));
-            // the health is given in percent and kept as that
-            entry.mHealth = call.mArguments.size() > 4 ? static_cast<float>(argument(call, 4)) : 100.f;
-            if (list != 0 && item != 0 && entry.mCount != 0 && records.kindOf(list) == Kind::Item
+            const int count = intArgument(call, 3);
+            entry.mCount = sixteenBits(count);
+            // The health is given in percent (default 100, 0x5DE741) and kept between 0 and 100: the exe keeps
+            // health / 100 cut to 1.0 (0x40EBD0) and raised to 0.0 (0x404010), a NaN as it is
+            float health = call.mArguments.size() > 4 ? static_cast<float>(argument(call, 4)) : 100.f;
+            if (health > 100.f)
+                health = 100.f;
+            if (health < 0.f)
+                health = 0.f;
+            entry.mHealth = health;
+            // The count is tested before it is cut to 16 bits (0x5DE7AB)
+            if (list != 0 && item != 0 && count != 0 && records.kindOf(list) == Kind::Item
                 && records.isEntryOf(Kind::Item, item))
                 lists.add(list, entry);
             return 0.0;

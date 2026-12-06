@@ -192,7 +192,7 @@ namespace FalloutScript
             const int count = call.mArguments.size() > 2 ? intArgument(call, 2) : 1;
             if (count <= 0)
                 return 0.0;
-            const double distance = argument(call, 3);
+            const int distance = intArgument(call, 3);
             const int direction = intArgument(call, 4);
             return static_cast<double>(objects.placeAtMe(call.mReference, base, count, distance, direction));
         });
@@ -205,12 +205,15 @@ namespace FalloutScript
 
         // The commands of the item whose script runs: one copy of it leaves the character or container that holds it,
         // to the reference that is named, to the world (DropMe), or out of the game (RemoveMe) (0x5B53D0, 0x5B5860)
+        // Both end the script run after the move: they return false (0x5B54EC, 0x5B58BA), which the runner takes as a
+        // stop (0x5E1024)
         interpreter.setHandler("RemoveMe", [&actors, &world](CallContext& call) {
             const FormId item = call.mReference;
             const FormId holder = item != 0 ? world.holderOfItem(item) : 0;
             if (holder == 0)
                 return 0.0;
             moveItem(actors, holder, formArgument(call, 0), item, 1);
+            call.mFailed = true;
             return 0.0;
         });
         interpreter.setHandler("DropMe", [&actors, &world](CallContext& call) {
@@ -221,6 +224,7 @@ namespace FalloutScript
             std::vector<ActorState::ConditionStack> stacks;
             if (moveItem(actors, holder, 0, item, 1, &stacks) > 0)
                 dropStacks(actors, world, holder, item, stacks);
+            call.mFailed = true;
             return 0.0;
         });
 
@@ -266,7 +270,9 @@ namespace FalloutScript
         // in it are rolled again (0x5DAC60 asks the reference to rebuild). What the character wears is forgotten with
         // it, so that it is dressed from its record again, as a character that comes back by respawn is.
         interpreter.setHandler("ResetInventory", [&actors, &respawn, &equipment](CallContext& call) {
-            if (call.mReference == 0)
+            // shortcut: the "keep" mode of a base container that holds a quest item (0x574943, re-rolls only the
+            // levelled stacks) needs the record of which stacks came from lists; every reset forgets all
+            if (call.mReference == 0 || !actors.holdsItems(call.mReference))
                 return 0.0;
             respawn.resetInventory(call.mReference);
             actors.resetItems(call.mReference);
@@ -327,14 +333,22 @@ namespace FalloutScript
 
         // The name of a character or creature (SetActorFullName message) or of a cell (SetCellFullName cell, message)
         // is the text of a message of the files (0x5D1920, 0x5D1890)
-        interpreter.setHandler("SetActorFullName", [&names, &objects](CallContext& call) {
+        interpreter.setHandler("SetActorFullName", [&names, &objects, &world](CallContext& call) {
             const FormId message = formArgument(call, 0);
             if (call.mReference == 0 || message == 0)
                 return 0.0;
             // The executable changes the name of the base record (0x5D1920: the full name of the form that is given is
-            // copied into the base of the actor), so every reference of that record shows it
+            // copied into the base), so every reference of that record shows it; only for a character or creature
+            // (0x5D1982) or a talking activator (form type 0x16, 0x5D19E9): anything else keeps its name
             FormId base = 0;
-            names.set(objects.baseFormOf(call.mReference, base) && base != 0 ? base : call.mReference, message);
+            if (!objects.baseFormOf(call.mReference, base) || base == 0)
+                base = call.mReference;
+            constexpr int talkingActivator = 0x16;
+            constexpr int character = 42;
+            constexpr int creature = 43;
+            const int type = world.formTypeOf(base);
+            if (type == talkingActivator || type == character || type == creature)
+                names.set(base, message);
             return 0.0;
         });
         interpreter.setHandler("SetCellFullName", [&names](CallContext& call) {

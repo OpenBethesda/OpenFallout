@@ -256,7 +256,8 @@ namespace
         EXPECT_EQ(VV::threat(0, 100, 0), 0.0);
         EXPECT_EQ(VV::threat(5, 0, 0), 0.0);
         EXPECT_EQ(VV::threat(5, -3, 0), 0.0);
-        EXPECT_DOUBLE_EQ(VV::threatRatio(500, 1000), 2.0);
+        EXPECT_DOUBLE_EQ(VV::threatRatio(1000, 500), 2.0);
         EXPECT_EQ(VV::threatRatio(0, 1000), 0.0);
+        EXPECT_TRUE(std::isinf(VV::threatRatio(1000, 0)));
     }
 }

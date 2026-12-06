@@ -167,6 +167,21 @@ namespace
         ASSERT_NE(table.find(std::uint16_t(0x1059)), nullptr);
         EXPECT_EQ(table.find(std::uint16_t(0x1059))->mParse, 0x4F2A10u);
         EXPECT_EQ(table.find(std::uint16_t(0x1059))->mParameters.size(), 1u);
+        EXPECT_TRUE(table.find(std::uint16_t(0x1059))->mCondition);
+    }
+
+    TEST(FalloutScriptCommandTableTest, aCommandWithoutAConditionFunctionIsNoCondition)
+    {
+        std::istringstream csv(
+            "2,0x1059,ShowMessage,,0,49,0x0,0x4F2A10,0x0\n2,0x1050,GetDisabled,,1,,0x0,0x0,0x5A0B60\n");
+        FalloutScript::CommandTable table;
+        const FalloutScript::CommandCsvResult result = FalloutScript::readCommandTableCsv(csv, table);
+
+        EXPECT_THAT(result.mProblems, IsEmpty());
+        ASSERT_NE(table.find(std::uint16_t(0x1059)), nullptr);
+        EXPECT_FALSE(table.find(std::uint16_t(0x1059))->mCondition);
+        ASSERT_NE(table.find(std::uint16_t(0x1050)), nullptr);
+        EXPECT_TRUE(table.find(std::uint16_t(0x1050))->mCondition);
     }
 
     TEST(FalloutScriptCommandTableTest, namesTheLinesItCannotRead)

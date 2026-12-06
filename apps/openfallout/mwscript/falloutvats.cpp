@@ -1,3 +1,4 @@
+#include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
 #include <algorithm>
@@ -197,10 +198,16 @@ namespace OFScript
         const FalloutScript::FormId victim = scriptReferenceOf(target);
         if (victim == 0 || victim == mPlayer || mActors.isDead(victim) || mCombat.unconscious(victim))
             return false;
-        // SetVATSTarget turns the record's answer round (a character is a target unless its reference carries the mark)
+        // The picker asks 0x576070 only of a character whose base has destruction data, and then needs it true
+        // (0x7F539A-0x7F545E): a stage V.A.T.S. can show, and the record's flag turned round by the mark of
+        // SetVATSTarget. A character with no destruction data is a target whatever marks it has.
+        ESM::FormId base;
+        if (const ESM4::Destruction* destruction
+            = baseOf(victim, base) && !base.isZeroOrUnset() ? destructionOfBase(mStore, base) : nullptr)
         {
             const std::lock_guard lock(mVatsValueMutex);
-            if (!FalloutScript::VatsValue::targetable(true, mVatsMarks.marked(victim)))
+            if (!hasEffectStage(*destruction)
+                || !FalloutScript::VatsValue::targetable(vatsTargetableRecord(*destruction), mVatsMarks.marked(victim)))
                 return false;
         }
         double apart = 0;

@@ -420,12 +420,16 @@ namespace
 
     TEST(FalloutScriptItemUseTest, aChangeOfALevelKeepsTheModifiersOfTheLevel)
     {
+        // The rads of the world and of DamageActorValue are in the damage, which RadAway takes off (FalloutNV.exe
+        // 0x92CF30, mode 1); the base and the modifier stay
         Fixture f;
-        f.mValues.setBase(thePlayer, radiationLevel, 80);
+        f.mValues.damage(thePlayer, radiationLevel, 80);
         f.mValues.modify(thePlayer, radiationLevel, -20);
         f.mRecords.mConsumables[radAway].mEffects = { effect(radiationLevel, 10) };
         f.mUse.use(thePlayer, radAway);
         EXPECT_EQ(f.mValues.current(thePlayer, radiationLevel), 50);
+        EXPECT_EQ(f.mValues.base(thePlayer, radiationLevel), 0);
+        EXPECT_EQ(f.mValues.modifier(thePlayer, radiationLevel), -20);
     }
 
     TEST(FalloutScriptItemUseTest, itemsUsedAtTheSameTimeAllChangeTheLevel)
@@ -433,7 +437,7 @@ namespace
         for (int round = 0; round < 200; ++round)
         {
             Fixture f;
-            f.mValues.setBase(thePlayer, radiationLevel, 80);
+            f.mValues.damage(thePlayer, radiationLevel, 80);
             f.mState.addItem(thePlayer, radAway, 1);
             std::atomic<int> ready = 0;
             std::vector<std::thread> users;

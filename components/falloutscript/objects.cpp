@@ -144,6 +144,16 @@ namespace FalloutScript
     bool ObjectScripts::trigger(
         FormId reference, std::uint16_t blockType, FormId actionReference, const BlockFilter& filter)
     {
+        // Activation (0x573541) and going into a trigger (EnterTrigger, 0x5D8D8B) store the action reference on the
+        // object, whether it has a block for them or not; setting none takes it away (0x41B4C6). Open: which events
+        // the trigger-volume writers 0x62C955 and 0x62D2C8 serve
+        if (blockType == BlockType::OnActivate || blockType == BlockType::OnTriggerEnter)
+        {
+            if (actionReference != 0)
+                mActionRefs[reference] = actionReference;
+            else
+                mActionRefs.erase(reference);
+        }
         const auto found = mObjects.find(reference);
         if (found == mObjects.end() || !hasBlockOfType(found->second.mInstance->script(), blockType, filter))
             return false;
@@ -278,5 +288,12 @@ namespace FalloutScript
         mReportedDefinitions.clear();
         mSeconds = 0;
         mActionReference = 0;
+        mActionRefs.clear();
+    }
+
+    FormId ObjectScripts::actionRefOf(FormId object) const
+    {
+        const auto found = mActionRefs.find(object);
+        return found == mActionRefs.end() ? 0 : found->second;
     }
 }

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 #include "arguments.hpp"
 
@@ -11,42 +13,46 @@ namespace FalloutScript
     {
         constexpr double pi = 3.14159265358979323846;
 
-        /// The axis a script names: the letter X, Y or Z in either case (as the games write it), or 0, 1 and 2.
-        /// -1 for anything else.
+        /// The axis a script names: the byte X, Y or Z, upper case only (FalloutNV.exe 0x59C0FD-0x59C10D for GetPos,
+        /// 0x5C0777-0x5C0787 for SetPos); -1 for anything else
         int axisOf(const CallContext& call, std::size_t index)
         {
             switch (intArgument(call, index))
             {
                 case 'X':
-                case 'x':
-                case 0:
                     return 0;
                 case 'Y':
-                case 'y':
-                case 1:
                     return 1;
                 case 'Z':
-                case 'z':
-                case 2:
                     return 2;
                 default:
                     return -1;
             }
         }
 
-        double toDegrees(double radians, int axis)
+        /// The angle stored (a float), times the exe's 57.2957763671875 (0x102f248), with no wrap (0x59c1b9-0x59c1d9)
+        double toDegrees(double radians)
         {
-            const double degrees = radians * 180.0 / pi;
-            if (axis != 2)
-                return degrees;
-            // The heading is told from 0 to 360, however the record writes it
-            const double turned = std::fmod(degrees, 360.0);
-            return turned < 0 ? turned + 360.0 : turned;
+            return static_cast<float>(radians) * 57.2957763671875;
         }
 
+        /// Degrees times the exe's 0.01745329238474369 (0x1023128), stored as a float
         double toRadians(double degrees)
         {
-            return degrees * pi / 180.0;
+            return static_cast<float>(degrees * 0.01745329238474369);
+        }
+
+        /// The heading of a character into [0, 2 pi) as 0x4b1480 does it: fmod by the float 2 pi (0x101ff50), after
+        /// adding it once to a negative angle
+        double wrappedHeading(double radians)
+        {
+            constexpr float turn = 6.2831854820251465f;
+            float angle = static_cast<float>(radians);
+            if (angle < 0)
+                angle = std::fmod(static_cast<float>(angle + 6.2831854820251465), turn);
+            else if (angle >= turn)
+                angle = std::fmod(angle, turn);
+            return angle;
         }
 
         /// The largest coordinate or angle (units, degrees) that a script can give: a unit is about a centimetre and a
@@ -110,7 +116,7 @@ namespace FalloutScript
             Placement where;
             if (call.mReference == 0 || axis < 0 || !world.placement(call.mReference, where))
                 return 0.0;
-            return toDegrees(where.mAngle[axis], axis);
+            return toDegrees(where.mAngle[axis]);
         });
         // The executables answer for characters and creatures only
         interpreter.setHandler("GetHeadingAngle", [&world](CallContext& call) {
@@ -128,10 +134,20 @@ namespace FalloutScript
                 return 0.0;
             return where.mScale;
         });
-        // The games hold the scale of a reference between a hundredth and ten
+        // The scale is written with two decimals and read back (sprintf "%.2f" and atof, 0x5674f4-0x56751f), then held
+        // between the float 0.01 and 10 (0x567525-0x56754b)
         interpreter.setHandler("SetScale", [&world](CallContext& call) {
-            if (call.mReference != 0)
-                world.setScale(call.mReference, std::clamp(finite(argument(call, 0)), 0.01, 10.0));
+            if (call.mReference == 0)
+                return 0.0;
+            char text[64];
+            std::snprintf(
+                text, sizeof(text), "%.2f", static_cast<double>(static_cast<float>(finite(argument(call, 0)))));
+            float scale = static_cast<float>(std::atof(text));
+            if (scale < 0.01f)
+                scale = 0.01f;
+            else if (scale > 10.0f)
+                scale = 10.0f;
+            world.setScale(call.mReference, scale);
             return 0.0;
         });
         interpreter.setHandler("SetPos", [&world](CallContext& call) {
@@ -142,8 +158,12 @@ namespace FalloutScript
         });
         interpreter.setHandler("SetAngle", [&world](CallContext& call) {
             const int axis = axisOf(call, 0);
-            if (call.mReference != 0 && axis >= 0)
-                world.setAngle(call.mReference, axis, toRadians(finite(argument(call, 1))));
+            if (call.mReference == 0 || axis < 0)
+                return 0.0;
+            const double radians = toRadians(finite(argument(call, 1)));
+            // A character's heading is wrapped (0x5757e8-0x57580c)
+            world.setAngle(
+                call.mReference, axis, axis == 2 && world.isActor(call.mReference) ? wrappedHeading(radians) : radians);
             return 0.0;
         });
     }
