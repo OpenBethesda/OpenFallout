@@ -1,3 +1,4 @@
+#include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
 #include <algorithm>
@@ -51,13 +52,6 @@ namespace OFScript
         constexpr int unarmedSkill = 45;
         constexpr int bloodyMessValue = 55;
 
-        template <class Record>
-        const ESM4::Destruction* destructionOf(const OFWorld::ESMStore& store, const ESM::FormId& base)
-        {
-            const Record* record = store.get<Record>().search(base);
-            return record != nullptr && record->mDestruction.mPresent ? &record->mDestruction : nullptr;
-        }
-
         bool isActorRecord(const OFWorld::Ptr& ptr)
         {
             return !ptr.isEmpty() && (ptr.getType() == ESM4::Npc::sRecordId || ptr.getType() == ESM4::Creature::sRecordId);
@@ -69,23 +63,7 @@ namespace OFScript
         ESM::FormId base;
         if (!baseOf(reference, base) || base.isZeroOrUnset())
             return false;
-        const ESM4::Destruction* source = destructionOf<ESM4::Activator>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::MovableStatic>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Container>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Creature>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Npc>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Door>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::TalkingActivator>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Furniture>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Terminal>(mStore, base);
+        const ESM4::Destruction* source = destructionOfBase(mStore, base);
         if (source == nullptr)
             return false;
         data = FalloutScript::DestructionData();
