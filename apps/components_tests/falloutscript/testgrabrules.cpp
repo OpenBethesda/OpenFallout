@@ -48,6 +48,17 @@ namespace
         EXPECT_EQ(refusal(nowhere, settings), Refusal::NoCell);
     }
 
+    TEST(FalloutScriptGrabRulesTest, a_grenade_that_would_go_off_is_kept_from_the_grab_until_it_is_disarmed)
+    {
+        // NV 0x9BDF80: Detonates (0x400), or Alt. Trigger (0x4) with a proximity above 0
+        EXPECT_TRUE(keepsGrenade(0x400, 0.f, false));
+        EXPECT_TRUE(keepsGrenade(0x4, 50.f, false));
+        EXPECT_FALSE(keepsGrenade(0x4, 0.f, false));
+        EXPECT_FALSE(keepsGrenade(0, 50.f, false));
+        // the reference's flag 0x200 (0x95FA0D)
+        EXPECT_FALSE(keepsGrenade(0x400, 0.f, true));
+    }
+
     TEST(FalloutScriptGrabRulesTest, only_the_dying_and_the_dead_can_be_held_unless_the_setting_allows_the_living)
     {
         Settings settings;

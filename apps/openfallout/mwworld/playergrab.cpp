@@ -99,6 +99,9 @@ namespace OFWorld
         candidate.mActor = actor;
         // The life state (0x8844F0): 2 dead, 3 unconscious, 0 alive (the port has no other)
         candidate.mLifeState = actor ? (scripts->isDead(ref) ? 2 : scripts->isUnconscious(ref) ? 3 : 0) : 0;
+        // The projectile rule (Grab::keepsGrenade, 0x95F9B8) is for a grenade projectile in the scene: the engine keeps
+        // the grenades and mines it lays without a reference (FalloutScripts::layExplosive), so the crosshair never
+        // names one and mHeldGrenade stays false
         candidate.mInCell = ref.isInCell();
         candidate.mDynamic = body.mDynamic;
         const FalloutScript::Grab::Refusal refusal = FalloutScript::Grab::refusal(candidate, settings);

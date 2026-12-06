@@ -30,6 +30,16 @@ namespace FalloutScript::Grab
         return Refusal::None;
     }
 
+    bool keepsGrenade(std::uint16_t projectileFlags, float proximity, bool disarmed)
+    {
+        constexpr std::uint16_t altTrigger = 0x4; // 0x975300
+        constexpr std::uint16_t detonates = 0x400; // 0x5DE080
+        // 0x9BDFC4: `test ah, 0x41` takes a proximity of exactly 0 as none
+        const bool armed
+            = (projectileFlags & detonates) != 0 || ((projectileFlags & altTrigger) != 0 && proximity > 0.f);
+        return armed && !disarmed;
+    }
+
     float carry(float toA, float toB, float fromA, float fromB, float value)
     {
         return (value - fromA) / (fromB - fromA) * (toB - toA) + toA;

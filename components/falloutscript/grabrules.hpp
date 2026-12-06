@@ -1,6 +1,8 @@
 #ifndef OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_GRABRULES_H
 #define OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_GRABRULES_H
 
+#include <cstdint>
+
 /// The rules of the executables for the player's grab of an object with the Z key (fallout-rules.md, "Grab"):
 /// FalloutNV.exe 0x95F6C0 each frame, 0x95F930 to start, 0x960520 to hold, 0x961280 to let go
 namespace FalloutScript::Grab
@@ -68,6 +70,11 @@ namespace FalloutScript::Grab
         NoCell,
         NotDynamic,
     };
+
+    /// The projectile rule of the grab (0x95F9B8 to 0x95FA21): a grenade projectile (type 3, vfunc 0x304) that would go
+    /// off (vfunc 0x318 = 0x9BDF80: its PROJ flag Detonates 0x400, or Alt. Trigger 0x4 with a proximity above 0, DATA
+    /// +0x1C) is kept from the grab until it is disarmed (the reference's flag 0x200, 0x444D00, set at 0x9C44C3)
+    bool keepsGrenade(std::uint16_t projectileFlags, float proximity, bool disarmed);
 
     /// Why the reference can not be grabbed, in the order the executable tests (NV 0x95F7E9 to 0x95F8BA, then
     /// 0x95F972 to 0x95FA3A, then 0x95FF99): the pick, the living (only life states 1, 2 and 6, 0x8844F0, unless
