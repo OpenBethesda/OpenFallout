@@ -277,7 +277,11 @@ namespace FalloutScript
     ///
     /// SexChange (NV 0x5C65A0) works on the base of a character (a Character or the player, NV vfunc 0x218) and on the
     /// player for anything else. `characterBase` gives the base of a character and the sex its record has, none for
-    /// a creature or another object. `sexChanged` is told whose sex changed, to make its 3D again (0x8D3FA0).
+    /// a creature or another object. `sexChanged` is told whose sex changed, to make its 3D again (0x8D3FA0), and
+    /// whether the player takes a new face: with the second argument other than 0 (none is 0, 0x5C65CC), the player
+    /// (never another character, 0x5C66E3) gets the face of the first character of its race and new sex that the
+    /// editor marked as a face preset (0x603280 sorted by name with 0x603220, copied by 0x603790); with 0 the face is
+    /// kept.
     struct CharacterBase
     {
         FormId mBase = 0;
@@ -285,7 +289,7 @@ namespace FalloutScript
     };
     using CharacterBaseOf = std::function<std::optional<CharacterBase>(FormId reference)>;
     void addChargenCommands(Interpreter& interpreter, Chargen& chargen, std::function<void()> opened = {},
-        CharacterBaseOf characterBase = {}, std::function<void(FormId reference)> sexChanged = {});
+        CharacterBaseOf characterBase = {}, std::function<void(FormId reference, bool newFace)> sexChanged = {});
 }
 
 #endif

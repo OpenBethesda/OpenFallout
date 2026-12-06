@@ -467,6 +467,7 @@ namespace
         Chargen mChargen;
         int mOpened = 0;
         std::vector<FormId> mSexChanged;
+        std::vector<bool> mNewFace;
 
         explicit Runner(Game game = Game::NewVegas)
             : mCommands(FalloutScript::vanillaCommands(game))
@@ -484,7 +485,10 @@ namespace
                         return FalloutScript::CharacterBase{ 0x01000100, true };
                     return std::nullopt;
                 },
-                [this](FormId reference) { mSexChanged.push_back(reference); });
+                [this](FormId reference, bool newFace) {
+                    mSexChanged.push_back(reference);
+                    mNewFace.push_back(newFace);
+                });
         }
 
         void run(const ScriptBuilder& builder)
@@ -757,6 +761,8 @@ namespace
         EXPECT_EQ(setup.mChargen.baseFemale(0x01000100), std::optional<bool>(false));
         EXPECT_EQ(setup.mChargen.female(), std::optional<bool>(true));
         EXPECT_THAT(setup.mSexChanged, ElementsAre(FormId(0x01000200), FormId(0x14)));
+        // a character never gets a new face (0x5C66E3); the player with no face argument keeps its own (0x5C65CC)
+        EXPECT_THAT(setup.mNewFace, ElementsAre(false, false));
 
         // a creature (and anything that is not a character) changes the player; any number but 1 is male
         Runner again;
@@ -768,6 +774,8 @@ namespace
         again.run(other);
         EXPECT_EQ(again.mChargen.female(), std::optional<bool>(false));
         EXPECT_THAT(again.mSexChanged, ElementsAre(FormId(0x14), FormId(0x14)));
+        // the player with a face argument of 1 takes the face of a preset
+        EXPECT_THAT(again.mNewFace, ElementsAre(true, true));
     }
 
     TEST(FalloutScriptChargenCommandsTest, the_sex_given_to_a_base_comes_back_with_the_save)

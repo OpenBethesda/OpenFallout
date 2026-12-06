@@ -442,10 +442,15 @@ namespace OFScript
                 return FalloutScript::CharacterBase{ numberOf(base),
                     (npc->mBaseConfig.fo3.flags & ESM4::Npc::FO3_Female) != 0 };
             },
-            [this](FalloutScript::FormId reference) {
-                // (the player's body follows the revision of the making of the character)
+            [this](FalloutScript::FormId reference, bool newFace) {
+                // (the player's body follows the revision of the making of the character): the face of the first
+                // preset of its race and new sex (0x603280, 0x603790), which is the first one the face screen offers
                 if (reference == mPlayer)
+                {
+                    if (newFace)
+                        runOnMainThread([this] { lookSetPreset(1); });
                     return;
+                }
                 // 0x5C674C: the 3D of the character is made again (0x8D3FA0)
                 runOnMainThread([this, reference] {
                     const OFWorld::Ptr ptr = findReference(reference);

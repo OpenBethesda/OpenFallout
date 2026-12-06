@@ -696,7 +696,7 @@ namespace FalloutScript
     }
 
     void addChargenCommands(Interpreter& interpreter, Chargen& chargen, std::function<void()> opened,
-        CharacterBaseOf characterBase, std::function<void(FormId reference)> sexChanged)
+        CharacterBaseOf characterBase, std::function<void(FormId reference, bool newFace)> sexChanged)
     {
         using namespace ChargenMenu;
 
@@ -813,8 +813,10 @@ namespace FalloutScript
                 chargen.setFemale(female);
             else
                 chargen.setBaseFemale(base->mBase, female);
+            // 0x5C66E3 to 0x5C66F6: only the player, and only with a face argument other than 0 (none is 0, 0x5C65CC)
+            const bool newFace = target == player && call.mArguments.size() > 1 && intArgument(call, 1) != 0;
             if (sexChanged)
-                sexChanged(target);
+                sexChanged(target, newFace);
             return 0.0;
         });
         // The tests of the games fill the places of the tags one after the other, and the screen of the skills starts
