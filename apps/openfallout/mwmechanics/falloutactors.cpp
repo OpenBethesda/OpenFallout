@@ -4229,6 +4229,9 @@ namespace OFMechanics
             for (const OFWorld::Ptr& ptr : driven)
                 makeMind(ptr);
         }
+        // The fades of the actors with no mind run whether any actor has one or not
+        fadeInUnminded(std::min(duration, longestStep), tiers);
+        moveUnmindedLater(std::min(duration, longestStep), tiers);
         if (mMinds.empty())
             return;
 
@@ -4245,9 +4248,6 @@ namespace OFMechanics
         Frame frame{ world, falloutClock(now.getHour(), now.getDay()), player.getRefData().getPosition().asVec3(),
             &mNavMeshes, OFBase::Environment::get().getFalloutScripts(), &events, &mMinds, &mUnminded };
         duration = std::min(duration, longestStep);
-
-        fadeInUnminded(duration, tiers);
-        moveUnmindedLater(duration, tiers);
 
         // The character that the player talks with
         const OFWorld::Ptr speaker = frame.mScripts != nullptr ? frame.mScripts->conversationSpeaker() : OFWorld::Ptr();
