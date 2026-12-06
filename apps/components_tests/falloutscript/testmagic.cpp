@@ -948,7 +948,9 @@ namespace
         EXPECT_EQ(asked, 2);
     }
 
-    TEST(FalloutScriptMagicTest, evaluating_the_spell_conditions_asks_them_at_once_and_runs_the_script_of_an_effect_again)
+    // EvaluateSpellConditions only asks; the effect starts at the next update that takes time and finishes at the
+    // next update of any length (FalloutNV.exe 0x8043F0, 0x804595-0x8045A3, 0x804AC6)
+    TEST(FalloutScriptMagicTest, evaluating_the_spell_conditions_asks_them_and_the_next_update_runs_the_script_again)
     {
         using Stage = Magic::ScriptStage;
         Runner run;
@@ -961,7 +963,11 @@ namespace
 
         holds = true;
         run.call(OpEvaluateSpellConditions, courier);
-        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start)));
+        EXPECT_TRUE(run.mStages.empty());
+        run.mMagic.update(0);
+        EXPECT_TRUE(run.mStages.empty());
+        run.mMagic.update(0.1);
+        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start), Pair(gatedScript, Stage::Update)));
         EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedScriptEffect }), 1.0);
         run.mStages.clear();
         run.call(OpEvaluateSpellConditions, courier);
@@ -969,6 +975,8 @@ namespace
 
         holds = false;
         run.call(OpEvaluateSpellConditions, courier);
+        EXPECT_TRUE(run.mStages.empty());
+        run.mMagic.update(0);
         EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Finish)));
         run.mStages.clear();
 
@@ -994,7 +1002,7 @@ namespace
         // It starts when the condition holds and is updated while it does
         holds = true;
         run.mMagic.update(1.2);
-        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start)));
+        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start), Pair(gatedScript, Stage::Update)));
         run.mStages.clear();
         run.mMagic.update(0.2);
         EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Update)));
@@ -1003,7 +1011,7 @@ namespace
         // It finishes when the condition stops holding and is not updated after its finish
         holds = false;
         run.mMagic.update(1.2);
-        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Update), Pair(gatedScript, Stage::Finish)));
+        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Finish)));
         run.mStages.clear();
         run.mMagic.update(0.2);
         run.mMagic.update(0.2);
@@ -1068,6 +1076,7 @@ namespace
         // Its condition is asked of the records again, and it begins when it holds
         holds = true;
         other.call(OpEvaluateSpellConditions, courier);
+        other.mMagic.update(0.1);
         EXPECT_EQ(other.call(OpHasMagicEffect, courier, { gatedBoost }), 1.0);
         EXPECT_THAT(other.mChanges, ElementsAre(Pair(FalloutScript::ActorValue::strength, 2.0)));
     }

@@ -164,8 +164,8 @@ namespace FalloutScript
         /// monitor runs on the character (enabled or not, 0x822B90 with flag 1); then the sum of the magnitudes (the
         /// float at +0x1C, 0x803DCF) of its usage monitor effects (MGEF 0x14F) that run
         double usage(FormId actor, FormId source);
-        /// Asks again the conditions of all the effects the character's spells keep, at once (EvaluateSpellConditions,
-        /// 0x5D7B50 calls the function that updates them all, 0x8255A0)
+        /// Asks again the conditions of all the effects the character's spells keep (EvaluateSpellConditions, 0x5D7B50
+        /// -> 0x8255A0 -> 0x8043F0): only the answer changes, and the effects start or finish by it at the next update
         void evaluateConditions(FormId actor);
 
         /// The usage monitor effect that the executables make (0x409051) and chems carry
@@ -195,6 +195,9 @@ namespace FalloutScript
             /// them), and whether they hold: an effect they do not hold for is on the list and does nothing
             std::vector<ESM4::TargetCondition> mConditions;
             bool mEnabled = true;
+            /// What the conditions answered when they were asked last (+0x10 of the active effect): the effect starts
+            /// or finishes by it at the next update (not saved: a save takes the state it is in)
+            bool mHolds = true;
             /// The seconds the conditions have been counted for since they were asked last
             double mSinceAsked = 0;
             /// Which effect it is among those that run (saved from version 2 of the section, which the saved
@@ -202,6 +205,9 @@ namespace FalloutScript
             EffectId mId = 0;
         };
 
+        /// Starts the effects whose conditions hold now (when the step may start them) and finishes those whose
+        /// conditions stopped holding
+        void settle(bool mayStart);
         /// Takes the effects of a spell whose conditions do not hold for the character out of its record
         void dropFailing(FormId actor, SpellInfo& info);
         /// Whether the conditions of the effect hold for the character (they do when it has none)

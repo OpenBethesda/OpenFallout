@@ -146,6 +146,7 @@ namespace FalloutScript
                 running.mMagnitude = effect.mMagnitude;
                 running.mConditions = effect.mConditions;
                 running.mEnabled = enabled[i];
+                running.mHolds = running.mEnabled;
                 running.mScript = mRecords.effectScript(effect.mEffect);
                 running.mId = ++mLastId;
                 if (effect.mArchetype == 0 && ActorValues::isValid(effect.mActorValue))
@@ -357,6 +358,26 @@ namespace FalloutScript
 
     void Magic::update(double seconds)
     {
+        // FalloutNV.exe 0x804560, for each active effect: the conditions are asked first (0x804590; here once each
+        // interval), then an effect whose conditions hold starts, only in a step that takes time (0x804595-0x8045A3),
+        // and one whose conditions stopped holding finishes in any step (0x804AC6)
+        std::vector<EffectId> due;
+        {
+            const std::lock_guard lock(mMutex);
+            for (Running& running : mRunning)
+            {
+                if (running.mConditions.empty())
+                    continue;
+                running.mSinceAsked += seconds;
+                if (running.mSinceAsked >= mConditionInterval)
+                {
+                    running.mSinceAsked = std::fmod(running.mSinceAsked, mConditionInterval);
+                    due.push_back(running.mId);
+                }
+            }
+        }
+        askAgain(due);
+        settle(seconds > 0);
         ScriptRunner scripts;
         struct Scripted
         {
@@ -408,23 +429,6 @@ namespace FalloutScript
                 scripts(one.mActor, one.mScript, ScriptStage::Finish, one.mId, 0.0);
             }
         }
-        // The conditions of the effects that an ability or a disease keeps are asked again once each interval
-        std::vector<EffectId> due;
-        {
-            const std::lock_guard lock(mMutex);
-            for (Running& running : mRunning)
-            {
-                if (running.mConditions.empty())
-                    continue;
-                running.mSinceAsked += seconds;
-                if (running.mSinceAsked >= mConditionInterval)
-                {
-                    running.mSinceAsked = std::fmod(running.mSinceAsked, mConditionInterval);
-                    due.push_back(running.mId);
-                }
-            }
-        }
-        askAgain(due);
     }
 
     void Magic::askAgain(const std::vector<EffectId>& ids)
@@ -444,8 +448,24 @@ namespace FalloutScript
             for (const EffectId id : ids)
                 for (const Running& running : mRunning)
                     if (running.mId == id)
-                        checks.push_back({ id, running.mActor, running.mConditions, running.mEnabled });
+                        checks.push_back({ id, running.mActor, running.mConditions, running.mHolds });
         }
+        for (const Check& one : checks)
+        {
+            ConditionContext context;
+            context.mSubject = one.mActor;
+            const bool now = check && check(one.mConditions, context);
+            if (now == one.mWas)
+                continue;
+            const std::lock_guard lock(mMutex);
+            for (Running& running : mRunning)
+                if (running.mId == one.mId)
+                    running.mHolds = now;
+        }
+    }
+
+    void Magic::settle(bool mayStart)
+    {
         struct Change
         {
             FormId mActor;
@@ -456,20 +476,14 @@ namespace FalloutScript
             bool mNowEnabled;
         };
         std::vector<Change> changed;
-        for (const Check& one : checks)
         {
-            ConditionContext context;
-            context.mSubject = one.mActor;
-            const bool now = check && check(one.mConditions, context);
-            if (now == one.mWas)
-                continue;
             const std::lock_guard lock(mMutex);
             for (Running& running : mRunning)
-                if (running.mId == one.mId && running.mEnabled != now)
+                if (running.mHolds != running.mEnabled && (mayStart || !running.mHolds))
                 {
-                    running.mEnabled = now;
-                    changed.push_back(
-                        { running.mActor, running.mScript, running.mId, running.mActorValue, running.mDelta, now });
+                    running.mEnabled = running.mHolds;
+                    changed.push_back({ running.mActor, running.mScript, running.mId, running.mActorValue,
+                        running.mDelta, running.mEnabled });
                 }
         }
         Modifier modifier;
@@ -690,6 +704,7 @@ namespace FalloutScript
                 {
                     entry.mMagnitude = in.f64();
                     entry.mEnabled = in.boolean();
+                    entry.mHolds = entry.mEnabled;
                 }
                 // What comes from a plugin that is gone is left out
                 if (actor && effect && source)
