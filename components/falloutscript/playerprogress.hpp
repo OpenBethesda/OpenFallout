@@ -123,6 +123,10 @@ namespace FalloutScript
         /// Called with the amount that was asked for each time the karma is changed (the games tell the player in a
         /// message, which says more when the change is large)
         void setKarmaNotice(std::function<void(int)> notice);
+        /// Called with a note the player did not hold when it is added (the games show sComputersAddedNote with the
+        /// note's name and play UIItemGenericUp for 2 seconds; a note held already shows nothing, FalloutNV.exe
+        /// 0x966A70, 0x7753AC)
+        void setNoteNotice(std::function<void(FormId)> notice);
 
         /// The character gets the perk one rank higher than it has it
         void addPerk(FormId character, FormId perk);
@@ -153,6 +157,7 @@ namespace FalloutScript
         int mExperience = 0;
         int mKarma = 0;
         std::function<void(int)> mKarmaNotice;
+        std::function<void(FormId)> mNoteNotice;
         std::function<void(int, int)> mMiscStatListener;
         std::function<int(FormId)> mPerkRanks;
         /// The level up to which the points have been handed out

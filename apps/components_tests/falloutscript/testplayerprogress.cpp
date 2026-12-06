@@ -374,6 +374,19 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    // Only a note the player did not hold is told to the player (FalloutNV.exe 0x966A70: a held note leaves the text
+    // empty and 0x7753AC shows nothing)
+    TEST(FalloutScriptPlayerProgressTest, only_a_new_note_is_told)
+    {
+        PlayerProgress progress;
+        std::vector<FormId> told;
+        progress.setNoteNotice([&told](FormId added) { told.push_back(added); });
+        progress.addNote(note);
+        progress.addNote(note);
+        progress.addNote(otherNote);
+        EXPECT_THAT(told, ElementsAre(note, otherNote));
+    }
+
     // Fallout3.exe 0x48C3AD: Fallout 3 has 26 counters
     TEST(FalloutScriptPlayerProgressTest, fallout_3_has_fewer_counters)
     {
