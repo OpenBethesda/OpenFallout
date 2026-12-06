@@ -73,6 +73,10 @@ namespace OFMechanics
         /// so are the conditions of its own
         void evaluate(const OFWorld::Ptr& ptr);
 
+        /// PlaceAtMe made the actor (NV 0x5C4F9A, 0x8BCD20): it is unseen, and fades in over
+        /// fActorTeleportFadeSeconds while its process is High (0x8FE8F0 with 0; the ramp of 0x8FEC10)
+        void fadeIn(const OFWorld::Ptr& ptr);
+
         /// The package the actor follows now: the id of the record, unset for an actor that follows none (or has no
         /// mind)
         ESM::FormId currentPackage(const OFWorld::Ptr& ptr) const;
@@ -119,6 +123,9 @@ namespace OFMechanics
         };
 
         Mind& makeMind(const OFWorld::Ptr& ptr);
+        /// The fade in of the actors with no mind (those with one fade in their Mind), by their alpha
+        std::map<const OFWorld::LiveCellRefBase*, float> mFadingIn;
+        void fadeInUnminded(float duration, const ProcessLists& tiers);
         /// NV 0x8AD1C0 for the actors behind `leader`, put at `base` with `heading`
         void placeLine(
             const OFWorld::Ptr& leader, const std::vector<ESM::RefNum>& line, osg::Vec3f base, float heading);

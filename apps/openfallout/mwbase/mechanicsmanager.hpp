@@ -105,6 +105,8 @@ namespace OFBase
         virtual void evaluateFalloutPackages(const OFWorld::Ptr& actor) = 0;
         /// A blow throws the character back at `velocity`, which falls to nothing over `seconds`
         virtual void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) = 0;
+        /// PlaceAtMe made the character: it fades in (NV 0x8BCD20)
+        virtual void fadeInFallout(const OFWorld::Ptr& actor) = 0;
         /// The package the character follows now (unset for none)
         virtual ESM::FormId falloutPackageOf(const OFWorld::Ptr& actor) const = 0;
         virtual void setFalloutPackageDuration(const OFWorld::Ptr& actor, double hundredths) = 0;

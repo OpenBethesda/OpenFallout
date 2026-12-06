@@ -1169,8 +1169,66 @@ namespace OFMechanics
         keepState(mind);
     }
 
+    void FalloutActors::fadeIn(const OFWorld::Ptr& ptr)
+    {
+        if (!handles(ptr))
+            return;
+        // 0x5C4F9A: the opacity is 0 from the start (vfunc 0x41C with 0)
+        if (OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr))
+            animation->setAlpha(0.f, 1.f);
+        if (const auto found = mMinds.find(ptr.mRef); found != mMinds.end())
+        {
+            // 0x8FE8F0 with 0 (state 1, the same ramp as the 3 of a door, 0x8FECAC)
+            found->second->mFade = 3;
+            found->second->mFadeDoor = 0;
+            found->second->mAlpha = 0.f;
+            return;
+        }
+        mFadingIn[ptr.mRef] = 0.f;
+    }
+
+    void FalloutActors::fadeInUnminded(float duration, const ProcessLists& tiers)
+    {
+        if (mFadingIn.empty())
+            return;
+        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
+        const double seconds
+            = scripts != nullptr ? scripts->gameSetting("fActorTeleportFadeSeconds").value_or(0.5) : 0.5; // 0x11CDAB8
+        for (auto it = mFadingIn.begin(); it != mFadingIn.end();)
+        {
+            const auto unminded = mUnminded.find(it->first);
+            if (unminded == mUnminded.end())
+            {
+                // It has a mind now, which goes on with the fade; or it is gone
+                if (const auto found = mMinds.find(it->first); found != mMinds.end() && found->second->mFade == 0)
+                {
+                    found->second->mFade = 3;
+                    found->second->mAlpha = it->second;
+                }
+                it = mFadingIn.erase(it);
+                continue;
+            }
+            const OFWorld::Ptr& ptr = unminded->second;
+            // 0x8BCD20: only a High process fades (0x931850); the 3D of another keeps the alpha it has (as a Mind's)
+            if (tiers.levelOf(ptr) != ProcessLevel::High)
+            {
+                it = mFadingIn.erase(it);
+                continue;
+            }
+            float& alpha = it->second;
+            alpha += duration / static_cast<float>(std::max(seconds, 1e-3));
+            const bool done = alpha > 1.f;
+            if (done)
+                alpha = 1.f;
+            if (OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr))
+                animation->setAlpha(alpha, 1.f);
+            it = done ? mFadingIn.erase(it) : std::next(it);
+        }
+    }
+
     void FalloutActors::remove(const OFWorld::Ptr& ptr)
     {
+        mFadingIn.erase(ptr.mRef);
         mUnminded.erase(ptr.mRef);
         const auto found = mMinds.find(ptr.mRef);
         if (found == mMinds.end())
@@ -1184,6 +1242,12 @@ namespace OFMechanics
 
     void FalloutActors::updatePtr(const OFWorld::Ptr& old, const OFWorld::Ptr& ptr)
     {
+        if (const auto fading = mFadingIn.find(old.mRef); fading != mFadingIn.end())
+        {
+            const float alpha = fading->second;
+            mFadingIn.erase(fading);
+            mFadingIn[ptr.mRef] = alpha;
+        }
         if (mUnminded.erase(old.mRef) > 0)
             mUnminded[ptr.mRef] = ptr;
         const auto found = mMinds.find(old.mRef);
@@ -1225,6 +1289,7 @@ namespace OFMechanics
         // The cells are unloaded before this, so there are no minds left to give their agents back
         mMinds.clear();
         mUnminded.clear();
+        mFadingIn.clear();
         mDoorFollowers.clear();
         mCommands.clear();
     }
@@ -4104,6 +4169,8 @@ namespace OFMechanics
         Frame frame{ world, falloutClock(now.getHour(), now.getDay()), player.getRefData().getPosition().asVec3(),
             &mNavMeshes, OFBase::Environment::get().getFalloutScripts(), &events, &mMinds, &mUnminded };
         duration = std::min(duration, longestStep);
+
+        fadeInUnminded(duration, tiers);
 
         // The character that the player talks with
         const OFWorld::Ptr speaker = frame.mScripts != nullptr ? frame.mScripts->conversationSpeaker() : OFWorld::Ptr();

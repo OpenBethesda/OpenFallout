@@ -7160,6 +7160,9 @@ namespace OFScript
                     request.mRing, request.mRingStart));
             spawnPlaced(id, placed, guessed);
             adoptObject(id, placed, true);
+            // 0x5C4F6E to 0x5C4FA8: a made actor is unseen and fades in
+            if (isCharacterOrCreature(placed))
+                OFBase::Environment::get().getMechanicsManager()->fadeInFallout(placed);
             // The stack is in the world now, which is when the item hears that it was dropped
             if (request.mDropped)
                 mPendingDropped.emplace_back(id, request.mNear);

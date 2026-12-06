@@ -183,6 +183,11 @@ namespace OFMechanics
         mFalloutActors.knock(actor, velocity, seconds);
     }
 
+    void MechanicsManager::fadeInFallout(const OFWorld::Ptr& actor)
+    {
+        mFalloutActors.fadeIn(actor);
+    }
+
     ESM::FormId MechanicsManager::falloutPackageOf(const OFWorld::Ptr& actor) const
     {
         return mFalloutActors.currentPackage(actor);

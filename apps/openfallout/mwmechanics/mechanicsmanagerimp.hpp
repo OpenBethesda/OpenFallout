@@ -46,6 +46,7 @@ namespace OFMechanics
         void finishFollowerArrivals() override;
         void evaluateFalloutPackages(const OFWorld::Ptr& actor) override;
         void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) override;
+        void fadeInFallout(const OFWorld::Ptr& actor) override;
         ESM::FormId falloutPackageOf(const OFWorld::Ptr& actor) const override;
         void setFalloutPackageDuration(const OFWorld::Ptr& actor, double hundredths) override;
 
