@@ -2,16 +2,20 @@
 #define OPENFALLOUT_MWMECHANICS_FALLOUTACTORS_H
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
 
 #include <components/esm/formid.hpp>
+#include <components/esm/position.hpp>
+#include <components/esm/refid.hpp>
 #include <components/esm3/refnum.hpp>
 
 #include <osg/Vec3f>
 
 #include "../mwworld/ptr.hpp"
+#include "falloutnavmeshes.hpp"
 namespace OFWorld
 {
     class CellStore;
@@ -70,9 +74,20 @@ namespace OFMechanics
         /// so are the conditions of its own
         void evaluate(const OFWorld::Ptr& ptr);
 
+        /// PlaceAtMe made the actor (NV 0x5C4F9A, 0x8BCD20): it is unseen, and fades in over
+        /// fActorTeleportFadeSeconds while its process is High (0x8FE8F0 with 0; the ramp of 0x8FEC10)
+        void fadeIn(const OFWorld::Ptr& ptr, const ProcessLists& tiers);
+        /// MoveToMarkerWithFade (NV 0x8FE9E0): an actor with a High process stops walking, and `move` runs when the
+        /// fade timer (1 s, kept when one runs already) has run down by the frame time (0x8FED76). False for any other
+        /// actor, for which `move` is not kept.
+        bool moveAfterFade(const OFWorld::Ptr& ptr, const ProcessLists& tiers, std::function<void()> move);
+
         /// The package the actor follows now: the id of the record, unset for an actor that follows none (or has no
         /// mind)
         ESM::FormId currentPackage(const OFWorld::Ptr& ptr) const;
+        /// Whether a blow threw the actor and it is not on its feet again (it is moved by the force of the blow, not by
+        /// its character controller)
+        bool isThrown(const OFWorld::Ptr& ptr) const;
         /// SetPackDuration: the package that the actor follows is done once this many hundredths of a game hour have gone
         /// (0 for no limit), counted from now; nothing happens for an actor that follows none
         void setPackageDuration(const OFWorld::Ptr& ptr, double hundredths);
@@ -91,6 +106,14 @@ namespace OFMechanics
         /// space is for the caller to check)
         void getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<OFWorld::Ptr>& objects) const;
 
+        /// The player goes through a load door (before its load): the actors that may come out with it are taken
+        void playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId cell, const ESM::Position& destination);
+        /// When the player's load has ended, those actors are put where the player is (NV 0x973DE0)
+        void placeDoorFollowers();
+        /// The player's update (NV 0x93F3F8 to 0x93F448): standing on the Havok material ELEVATOR puts its followers by
+        /// it, once each time it steps on
+        void playerOnElevator();
+
         /// What the game keeps of one actor
         struct Mind;
 
@@ -105,12 +128,46 @@ namespace OFMechanics
         };
 
         Mind& makeMind(const OFWorld::Ptr& ptr);
+        /// The fade in of the actors with no mind (those with one fade in their Mind), by their alpha
+        std::map<const OFWorld::LiveCellRefBase*, float> mFadingIn;
+        void fadeInUnminded(float duration, const ProcessLists& tiers);
+        /// The moves of MoveToMarkerWithFade for the actors with no mind (those with one keep it in their Mind)
+        struct MoveLater
+        {
+            float mTimer = 0.f;
+            std::function<void()> mMove;
+        };
+        std::map<const OFWorld::LiveCellRefBase*, MoveLater> mMovingLater;
+        void moveUnmindedLater(float duration, const ProcessLists& tiers);
+        /// NV 0x8AD1C0 for the actors behind `leader`, put at `base` with `heading`
+        void placeLine(
+            const OFWorld::Ptr& leader, const std::vector<ESM::RefNum>& line, osg::Vec3f base, float heading);
         static void obey(Mind& mind, const Command& command);
 
         std::map<const OFWorld::LiveCellRefBase*, std::unique_ptr<Mind>> mMinds;
         /// The characters of the cells that are loaded and that have no mind: they are there to be seen, and to see
         std::map<const OFWorld::LiveCellRefBase*, OFWorld::Ptr> mUnminded;
         std::map<ESM::RefNum, Command> mCommands;
+        /// The navmeshes of the cells that are loaded, with what the actors marked on them
+        FalloutNavMeshes mNavMeshes;
+
+        /// The actors taken when the player went through a load door, and the cell it left
+        struct DoorFollower
+        {
+            ESM::RefNum mRef;
+            bool mTeammate = false;
+            /// Its followers, and theirs, in the order 0x8AD1C0 lines them up behind it
+            std::vector<ESM::RefNum> mLine;
+        };
+        std::vector<DoorFollower> mDoorFollowers;
+        const OFWorld::CellStore* mDoorFrom = nullptr;
+        /// NV 0x973DE0's choice of the actors that go with the player, each with its line
+        std::vector<DoorFollower> takeFollowers() const;
+        /// NV 0x973DE0's move of them to the player; `door` for the pass after a load door (0x93C07C)
+        void placeFollowers(const std::vector<DoorFollower>& followers, bool door);
+        /// The controller's flag 0x20000 (a contact on ELEVATOR) and [player+0x205] (the pass ran for it)
+        bool mElevatorFlag = false;
+        bool mElevatorPlaced = false;
     };
 }
 

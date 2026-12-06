@@ -35,6 +35,8 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "objectbounds.hpp"
+
 namespace ESM4
 {
     class Reader;
@@ -197,11 +199,14 @@ namespace ESM4
         std::uint32_t mFlags; // from the header, see enum type RecordFlag for details
 
         std::string mEditorId;
+        ObjectBounds mBounds; // OBND
         std::string mFullName;
         ESM::Path mModel;
         std::string mText;
         std::string mIcon;
         std::string mMiniIcon;
+        /// NNAM (New Vegas): the node of the weapon's model that it shoots from, with the flag 0x20 of mFlags1
+        std::string mEmbeddedNode;
 
         ESM::FormId mPickUpSound;
         ESM::FormId mDropSound;

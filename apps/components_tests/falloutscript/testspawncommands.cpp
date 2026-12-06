@@ -112,6 +112,7 @@ namespace
 
         bool isDisabled(FormId) override { return false; }
         void setDisabled(FormId, bool) override {}
+        void markForDelete(FormId) override {}
         bool distance(FormId, FormId, double&) override { return false; }
         FormId cellOf(FormId reference) override
         {

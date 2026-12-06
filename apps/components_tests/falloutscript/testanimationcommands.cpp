@@ -247,6 +247,20 @@ namespace
         EXPECT_FALSE(FalloutScript::isGroupVariant("Forwards", "Forward"));
     }
 
+    TEST(FalloutScriptAnimationGroupsTest, the_power_actions_are_the_groups_of_category_6_in_the_weapon_slot)
+    {
+        // NV 0x5F2670: the entries 92 to 101, 168 and 169 of 0x11977D8
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("AttackPower"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("attackcustom5power"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("AttackForwardPower_A"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("Counter"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("stomp"));
+        // PipBoy is of the category but plays in slot 2; an attack that is not a power attack is not
+        EXPECT_FALSE(FalloutScript::isPowerActionGroup("PipBoy"));
+        EXPECT_FALSE(FalloutScript::isPowerActionGroup("AttackLeft"));
+        EXPECT_FALSE(FalloutScript::isPowerActionGroup(""));
+    }
+
     TEST(FalloutScriptAnimationCommandsTest, a_script_plays_a_group_on_its_object)
     {
         Runner setup;

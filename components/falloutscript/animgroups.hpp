@@ -17,6 +17,12 @@ namespace FalloutScript
     /// variant `<name>_<what>` (Forward_A, SpecialIdle_Hit), and a script that plays `name` gets one of them when the
     /// model has no group of the name itself. The comparison ignores case.
     bool isGroupVariant(std::string_view group, std::string_view name);
+
+    /// Whether the group (or a variant of it) is one of category 6 of New Vegas's table that plays in the weapon slot
+    /// (FalloutNV.exe 0x5F2670: the dword at +0xC of the entry of 0x11977D8 is 6; slot 4 is the dword at +8): the ten
+    /// power attacks (92 to 101), Counter (168) and stomp (169). PipBoy and PipBoyChild are of the category too, in
+    /// slot 2, which this does not cover.
+    bool isPowerActionGroup(std::string_view group);
 }
 
 #endif

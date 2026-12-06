@@ -111,6 +111,12 @@ void ESM4::Weapon::load(ESM4::Reader& reader)
         const ESM4::SubRecordHeader& subHdr = reader.subRecordHeader();
         switch (subHdr.typeId)
         {
+            case ESM::fourCC("OBND"):
+                if (subHdr.dataSize == sizeof(mBounds))
+                    reader.get(mBounds);
+                else
+                    reader.skipSubRecordData();
+                break;
             case ESM::fourCC("EDID"):
                 reader.getZString(mEditorId);
                 break;
@@ -156,6 +162,9 @@ void ESM4::Weapon::load(ESM4::Reader& reader)
             case ESM::fourCC("MICO"):
                 reader.getZString(mMiniIcon);
                 break; // FO3
+            case ESM::fourCC("NNAM"): // FalloutNV.exe 0x520B46 into W+0x35C
+                reader.getZString(mEmbeddedNode);
+                break;
             case ESM::fourCC("SCRI"):
                 reader.getFormId(mScriptId);
                 break;
@@ -339,9 +348,7 @@ void ESM4::Weapon::load(ESM4::Reader& reader)
             case ESM::fourCC("EITM"):
             case ESM::fourCC("KSIZ"):
             case ESM::fourCC("KWDA"):
-            case ESM::fourCC("OBND"):
             case ESM::fourCC("VMAD"):
-            case ESM::fourCC("NNAM"):
             case ESM::fourCC("MOD2"): // FO3
             case ESM::fourCC("MO2T"): // FO3
             case ESM::fourCC("MO2S"): // FO3

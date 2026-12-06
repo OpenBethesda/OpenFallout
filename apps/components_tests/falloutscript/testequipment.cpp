@@ -111,6 +111,116 @@ namespace
         }
     };
 
+    // NV 0x4CE380
+    TEST(FalloutScriptEquipmentTest, remove_all_items_keeps_quest_items_of_the_player_and_non_playable_armor)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        setup.mRecords.mInfo[pistol].mQuestItem = true;
+        setup.mRecords.mInfo[helmet].mNonPlayable = true;
+        ASSERT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mState.addItem(guard, stimpak, 2);
+        setup.mState.setCondition(guard, vest, 1000, 400, 1);
+        std::vector<std::pair<FormId, int>> told;
+        setup.mEquipment.setItemAddedListener([&](FormId item, int count) { told.emplace_back(item, count); });
+
+        // from the player: the quest item stays and is taken off (0x4CE4C1), the armor with flag 0x40 stays (0x4CE580)
+        setup.mEquipment.removeAllItems(guard, crate, false, false);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 1);
+        EXPECT_EQ(setup.mEquipment.weapon(guard), 0u);
+        EXPECT_EQ(setup.mState.itemCount(guard, helmet), 1);
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 0);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(crate, vest), 1);
+        EXPECT_TRUE(told.empty());
+
+        // to the player: the notice tells the whole copies of each item (0x4CEAD7), not the worn vest; a quest item of
+        // another holder moves
+        setup.mState.addItem(crate, pistol, 1);
+        setup.mEquipment.removeAllItems(crate, guard, false, false);
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 2);
+        const std::map<FormId, int> notices(told.begin(), told.end());
+        EXPECT_EQ(notices.size(), told.size());
+        EXPECT_EQ(notices.at(stimpak), 3);
+        EXPECT_EQ(notices.at(pistol), 1);
+        EXPECT_EQ(notices.at(rifle), 1);
+        EXPECT_FALSE(notices.contains(vest));
+
+        // the third argument hides it
+        told.clear();
+        setup.mState.addItem(crate, stimpak, 1);
+        setup.mEquipment.removeAllItems(crate, guard, false, true);
+        EXPECT_TRUE(told.empty());
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 4);
+    }
+
+    TEST(FalloutScriptEquipmentTest, remove_all_items_stamps_the_owner_of_the_source_with_its_second_argument)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        constexpr FormId caps = 0xF;
+        constexpr FormId owner = 0x01000777;
+        constexpr FormId playerBase = 0x7;
+        FormId asked = 0;
+        setup.mEquipment.setStampOwner(
+            [&](FormId source) {
+                asked = source;
+                return owner;
+            },
+            [] { return playerBase; });
+        setup.mState.addItem(crate, stimpak, 2);
+        setup.mState.addItem(crate, caps, 5);
+        setup.mState.setCondition(crate, caps, 1000, 500, 1);
+
+        // without it nothing is stamped (0x4CEAA9)
+        setup.mEquipment.removeAllItems(crate, crate + 1, false, true);
+        EXPECT_TRUE(setup.mState.owners(crate + 1, stimpak).empty());
+
+        // with it every copy gets the source's owner (0x4CE783), and of caps only the plain ones (0x4CE7F8, 0x4CE99B)
+        setup.mEquipment.removeAllItems(crate + 1, guard, true, true);
+        EXPECT_EQ(asked, crate + 1);
+        EXPECT_EQ(setup.mState.owners(guard, stimpak), (std::map<FormId, int>{ { owner, 2 } }));
+        EXPECT_EQ(setup.mState.owners(guard, caps), (std::map<FormId, int>{ { owner, 4 } }));
+
+        // the owner goes with the copies, without the argument too, and a copy taken away takes its owner with it
+        setup.mEquipment.removeAllItems(guard, crate, false, true);
+        EXPECT_TRUE(setup.mState.owners(guard, stimpak).empty());
+        EXPECT_EQ(setup.mState.owners(crate, stimpak), (std::map<FormId, int>{ { owner, 2 } }));
+        // (the crate has the guard's own stimpak too: three, two of them owned)
+        EXPECT_EQ(setup.mState.removeItem(crate, stimpak, 2), 2);
+        EXPECT_EQ(setup.mState.owners(crate, stimpak), (std::map<FormId, int>{ { owner, 1 } }));
+
+        // the player takes no stamp of its own base (0x892590)
+        setup.mEquipment.setPlayer(guard);
+        setup.mEquipment.setStampOwner([](FormId) { return playerBase; }, [] { return playerBase; });
+        setup.mState.addItem(crate + 2, stimpak, 1);
+        setup.mEquipment.removeAllItems(crate + 2, guard, true, true);
+        EXPECT_TRUE(setup.mState.owners(guard, stimpak).empty());
+    }
+
+    TEST(FalloutScriptEquipmentTest, the_player_needs_the_training_for_power_armor_and_others_do_not)
+    {
+        Wardrobe setup;
+        setup.mRecords.mInfo[vest].mPowerArmor = true;
+        setup.mState.addItem(guard + 1, vest, 1);
+        setup.mEquipment.setPlayer(guard);
+        int refused = 0;
+        setup.mEquipment.setPowerArmorRefusedListener([&] { ++refused; });
+        // 0x88C8DA: the player without the training is refused, with the message
+        EXPECT_EQ(setup.mEquipment.equip(guard, vest), Equipment::Outcome::NeedsPowerArmorTraining);
+        EXPECT_EQ(refused, 1);
+        // any other character wears it
+        EXPECT_EQ(setup.mEquipment.equip(guard + 1, vest), Equipment::Outcome::Equipped);
+        // SetPCCanUsePowerArmor 1 (0x5DC6A0), and a new game forgets it
+        setup.mEquipment.setPowerArmorTraining(true);
+        EXPECT_EQ(setup.mEquipment.equip(guard, vest), Equipment::Outcome::Equipped);
+        setup.mEquipment.clear();
+        EXPECT_FALSE(setup.mEquipment.powerArmorTraining());
+        EXPECT_EQ(refused, 1);
+    }
+
     TEST(FalloutScriptEquipmentTest, a_character_holds_one_weapon_and_changes_it_for_another)
     {
         Wardrobe setup;

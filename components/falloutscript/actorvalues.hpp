@@ -102,6 +102,23 @@ namespace FalloutScript
         {
             return std::nullopt;
         }
+
+        /// The least that damage leaves of the fatigue (fMinFatigue, FalloutNV.exe 0x8811F6); none for a game that has
+        /// no such floor (Fallout 3)
+        virtual std::optional<double> fatigueFloor() { return std::nullopt; }
+        /// Whether the actor has an AI process (it is in a loaded cell): without one GetActorValue gives the base as a
+        /// whole number (FalloutNV.exe 0x8805FC)
+        virtual bool hasProcess(FormId /*actor*/) { return true; }
+        /// Whether the reference is disabled (form flag 0x800): GetActorValue then reads its record (0x59C533)
+        virtual bool isDisabled(FormId /*actor*/) { return false; }
+        /// Whether the character is a child (actor vfunc 0x1A0): a child other than the player is never killed by a
+        /// loss of health (0x89D961-0x89D985), and its health takes no damage from DamageActorValue (0x5BDFAF)
+        virtual bool isChild(FormId /*actor*/) { return false; }
+        /// Whether the actor's 3D is loaded (vfunc 0x1D0): ResurrectActor 1 restores the health only then (0x5BE652)
+        virtual bool has3D(FormId /*actor*/) { return true; }
+        /// The setting fMinFatigue, below which DamageActorValue takes no fatigue: New Vegas has it (0x8811E0, -30 by
+        /// default), Fallout 3 has neither the setting nor the floor
+        virtual std::optional<double> minFatigue() { return std::nullopt; }
     };
 
     /// The actor values of characters and creatures, as far as nothing else in the game keeps them yet. An actor value

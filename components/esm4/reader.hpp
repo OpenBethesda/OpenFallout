@@ -224,6 +224,8 @@ namespace ESM4
         inline bool isEsm4() const { return true; }
 
         const std::vector<ESM::MasterData>& getGameFiles() const { return mHeader.mMaster; }
+        /// The ESM flag of the file's TES4 header (FalloutNV.exe [file+0x3E8] & 1, 0x4716B5)
+        inline bool isMasterFile() const { return (mHeader.mFlags & Rec_ESM) != 0; }
 
         inline int getRecordCount() const { return mHeader.mData.records; }
         inline const std::string getAuthor() const { return mHeader.mAuthor; }

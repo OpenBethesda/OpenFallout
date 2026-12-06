@@ -326,6 +326,7 @@ namespace OFLua
                 { "ToggleHUD", OFInput::A_ToggleHUD },
                 { "ToggleDebug", OFInput::A_ToggleDebug },
                 { "TogglePostProcessorHUD", OFInput::A_TogglePostProcessorHUD },
+                { "Grab", OFInput::A_Grab },
 
                 { "ZoomIn", OFInput::A_ZoomIn },
                 { "ZoomOut", OFInput::A_ZoomOut },

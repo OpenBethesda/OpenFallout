@@ -2,6 +2,8 @@
 
 #include <components/falloutscript/actors.hpp>
 #include <components/falloutscript/actorvalues.hpp>
+#include <components/falloutscript/equipment.hpp>
+#include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/playerprogress.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
@@ -56,15 +58,21 @@ namespace
     constexpr std::uint16_t OpAddToFaction = 0x117F;
     constexpr std::uint16_t OpRemoveFromFaction = 0x1180;
 
-    class FakeRecords : public FalloutScript::ActorRecords
+    class FakeRecords : public FalloutScript::ActorRecords, public FalloutScript::ItemRecords
     {
     public:
+        // (no item is anything that can be worn: RemoveAllItems moves them all)
+        bool itemInfo(FormId, FalloutScript::ItemInfo&) override { return false; }
+
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
         std::map<FormId, std::vector<std::pair<FormId, int>>> mFactions;
         std::set<FormId> mUnknown;
         std::set<FormId> mStartDead;
         std::map<FormId, FormId> mBases;
+        std::set<FormId> mNotBound;
         int mItemQuestions = 0;
+
+        bool isBoundObject(FormId form) override { return mNotBound.count(form) == 0; }
 
         bool initiallyDead(FormId actor, bool& dead) override
         {
@@ -113,12 +121,14 @@ namespace
                                } };
         FakeRecords mRecords;
         ActorState mState{ mRecords };
+        FalloutScript::Equipment mEquipment{ mRecords, mState };
         FalloutScript::ActorValues mValues;
         FalloutScript::PlayerProgress mProgress;
 
         Runner()
         {
             FalloutScript::addActorCommands(mInterpreter, mState);
+            FalloutScript::addEquipmentCommands(mInterpreter, mEquipment);
             // The commands about the health of a character
             FalloutScript::addActorValueCommands(mInterpreter, mValues, mState, mProgress);
         }
@@ -617,6 +627,24 @@ namespace
         EXPECT_FALSE(state.falls(0));
     }
 
+    TEST(FalloutScriptActorStateTest, kill_leaves_an_actor_that_the_guard_keeps_and_asks_nothing_else)
+    {
+        FakeRecords records;
+        ActorState state(records);
+        bool asked = false;
+        state.setFallHandler([&](FormId) {
+            asked = true;
+            return false;
+        });
+        // 0x8BD700: invulnerable, a ghost or a child
+        state.setKillGuard([](FormId actor) { return actor == guard; });
+        EXPECT_FALSE(state.kill(guard));
+        EXPECT_FALSE(state.isDead(guard));
+        EXPECT_FALSE(asked);
+        EXPECT_TRUE(state.kill(guard + 1));
+        EXPECT_TRUE(state.isDead(guard + 1));
+    }
+
     TEST(FalloutScriptActorStateTest, a_new_game_forgets_the_killing_blows_of_the_old_one)
     {
         FakeRecords records;
@@ -750,6 +778,49 @@ namespace
         EXPECT_EQ(setup.variable(1), 7);
         EXPECT_EQ(setup.variable(2), 5);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
+    }
+
+    struct FakeFormLists : FalloutScript::FormListRecords
+    {
+        std::map<FormId, std::vector<FormId>> mLists;
+
+        bool formListEntries(FormId list, std::vector<FormId>& entries) override
+        {
+            const auto found = mLists.find(list);
+            if (found == mLists.end())
+                return false;
+            entries = found->second;
+            return true;
+        }
+        bool baseFormOf(FormId, FormId&) override { return false; }
+    };
+
+    TEST(FalloutScriptActorCommandsTest, a_form_list_argument_stands_for_its_members_that_are_bound_objects)
+    {
+        constexpr FormId list = 0x00050000;
+        constexpr FormId nested = 0x00050001;
+        Runner setup;
+        setup.mRecords.mNotBound = { list, nested };
+        FakeFormLists records;
+        records.mLists[list] = { caps, stimpak, nested };
+        records.mLists[nested] = { caps };
+        FalloutScript::FormLists lists(records);
+        FalloutScript::addActorCommands(setup.mInterpreter, setup.mState, &lists);
+        ScriptBuilder builder;
+        const std::uint16_t items = builder.form(list);
+        const std::uint16_t money = builder.form(caps);
+        // AddItem gives each member the whole count (0x5B4D6A), the list in the list nothing; RemoveItem takes the
+        // count of each (0x5B4FAC); GetItemCount adds the members up (0x59D9B6)
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpAddItem, itemArgs(items, 4))
+            + command(OpRemoveItem, itemArgs(items, 1))
+            + setTo(var('s', 1), callToken(OpGetItemCount, arguments(1).add(refArg(items))))
+            + setTo(var('s', 2), callToken(OpGetItemCount, arguments(1).add(refArg(money)))) + end());
+        builder.variable(1, integerVariable, "all").variable(2, integerVariable, "money");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), 6);
+        EXPECT_EQ(setup.variable(2), 3);
     }
 
     TEST(FalloutScriptActorCommandsTest, a_script_moves_and_copies_all_items_to_another_holder)

@@ -414,6 +414,8 @@ namespace NifOsg
 
             for (const Nif::ControlledBlock& block : seq.mControlledBlocks)
             {
+                if (!block.mNodeName.empty())
+                    target.mPriorities.emplace(Misc::StringUtils::lowerCase(block.mNodeName), block.mPriority);
                 if (block.mInterpolator.empty() || block.mNodeName.empty())
                     continue;
 

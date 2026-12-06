@@ -145,6 +145,8 @@ namespace OFWorld
             return;
 
         OFBase::Environment::get().getLuaManager()->objectActivated(toActivate, player);
+        // The activation lets go of what the player holds (NV 0x93F94C, when 0x8FEC10 has activated the target)
+        OFBase::Environment::get().getWorld()->releasePlayerGrab();
     }
 
     bool Player::wasTeleported() const

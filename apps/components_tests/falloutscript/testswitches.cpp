@@ -14,7 +14,6 @@ namespace
     using FalloutScript::FormId;
 
     constexpr std::uint16_t OpSetPCYoung = 0x11E6;
-    constexpr std::uint16_t OpIsXBox = 0x1135;
     constexpr std::uint16_t OpAutoDisplayObjectives = 0x1225;
     constexpr std::uint16_t OpResetPipboyManager = 0x1201;
 
@@ -63,7 +62,6 @@ namespace
         ASSERT_EQ(run.mHost.mLog.size(), 1u);
         EXPECT_THAT(run.mHost.mLog[0], HasSubstr("ResetPipboyManager"));
         EXPECT_THAT(run.mHost.mLog[0], HasSubstr("does nothing"));
-        EXPECT_EQ(run.call(OpIsXBox), 0.0);
     }
 
     TEST(FalloutScriptSwitchesTest, every_command_that_does_nothing_is_one_the_games_have)

@@ -362,6 +362,16 @@ add_component_dir (falloutscript
     crime standing
     actorstatus
     restrictions
+    characterbody
+    ragdollrules
+    grabrules
+    navmeshsearch
+    navmeshdoors
+    navmeshroute
+    navmeshsmoother
+    navmeshpather
+    pathfollower
+    placedwater
     )
 
 add_component_dir (misc

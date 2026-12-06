@@ -37,6 +37,9 @@ namespace OFScript
 
         /// Forgets everything, as for a new game
         void clear();
+        /// The end of each frame, in a menu too, and of a load: NV 0x86F670 empties the one-pair caches of
+        /// GetDisposition and GetPCInFaction there (0x5A38E0, from 0x86EDF0 and 0x850D7F). Nothing is cached yet.
+        void frameEnded() {}
         /// Gives the interpreter the commands of the rules, over the stand-ins that were registered before
         void addCommands();
 

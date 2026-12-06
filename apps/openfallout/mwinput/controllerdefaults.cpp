@@ -18,9 +18,12 @@ namespace OFInput
         // buttons[A_QuickButtonsMenu] = SDL_GetButtonFromScancode(SDL_SCANCODE_F1); // Need to implement,
         // should be ToggleSpell(5) AND Wait(9)
         buttons[A_Sneak] = SDL_CONTROLLER_BUTTON_LEFTSTICK;
-        buttons[A_Journal] = SDL_CONTROLLER_BUTTON_LEFTSHOULDER;
-        buttons[A_Rest] = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;
-        buttons[A_TogglePOV] = SDL_CONTROLLER_BUTTON_RIGHTSTICK;
+        // The pad table of FalloutNV.exe (0xA24E0B to 0xA24EA1): Back (code 7) waits (0xA24E8D), the left bumper
+        // (code 15) changes the view (0xA24E65) and the click of the right stick (code 9) is the grab's Z key
+        // (0xA24E6F); the right bumper (code 14, 0xA24E97) opens V.A.T.S., which falloutvats.lua reads
+        buttons[A_Rest] = SDL_CONTROLLER_BUTTON_BACK;
+        buttons[A_TogglePOV] = SDL_CONTROLLER_BUTTON_LEFTSHOULDER;
+        buttons[A_Grab] = SDL_CONTROLLER_BUTTON_RIGHTSTICK;
         buttons[A_Inventory] = SDL_CONTROLLER_BUTTON_B;
         buttons[A_GameMenu] = SDL_CONTROLLER_BUTTON_START;
         if (platform != SDLUtil::DesktopPlatform::Mac)

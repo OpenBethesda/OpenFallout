@@ -126,12 +126,13 @@ namespace FalloutScript
 
     void WorldState::setMinimalUse(FormId doorBase, bool minimal)
     {
-        mSwitches.set(keyOf("MinimalUse", doorBase), minimal ? 1 : 0);
+        mSwitches.set(keyOf("MinimalUse", doorBase), minimal ? 1 : -1);
     }
 
-    bool WorldState::minimalUse(FormId doorBase) const
+    bool WorldState::minimalUse(FormId doorBase, bool recorded) const
     {
-        return mSwitches.get(keyOf("MinimalUse", doorBase)) != 0;
+        const auto value = mSwitches.get(keyOf("MinimalUse", doorBase));
+        return value == 0 ? recorded : value > 0;
     }
 
     void WorldState::setLastExteriorDoor(FormId door)
@@ -162,30 +163,6 @@ namespace FalloutScript
     bool WorldState::demigod() const
     {
         return mSwitches.get("World.Demigod") != 0;
-    }
-
-    bool WorldState::redeemCode(std::string_view code)
-    {
-        const std::string key = World::codeKey(code);
-        if (key.empty())
-            return false;
-        mSwitches.set("World.Code." + key, 1);
-        return true;
-    }
-
-    bool WorldState::revokeCode(std::string_view code)
-    {
-        const std::string key = World::codeKey(code);
-        if (key.empty())
-            return false;
-        mSwitches.set("World.Code." + key, 0);
-        return true;
-    }
-
-    bool WorldState::codeRedeemed(std::string_view code) const
-    {
-        const std::string key = World::codeKey(code);
-        return !key.empty() && mSwitches.get("World.Code." + key) != 0;
     }
 
     void WorldState::remapWater(FormId from, FormId to)
@@ -459,11 +436,17 @@ namespace FalloutScript
         // ---- The machine ---------------------------------------------------------------------------------------------
         interpreter.setHandler("IsWin32",
             [&world](CallContext&) { return World::isWin32(world.padConnected(), world.padDisabled()) ? 1.0 : 0.0; });
+        // NV 0x5A37B0 answers 0x709D40, which 0x5A3870 turns over for IsWin32
+        interpreter.setHandler("IsXBox",
+            [&world](CallContext&) { return World::isWin32(world.padConnected(), world.padDisabled()) ? 0.0 : 1.0; });
         interpreter.setHandler("ExitGame", [&world](CallContext&) {
             world.exitGame();
             return 0.0;
         });
-        interpreter.setHandler("GetDLCCount", [&world](CallContext&) { return static_cast<double>(world.dlcCount()); });
+        // GetDLCCount has no parameter list in the command table, so the parser fails (0x5ACCB9) and the exec gives 0
+        // and returns false (0x5DF970-0x5DF974): the count after it is never reached
+        // (the false return reaches the script with the exe's runner, ae6cc01816)
+        interpreter.setHandler("GetDLCCount", [](CallContext&) { return 0.0; });
         interpreter.setHandler("IsGoreDisabled", [&world](CallContext&) { return world.goreDisabled() ? 1.0 : 0.0; });
         interpreter.setHandler("GetPlayerControlsDisabled", [&world](CallContext& call) {
             // Seven flags, each 1 when the call leaves it out
@@ -637,15 +620,20 @@ namespace FalloutScript
                     world.addCardToPlayer(card);
             return 0.0;
         });
-        interpreter.setHandler("RedeemCode", [&state](CallContext& call) {
-            return state.redeemCode(textOf(call, 0)) ? 1.0 : 0.0;
+        // 0x5DD960 -> 0xA26090: the code's bit is added; true when it is one of the four
+        interpreter.setHandler("RedeemCode", [&world](CallContext& call) {
+            const std::uint32_t bit = World::codeBit(textOf(call, 0));
+            world.setRedeemedContent(world.redeemedContent() | bit);
+            return bit != 0 ? 1.0 : 0.0;
         });
-        interpreter.setHandler("IsCodeRedeemed", [&state](CallContext& call) {
-            return state.codeRedeemed(textOf(call, 0)) ? 1.0 : 0.0;
+        // 0x5DD870 -> 0xA26020
+        interpreter.setHandler("IsCodeRedeemed", [&world](CallContext& call) {
+            return (world.redeemedContent() & World::codeBit(textOf(call, 0))) != 0 ? 1.0 : 0.0;
         });
-        interpreter.setHandler("RevokeCode", [&state](CallContext& call) {
-            state.revokeCode(textOf(call, 0));
-            return 1.0;
+        // 0x5DDA00 -> 0xA26120: the bit is cleared; it writes no result
+        interpreter.setHandler("RevokeCode", [&world](CallContext& call) {
+            world.setRedeemedContent(world.redeemedContent() & ~World::codeBit(textOf(call, 0)));
+            return 0.0;
         });
 
         // ---- The commands that are a dummy in the executables ---------------------------------------------------------

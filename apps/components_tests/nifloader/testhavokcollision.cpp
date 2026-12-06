@@ -8,6 +8,7 @@
 #include <components/nifbullet/bulletnifloader.hpp>
 #include <components/nifbullet/havokshape.hpp>
 #include <components/nifbullet/havoksurvey.hpp>
+#include <components/resource/bulletshape.hpp>
 
 #include <BulletCollision/CollisionShapes/btBoxShape.h>
 #include <BulletCollision/CollisionShapes/btCompoundShape.h>
@@ -1044,5 +1045,132 @@ namespace
             EXPECT_FALSE(NifBullet::isSolidHavokLayer(layer)) << static_cast<int>(layer);
         // A layer that is not known is solid
         EXPECT_TRUE(NifBullet::isSolidHavokLayer(200));
+    }
+
+    // FalloutNV.exe 0xC6E980: the material a contact on each triangle gives the character controller. A MOPP over
+    // packed strips reads the sub-part of the triangle's key (the part in the top byte, 0xCA5540), as on the part of
+    // Fallout 3's indexchimneystacks.nif that is ELEVATOR (15)
+    TEST(NifBulletContactMaterialsTest, a_contact_on_packed_strips_has_the_material_of_its_triangles_part)
+    {
+        Nif::hkPackedNiTriStripsData data;
+        data.mVertices = { osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(0, 1, 0), osg::Vec3f(0, 0, 5),
+            osg::Vec3f(1, 0, 5), osg::Vec3f(0, 1, 5) };
+        data.mTriangles.push_back(Nif::TriangleData{ { 0, 1, 2 }, 0, osg::Vec3f() });
+        data.mTriangles.push_back(Nif::TriangleData{ { 3, 4, 5 }, 0, osg::Vec3f() });
+        Nif::hkSubPartData stone{};
+        stone.mNumVertices = 3;
+        stone.mHavokFilter.mLayer = staticLayer;
+        stone.mHavokMaterial.mMaterial = 0;
+        Nif::hkSubPartData elevator = stone;
+        elevator.mHavokMaterial.mMaterial = 15;
+        data.mSubshapes = { stone, elevator };
+        Nif::bhkPackedNiTriStripsShape strips;
+        strips.mRecordType = Nif::RC_bhkPackedNiTriStripsShape;
+        strips.mScale = osg::Vec4f(1, 1, 1, 0);
+        strips.mData = Nif::hkPackedNiTriStripsDataPtr(&data);
+        Nif::bhkMoppBvTreeShape mopp;
+        mopp.mRecordType = Nif::RC_bhkMoppBvTreeShape;
+        mopp.mShape = Nif::bhkShapePtr(&strips);
+
+        const auto materialsOf = [](const Nif::bhkShape& root, std::uint8_t layer) {
+            std::vector<NifBullet::HavokPiece> pieces;
+            EXPECT_TRUE(NifBullet::convertHavokShape(root, osg::Matrixf(), pieces).empty());
+            EXPECT_EQ(pieces.size(), 1u);
+            NifBullet::setContactMaterials(root, layer, pieces);
+            const auto* mesh = dynamic_cast<const Resource::TriangleMeshShape*>(pieces.front().mShape.get());
+            return mesh != nullptr ? mesh->mContactMaterials : std::vector<std::uint8_t>();
+        };
+        EXPECT_EQ(materialsOf(mopp, staticLayer), (std::vector<std::uint8_t>{ 0, 15 }));
+        // the layer 0x11 has none for a key (0xC6EA1D), nor has a root that is not a tree or a list (0xC7FFD0)
+        EXPECT_EQ(materialsOf(mopp, 0x11), (std::vector<std::uint8_t>{ 0x24 }));
+        EXPECT_EQ(materialsOf(strips, staticLayer), (std::vector<std::uint8_t>{ 0x24 }));
+    }
+
+    TEST(NifBulletContactMaterialsTest, a_contact_on_triangle_strips_has_the_material_in_the_flags_of_its_data)
+    {
+        // 0xCA68D0: bits 6..10 of the word after the vertices; bit 11 is not the material
+        Nif::NiTriStripsData stone;
+        stone.mRecordType = Nif::RC_NiTriStripsData;
+        stone.mVertices = { osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(0, 1, 0) };
+        stone.mStrips = { { 0, 1, 2 } };
+        stone.mDataFlags = 0x0800;
+        Nif::NiTriStripsData elevator = stone;
+        elevator.mVertices = { osg::Vec3f(0, 0, 5), osg::Vec3f(1, 0, 5), osg::Vec3f(0, 1, 5) };
+        elevator.mDataFlags = 0x0800 | (15 << 6);
+        Nif::bhkNiTriStripsShape strips;
+        strips.mRecordType = Nif::RC_bhkNiTriStripsShape;
+        strips.mData
+            = { Nif::RecordPtrT<Nif::NiTriStripsData>(&stone), Nif::RecordPtrT<Nif::NiTriStripsData>(&elevator) };
+        strips.mHavokFilters = { Nif::HavokFilter{ staticLayer, 0, 0 }, Nif::HavokFilter{ staticLayer, 0, 0 } };
+        Nif::bhkMoppBvTreeShape mopp;
+        mopp.mRecordType = Nif::RC_bhkMoppBvTreeShape;
+        mopp.mShape = Nif::bhkShapePtr(&strips);
+
+        std::vector<NifBullet::HavokPiece> pieces;
+        ASSERT_TRUE(NifBullet::convertHavokShape(mopp, osg::Matrixf(), pieces).empty());
+        ASSERT_EQ(pieces.size(), 1u);
+        NifBullet::setContactMaterials(mopp, staticLayer, pieces);
+        const auto* mesh = dynamic_cast<const Resource::TriangleMeshShape*>(pieces.front().mShape.get());
+        ASSERT_NE(mesh, nullptr);
+        EXPECT_EQ(mesh->mContactMaterials, (std::vector<std::uint8_t>{ 0, 15 }));
+    }
+
+    TEST(NifBulletContactMaterialsTest, a_transform_root_has_no_material_and_a_convex_transform_root_its_own)
+    {
+        Nif::bhkBoxShape box;
+        box.mRecordType = Nif::RC_bhkBoxShape;
+        box.mExtents = osg::Vec3f(1, 1, 1);
+        box.mHavokMaterial.mMaterial = 15;
+        Nif::bhkConvexTransformShape transform;
+        transform.mRecordType = Nif::RC_bhkConvexTransformShape;
+        transform.mShape = Nif::bhkShapePtr(&box);
+        transform.mHavokMaterial.mMaterial = 15;
+        const auto materialOf = [&](const char* name) {
+            transform.mRecordName = name;
+            std::vector<NifBullet::HavokPiece> pieces;
+            EXPECT_TRUE(NifBullet::convertHavokShape(transform, osg::Matrixf(), pieces).empty());
+            EXPECT_EQ(pieces.size(), 1u);
+            NifBullet::setContactMaterials(transform, staticLayer, pieces);
+            return pieces.front().mShape->getUserIndex();
+        };
+        // a bhkTransformShape gives its child the key 0 and is not a tree or a list (0xC7FFD0)
+        EXPECT_EQ(materialOf("bhkTransformShape"), 0x24);
+        // a bhkConvexTransformShape is the convex body itself, key -1
+        EXPECT_EQ(materialOf("bhkConvexTransformShape"), 15);
+    }
+
+    TEST(NifBulletContactMaterialsTest, a_convex_list_root_keys_its_children_by_index_and_has_no_material)
+    {
+        // the proxy's closest points (0xD339D0, 0xD43DC0) key a child by its index; 0xC7FFD0 has no wrapper for 0x16
+        Nif::bhkBoxShape box;
+        box.mRecordType = Nif::RC_bhkBoxShape;
+        box.mExtents = osg::Vec3f(1, 1, 1);
+        box.mHavokMaterial.mMaterial = 15;
+        Nif::bhkConvexListShape list;
+        list.mRecordType = Nif::RC_bhkConvexListShape;
+        list.mSubShapes = { Nif::bhkShapePtr(&box) };
+        list.mMaterial.mMaterial = 15;
+        std::vector<NifBullet::HavokPiece> pieces;
+        ASSERT_TRUE(NifBullet::convertHavokShape(list, osg::Matrixf(), pieces).empty());
+        ASSERT_EQ(pieces.size(), 1u);
+        EXPECT_EQ(pieces.front().mKey, 0u);
+        NifBullet::setContactMaterials(list, staticLayer, pieces);
+        EXPECT_EQ(pieces.front().mShape->getUserIndex(), 0x24);
+    }
+
+    TEST(NifBulletContactMaterialsTest, a_convex_body_has_its_own_material_masked)
+    {
+        Nif::bhkBoxShape box;
+        box.mRecordType = Nif::RC_bhkBoxShape;
+        box.mExtents = osg::Vec3f(1, 1, 1);
+        box.mHavokMaterial.mMaterial = 15;
+        std::vector<NifBullet::HavokPiece> pieces;
+        ASSERT_TRUE(NifBullet::convertHavokShape(box, osg::Matrixf(), pieces).empty());
+        NifBullet::setContactMaterials(box, staticLayer, pieces);
+        EXPECT_EQ(pieces.front().mShape->getUserIndex(), 15);
+        // 0xC84D00 loads 36 or more as 0
+        box.mHavokMaterial.mMaterial = 47;
+        NifBullet::setContactMaterials(box, staticLayer, pieces);
+        EXPECT_EQ(pieces.front().mShape->getUserIndex(), 0);
     }
 }

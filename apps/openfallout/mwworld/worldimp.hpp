@@ -2,9 +2,12 @@
 #define GAME_MWWORLD_WORLDIMP_H
 
 #include <memory>
+#include <optional>
 
 #include <osg/Timer>
 #include <osg/ref_ptr>
+
+#include <components/falloutscript/grabrules.hpp>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/readerscache.hpp>
@@ -339,6 +342,8 @@ namespace OFWorld
 
         void undeleteObject(const Ptr& ptr) override;
 
+        void rebuildObject(const Ptr& ptr) override;
+
         OFWorld::Ptr moveObject(
             const Ptr& ptr, const osg::Vec3f& position, bool movePhysics = true, bool moveToActive = false) override;
         ///< @return an updated Ptr in case the Ptr's cell changes
@@ -429,6 +434,8 @@ namespace OFWorld
         bool isUnderwater(const OFWorld::ConstPtr& object, const float heightRatio) const override;
         bool isWading(const OFWorld::ConstPtr& object) const override;
         bool isOnGround(const OFWorld::Ptr& ptr) const override;
+        std::optional<bool> touchesElevator(const OFWorld::Ptr& ptr) const override;
+        bool touchedActor(const OFWorld::Ptr& ptr) const override;
         int getFloorMaterial(const OFWorld::ConstPtr& actor, bool& stairs) const override;
 
         osg::Matrixf getActorHeadTransform(const OFWorld::ConstPtr& actor) const override;
@@ -567,6 +574,10 @@ namespace OFWorld
 
         /// Return physical or rendering half extents of the given actor.
         osg::Vec3f getHalfExtents(const OFWorld::ConstPtr& actor, bool rendering = false) const override;
+        bool getBodyRadius(const OFWorld::ConstPtr& actor, float& radius, bool& lying) const override;
+        bool getDoorProbe(const OFWorld::ConstPtr& actor, osg::Vec3f& halfExtents) const override;
+        std::vector<OFWorld::Ptr> getObjectsInBox(const osg::Vec3f& centre, const osg::Quat& rotation,
+            const osg::Vec3f& halfExtents, int mask) const override;
 
         /// Export scene graph to a file and return the filename.
         /// \param ptr object to export scene graph for (if empty, export entire scene graph)
@@ -599,6 +610,28 @@ namespace OFWorld
         DateTimeManager* getTimeManager() override { return mTimeManager.get(); }
 
         void setActorActive(const OFWorld::Ptr& ptr, bool value) override;
+
+        bool startRagdoll(const OFWorld::Ptr& ptr, const OFRender::Animation* bones = nullptr) override;
+        void stopRagdoll(const OFWorld::Ptr& ptr) override;
+        bool hasRagdoll(const OFWorld::ConstPtr& ptr) const override;
+
+        void pressGrab() override { mGrabPressed = true; }
+        void updatePlayerGrab() override;
+        void releasePlayerGrab() override;
+        void playerJumpPressed() override;
+        bool playerGrabBlocksRunning() override;
+
+    private:
+        /// Starts a hold on `ref` (playergrab.cpp): at the point the crosshair hit, or for a hold a load brought back
+        /// at the body, `distance` from the camera
+        bool startPlayerGrab(const OFWorld::Ptr& ref, std::optional<osg::Vec3f> anchor, float distance);
+        void holdPlayerGrab(const OFWorld::Ptr& ref);
+        /// The references that follow the bodies Havok moves stand where the bodies are (after a step)
+        void placeObjectBodies();
+        FalloutScript::Grab::Toggle mGrabToggle;
+        bool mGrabPressed = false;
+        float mGrabDistance = 0.f;
+        float mGrabMass = 0.f;
     };
 }
 

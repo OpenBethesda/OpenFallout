@@ -46,6 +46,20 @@ namespace FalloutScript
             && std::find(entries.begin(), entries.end(), form) != entries.end();
     }
 
+    bool FormLists::members(FormId list, std::vector<FormId>& members)
+    {
+        members.clear();
+        if (list == 0)
+            return false;
+        const std::lock_guard lock(mMutex);
+        if (const auto found = mLists.find(list); found != mLists.end())
+        {
+            members = found->second;
+            return true;
+        }
+        return mRecords.formListEntries(list, members);
+    }
+
     bool FormLists::containsBaseOf(FormId list, FormId reference)
     {
         FormId base = 0;

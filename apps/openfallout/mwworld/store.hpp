@@ -24,11 +24,12 @@
 #include <components/esm4/loadamef.hpp>
 #include <components/esm4/loadccrd.hpp>
 #include <components/esm4/loadcdck.hpp>
-#include <components/esm4/loadchal.hpp>
 #include <components/esm4/loadcell.hpp>
+#include <components/esm4/loadchal.hpp>
 #include <components/esm4/loadcmny.hpp>
 #include <components/esm4/loadcsno.hpp>
 #include <components/esm4/loadland.hpp>
+#include <components/esm4/loadnavi.hpp>
 #include <components/esm4/loadrefr.hpp>
 #include <components/misc/rng.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -301,6 +302,18 @@ namespace OFWorld
         ESM4::Cell* insertStatic(const ESM4::Cell& item);
         void insertCell(ESM4::Cell* cell);
         void clearDynamic() override;
+
+        /// Whether the last file that has the cell is a master (ESM) file: such an exterior square is destroyed when
+        /// it is let go (FalloutNV.exe 0x585E00), another is kept
+        void noteFromMasterFile(ESM::RefId id, bool fromMaster) { mFromMaster[id] = fromMaster; }
+        bool fromMasterFile(ESM::RefId id) const
+        {
+            const auto it = mFromMaster.find(id);
+            return it != mFromMaster.end() && it->second;
+        }
+
+    private:
+        std::unordered_map<ESM::RefId, bool> mFromMaster;
     };
 
     template <>
@@ -314,6 +327,23 @@ namespace OFWorld
 
         const ESM4::Land* search(ESM::ExteriorCellLocation cellLocation) const;
         const std::unordered_map<ESM::ExteriorCellLocation, const ESM4::Land*>& getLands() const { return mLands; }
+    };
+
+    /// The navigation data of every content file (NV 0x6B5FAD to 0x6B6321): each file has the same NAVI form with the
+    /// meshes it adds or changes; a later file's NVMI and NVCI of a mesh replace the earlier ones (the lookup 0x693D70,
+    /// the copy 0x6B5AB0 at 0x6B613A, the lists resized by 0x6B51A0 at 0x6B51F4)
+    template <>
+    class Store<ESM4::Navigation> : public StoreBase
+    {
+        std::unordered_map<ESM::FormId, ESM4::Navigation::FalloutInfo> mInfos;
+        std::vector<ESM::FormId> mOrder;
+
+    public:
+        void insertStatic(const ESM4::Navigation& navigation);
+        const ESM4::Navigation::FalloutInfo* search(ESM::FormId navMesh) const;
+        /// The meshes in the order their NVMI first came, the order the game lists them in (0x6B7980 at 0x6B64B8,
+        /// which never lists one twice, 0x6B7B02)
+        const std::vector<ESM::FormId>& order() const { return mOrder; }
     };
 
     template <>
@@ -549,8 +579,31 @@ namespace OFWorld
             return it->second;
         }
 
+        /// The place of the reference in the order the content files are read, by the first file that has it: a
+        /// later file's copy is not loaded again (FalloutNV.exe 0x550725), so it keeps its place in the cell's list
+        /// Whether the last file that has it is a master (ESM) file is noted too: a cell that is let go drops the
+        /// references that are not persistent and come from a master file (0x5508B0)
+        void noteFile(ESM::FormId id, std::uint64_t order, bool fromMaster)
+        {
+            mFileOrder.emplace(id, order);
+            mFromMaster[id] = fromMaster;
+        }
+        bool fromMasterFile(ESM::FormId id) const
+        {
+            const auto it = mFromMaster.find(id);
+            return it != mFromMaster.end() && it->second;
+        }
+        /// 0 for one the files do not have
+        std::uint64_t fileOrder(ESM::FormId id) const
+        {
+            const auto it = mFileOrder.find(id);
+            return it == mFileOrder.end() ? 0 : it->second;
+        }
+
     private:
         std::unordered_map<ESM::RefId, std::vector<T*>> mPerCellReferences;
+        std::unordered_map<ESM::FormId, std::uint64_t> mFileOrder;
+        std::unordered_map<ESM::FormId, bool> mFromMaster;
     };
 
     template <>

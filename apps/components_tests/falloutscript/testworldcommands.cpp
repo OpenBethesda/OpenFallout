@@ -81,7 +81,6 @@ namespace
         bool mPad = false;
         bool mPadOff = false;
         bool mGore = false;
-        int mDlc = 0;
         std::uint8_t mControls = 0;
         bool mFirst = true;
         int mExits = 0;
@@ -171,7 +170,6 @@ namespace
         bool padConnected() override { return mPad; }
         bool padDisabled() override { return mPadOff; }
         bool goreDisabled() override { return mGore; }
-        int dlcCount() override { return mDlc; }
         std::uint8_t playerControlsDisabled() override { return mControls; }
         bool playerFirstPerson() override { return mFirst; }
         void exitGame() override { ++mExits; }
@@ -552,19 +550,22 @@ namespace
     {
         Runner runner;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
         runner.mWorld.mPad = true;
         EXPECT_EQ(runner.call("IsWin32"), 0.0);
+        EXPECT_EQ(runner.call("IsXBox"), 1.0);
         runner.mWorld.mPadOff = true;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_small_answers_come_from_the_host)
     {
         Runner runner;
-        runner.mWorld.mDlc = 3;
         runner.mWorld.mGore = true;
         runner.mWorld.mFirst = false;
-        EXPECT_EQ(runner.call("GetDLCCount"), 3.0);
+        // No parameter list: the parser fails and the exec gives 0 (0x5DF970)
+        EXPECT_EQ(runner.call("GetDLCCount"), 0.0);
         EXPECT_EQ(runner.call("IsGoreDisabled"), 1.0);
         EXPECT_EQ(runner.call("IsPC1stPerson"), 0.0);
         EXPECT_EQ(runner.call("IsNoHumanGoreExe"), 0.0);
@@ -763,14 +764,17 @@ namespace
         runner.mWorld.mTypes[door] = signature("DOOR");
         runner.mWorld.mBases[door] = doorBase;
         runner.call("SetMinimalUse", door, { number(1) });
-        EXPECT_TRUE(runner.mState.minimalUse(doorBase));
+        EXPECT_TRUE(runner.mState.minimalUse(doorBase, false));
         runner.call("SetMinimalUse", door, { number(0) });
-        EXPECT_FALSE(runner.mState.minimalUse(doorBase));
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, false));
+        // 0 clears the flag of the record too (the record itself is changed, 0x5DC5E0)
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, true));
+        EXPECT_TRUE(runner.mState.minimalUse(0x77, true));
         // Not for anything that is no door
         runner.mWorld.mTypes[guard] = signature("NPC_");
         runner.mWorld.mBases[guard] = 0x55;
         runner.call("SetMinimalUse", guard, { number(1) });
-        EXPECT_FALSE(runner.mState.minimalUse(0x55));
+        EXPECT_FALSE(runner.mState.minimalUse(0x55, false));
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_demigod_mode_toggles_the_state_and_the_world)
@@ -797,13 +801,15 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_code_is_redeemed_checked_and_revoked_without_regard_to_case)
     {
         Runner runner;
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("ABC-1") }), 0.0);
-        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("other") }), 0.0);
-        EXPECT_EQ(runner.call("RevokeCode", { text("Abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 0.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("CLASSIC") }), 0.0);
+        EXPECT_EQ(runner.call("RedeemCode", { text("CLASSIC") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("tribal") }), 0.0);
+        EXPECT_EQ(runner.call("RevokeCode", { text("Classic") }), 0.0); // no result (0x5DDA00)
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 0.0);
         EXPECT_EQ(runner.call("RedeemCode", { text("") }), 0.0);
+        // Only the four codes of the game (0xA261A0)
+        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_dummy_commands_do_nothing_and_give_zero)

@@ -82,8 +82,9 @@ namespace FalloutScript
 
     /// IsFacingUp (FalloutNV.exe 0x5A0710, Fallout3.exe 0x514DD0) and IsLeftUp (0x5A0800, 0x514E80): the spine bone
     /// ("Bip01 Spine", the node whose name the executable keeps at 0x11C61B4; the first is looked for by the name of
-    /// the process's own bone list, then "Bip01 Spine01") has the entry of its world rotation at +0x84 (row 2, column 1)
-    /// above 0 for IsFacingUp, and the one at +0x88 (row 2, column 2) above 0 for IsLeftUp. 0 when there is no bone.
+    /// the process's own bone list, then "Bip01 Spine01") has the entry of its world rotation at +0x84 (row 2, column
+    /// 1) above 0 for IsFacingUp, and the one at +0x88 (row 2, column 2) above 0 for IsLeftUp. 1 when there is no bone
+    /// (NaN, 0x5A078B).
     bool spineYAboveGround(float value);
 
     /// The number of the procedure that the stage of a package of the type is: the stage that is at or past the count is
@@ -116,9 +117,11 @@ namespace FalloutScript
         float mWalkSpeed = 0.f;
         /// What the bone of the spine ("Bip01 Spine") says about how the character lies: the entries [2][1] and [2][2]
         /// of its world rotation, the up part of its Y and of its Z axis (IsFacingUp and IsLeftUp ask whether they are
-        /// above 0). A character that has no such bone has 0 for both.
+        /// above 0). A character that has no such bone has NaN for both (NV 0x5A078B answers 1 for it).
         float mSpineYUp = 0.f;
         float mSpineZUp = 0.f;
+        /// A group of isPowerActionGroup plays in its weapon slot (a power attack, Counter or stomp)
+        bool mPowerAction = false;
 
         bool operator==(const ActorActivity&) const = default;
     };
