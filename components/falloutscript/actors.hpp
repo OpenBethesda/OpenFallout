@@ -197,7 +197,8 @@ namespace FalloutScript
         bool factions(FormId actor, std::vector<std::pair<FormId, int>>& result);
         /// The same in the order the exe walks them (0x8B8CA0): the factions of the record in the record's order, then
         /// the ones scripts added. shortcut: the added ones go in the order of the forms, the exe's in the order of its
-        /// list of changes (extra 0x5E); upgrade if a walk ever stops between two added factions.
+        /// list of changes (extra 0x5E), and where an edit of a listed faction lands in 0x8B8CA0 is UNREAD; upgrade
+        /// once 0x8B8CA0 is read.
         bool orderedFactions(FormId actor, std::vector<std::pair<FormId, int>>& result);
         /// Whether a script changed the actor's factions at all (the exe's extra 0x5E, which every faction edit makes:
         /// 0x42E760 from 0x5C839D, 0x8B863C, 0x8B8E5D, 0x8B8F5D), kept in a saved game
