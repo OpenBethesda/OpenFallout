@@ -129,6 +129,7 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         mFactions.clear();
         mActorMinor.clear();
+        mTrespassers.clear();
         mPlayerMinor = 0;
         mPlayerMajor = 0;
         mValues = {};
@@ -192,6 +193,19 @@ namespace FalloutScript
             default:
                 break;
         }
+    }
+
+    bool Law::trespasser(FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mTrespassers.find(actor);
+        return found != mTrespassers.end() && found->second;
+    }
+
+    void Law::setTrespasser(FormId actor, bool trespassing)
+    {
+        const std::lock_guard lock(mMutex);
+        mTrespassers[actor] = trespassing;
     }
 
     void Law::clearEnemyFlags(const std::vector<FormId>& factions)
@@ -1090,19 +1104,51 @@ namespace FalloutScript
         interpreter.setHandler("GetTrespassWarningLevel", [&law, &world](CallContext& call) {
             return world.isActor(call.mReference) ? static_cast<double>(law.trespassLevel(call.mReference)) : -1.0;
         });
-        interpreter.setHandler("IsTrespassing", [&world](CallContext& call) {
-            return call.mReference != 0 && world.trespassingNow(call.mReference) ? 1.0 : 0.0;
+        // The rank that 0x47D680 finds for the owning faction: that of the base record's list, where the player skips a
+        // faction that expelled it (flag 0x8, 0x47D6BC-0x47D6D1)
+        const auto rankIn = [&law, &world, isPlayer](FormId actor, FormId faction) {
+            if (isPlayer(actor) && law.flag(faction, FactionFlag::PlayerExpelled))
+                return -1;
+            return world.recordFactionRank(actor, faction);
+        };
+        // 0x546DA0, which the character's update runs while its 3D is in a loaded cell (vfunc 0x44C = 0x8D2A40, called
+        // at 0x888CB5): not a guard (vfunc 0x304 reads +0x1C1, which 0x55DC1F-0x55DC52 copy from flag 0x2 of the
+        // class), an owner (0x546A40), a cell that is neither public nor opened by its owner (0x5443E0: flags 0x20
+        // and 0x40) and whose ownership names no global (0x546AA0), a character (vfunc 0x218), and then a character
+        // owner that is not its base (0x546E41-0x546E4E) or an owning faction in which its rank is below the cell's
+        // (0x546E77-0x546ECE)
+        const auto trespasses = [&objects, &world, rankIn](FormId actor) {
+            if (world.isGuard(actor))
+                return false;
+            const FormId cell = world.cellOf(actor);
+            const FormId owner = cell != 0 ? objects.cellOwner(cell) : 0;
+            if (owner == 0 || objects.cellPublic(cell) || world.cellOwnedThroughGlobal(cell) || world.isCreature(actor))
+                return false;
+            if (!world.isFaction(owner))
+                return owner != world.ownerForm(actor);
+            return rankIn(actor, owner) < world.cellRequiredRank(cell);
+        };
+        // 0x5A1900: the byte that the last update set (vfunc 0x448 = 0x8D1E70 reads +0x1C0)
+        interpreter.setHandler("IsTrespassing", [&law, &world, trespasses](CallContext& call) {
+            if (!world.isActor(call.mReference))
+                return 0.0;
+            if (world.loaded(call.mReference))
+                law.setTrespasser(call.mReference, trespasses(call.mReference));
+            return law.trespasser(call.mReference) ? 1.0 : 0.0;
         });
-        // Whether the cell the character is in is the character's own (0x546CA0): its owner is the character or a
-        // faction that it is in (a creature never is, vfunc 0x218 at 0x546CC5-0x546CD7)
-        interpreter.setHandler("IsInMyOwnedCell", [&objects, &world](CallContext& call) {
+        // Whether the cell the character is in is the character's own (0x546CA0): its owner is the character's base
+        // (0x546D04-0x546D11) or a faction in which its rank is at least the cell's (0x546D3D-0x546D8C); a creature
+        // never is (vfunc 0x218, 0x546CC5-0x546CD7)
+        interpreter.setHandler("IsInMyOwnedCell", [&objects, &world, rankIn](CallContext& call) {
             if (!world.isActor(call.mReference) || world.isCreature(call.mReference))
                 return 0.0;
             const FormId cell = world.cellOf(call.mReference);
             const FormId owner = cell != 0 ? objects.cellOwner(cell) : 0;
-            return owner != 0 && Law::mayTake(owner, world.ownerForm(call.mReference), world.factionsOf(call.mReference))
-                ? 1.0
-                : 0.0;
+            if (owner == 0)
+                return 0.0;
+            if (!world.isFaction(owner))
+                return owner == world.ownerForm(call.mReference) ? 1.0 : 0.0;
+            return rankIn(call.mReference, owner) >= world.cellRequiredRank(cell) ? 1.0 : 0.0;
         });
         // The owner of the cell is the character or faction named (0x546A40 and the form compared at 0x5A2ED0)
         // 0x5D1760: no owner (or 0) is the base form of the player (0x5D17B2-0x5D17C3), and the eval 0x5A2ED0 compares

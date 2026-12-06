@@ -83,7 +83,11 @@ namespace OFScript
         int detectionLevel(FalloutScript::FormId watcher, FalloutScript::FormId target) override;
         bool alarmed(FalloutScript::FormId actor) override;
         bool detected(FalloutScript::FormId actor) override;
-        bool trespassingNow(FalloutScript::FormId actor) override;
+        int recordFactionRank(FalloutScript::FormId actor, FalloutScript::FormId faction) override;
+        bool isFaction(FalloutScript::FormId form) override;
+        int cellRequiredRank(FalloutScript::FormId cell) override;
+        bool cellOwnedThroughGlobal(FalloutScript::FormId cell) override;
+        bool loaded(FalloutScript::FormId actor) override;
         std::vector<FalloutScript::Witness> responders(FalloutScript::FormId caller, FalloutScript::FormId subject) override;
         std::vector<FalloutScript::Witness> watchers(FalloutScript::FormId victim) override;
         void carryOut(const FalloutScript::Outcome& outcome, FalloutScript::FormId victim) override;

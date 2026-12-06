@@ -261,12 +261,41 @@ namespace OFScript
         return false;
     }
 
-    bool LawGlue::trespassingNow(FormId actor)
+    int LawGlue::recordFactionRank(FormId actor, FormId faction)
     {
-        // IsTrespassing asks of the character that trespasses (0x5A1900 asks the actor itself): here only the player can,
-        // and it does while someone minds it in a place that is not its own. The trespass that the law keeps is that of
-        // the watchers (the characters that warn), which are not the trespassers.
-        return actor != 0 && actor == mHost.mPlayer && mLaw.anyTrespass();
+        std::vector<std::pair<FormId, int>> factions;
+        if (actor == 0 || !mHost.initialFactions(actor, factions))
+            return -1;
+        for (const auto& [listed, rank] : factions)
+            if (listed == faction)
+                return rank;
+        return -1;
+    }
+
+    bool LawGlue::isFaction(FormId form)
+    {
+        const ESM::FormId id = ESM::FormId::fromUint32(form);
+        return !id.isZeroOrUnset() && mHost.mStore.get<ESM4::Faction>().search(id) != nullptr;
+    }
+
+    int LawGlue::cellRequiredRank(FormId cell)
+    {
+        const ESM::FormId id = ESM::FormId::fromUint32(cell);
+        const ESM4::Cell* record = id.isZeroOrUnset() ? nullptr : mHost.mStore.get<ESM4::Cell>().search(id);
+        return record != nullptr && record->mFactionRank != -1 ? record->mFactionRank : 0;
+    }
+
+    bool LawGlue::cellOwnedThroughGlobal(FormId cell)
+    {
+        const ESM::FormId id = ESM::FormId::fromUint32(cell);
+        const ESM4::Cell* record = id.isZeroOrUnset() ? nullptr : mHost.mStore.get<ESM4::Cell>().search(id);
+        return record != nullptr && !record->mGlobal.isZeroOrUnset();
+    }
+
+    bool LawGlue::loaded(FormId actor)
+    {
+        const OFWorld::Ptr ptr = mHost.findReference(actor);
+        return !ptr.isEmpty() && ptr.isInCell() && ptr.getRefData().getBaseNode() != nullptr;
     }
 
     std::vector<FalloutScript::Witness> LawGlue::gather(FormId victim)

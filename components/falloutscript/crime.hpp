@@ -200,6 +200,11 @@ namespace FalloutScript
         /// Forgets everything, as for a new game
         void clear();
 
+        /// What IsTrespassing tells of the character: the answer of its last update while it was loaded (0x8D2A40),
+        /// false before its first one
+        bool trespasser(FormId actor);
+        void setTrespasser(FormId actor, bool trespassing);
+
         // ---- the flags of the factions and the counts (the commands that ask and set) ----
 
         bool flag(FormId faction, FactionFlag which);
@@ -447,6 +452,8 @@ namespace FalloutScript
         std::mutex mMutex;
         std::map<FormId, FactionRecord> mFactions;
         std::map<FormId, int> mActorMinor;
+        /// What IsTrespassing answers for each character: the byte +0x1C0 that the character's update sets (0x8D2A75)
+        std::map<FormId, bool> mTrespassers;
         int mPlayerMinor = 0;
         int mPlayerMajor = 0;
         std::array<std::int64_t, 5> mValues{};
@@ -500,8 +507,18 @@ namespace FalloutScript
         virtual bool alarmed(FormId actor) = 0;
         /// Whether anyone that is not fighting the character has it in plain sight (0x973460, IsActorDetected)
         virtual bool detected(FormId actor) = 0;
-        /// Whether the character has noticed that the player trespasses (0x5A1900)
-        virtual bool trespassingNow(FormId actor) = 0;
+        /// The rank in the faction that the base record of the character lists, -1 when it lists none: 0x47D680 walks
+        /// the factions of the base form (+0x30), not the changes that scripts made to the reference (extra data 0x5E)
+        virtual int recordFactionRank(FormId actor, FormId faction) = 0;
+        /// Whether the form is a faction (an owner is a faction or a character's base: 0x546E30 and 0x546E66 cast it)
+        virtual bool isFaction(FormId form) = 0;
+        /// The rank in the owning faction that the cell asks for (XRNK), 0 when it names none (0x546AC0)
+        virtual int cellRequiredRank(FormId cell) = 0;
+        /// Whether the ownership of the cell names a global (XGLB: the extra data 0x22 that 0x546AA0 reads)
+        virtual bool cellOwnedThroughGlobal(FormId cell) = 0;
+        /// Whether the character has its 3D in a loaded cell: only then does its update ask again whether it trespasses
+        /// (0x888C5A-0x888CBB)
+        virtual bool loaded(FormId actor) = 0;
         /// The characters that notice the player and answer an alarm that the caller sounds (those of the caller's factions,
         /// or the character named)
         virtual std::vector<Witness> responders(FormId caller, FormId subject) = 0;

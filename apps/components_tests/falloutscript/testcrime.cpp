@@ -78,7 +78,11 @@ namespace
             { trudy, { town } }, { raider, { gang } } };
         std::set<FormId> mGuards{ sheriff };
         std::set<FormId> mAlarmed;
-        std::set<FormId> mTrespassing;
+        /// The ranks that the records give, where they are not 0 (a faction listed in mFactions is rank 0)
+        std::map<std::pair<FormId, FormId>, int> mRanks;
+        std::map<FormId, int> mCellRanks;
+        std::set<FormId> mGlobalCells;
+        std::set<FormId> mUnloaded;
         std::set<FormId> mDetected;
         std::map<FormId, FormId> mCells{ { doc, cell }, { raider, cell } };
         std::vector<Witness> mResponders;
@@ -107,7 +111,21 @@ namespace
         int detectionLevel(FormId watcher, FormId target) override { return watcher == doc && target == player ? 3 : 0; }
         bool alarmed(FormId actor) override { return mAlarmed.count(actor) != 0; }
         bool detected(FormId actor) override { return mDetected.count(actor) != 0; }
-        bool trespassingNow(FormId actor) override { return mTrespassing.count(actor) != 0; }
+        int recordFactionRank(FormId actor, FormId faction) override
+        {
+            if (const auto found = mRanks.find({ actor, faction }); found != mRanks.end())
+                return found->second;
+            const std::vector<FormId> listed = factionsOf(actor);
+            return std::find(listed.begin(), listed.end(), faction) != listed.end() ? 0 : -1;
+        }
+        bool isFaction(FormId form) override { return form == town || form == gang || form == rangers; }
+        int cellRequiredRank(FormId id) override
+        {
+            const auto found = mCellRanks.find(id);
+            return found == mCellRanks.end() ? 0 : found->second;
+        }
+        bool cellOwnedThroughGlobal(FormId id) override { return mGlobalCells.count(id) != 0; }
+        bool loaded(FormId actor) override { return mUnloaded.count(actor) == 0; }
         std::vector<Witness> responders(FormId, FormId) override { return mResponders; }
         std::vector<Witness> watchers(FormId) override { return mWatchers; }
         void carryOut(const Outcome& outcome, FormId victim) override
@@ -1155,6 +1173,54 @@ namespace
         EXPECT_EQ(run.mFixture.mLaw.playerMinorCrimes(), 1);
     }
 
+    TEST(FalloutScriptCrimeCommandsTest, a_character_trespasses_in_an_owned_cell_where_its_rank_is_too_low)
+    {
+        // FalloutNV.exe 0x546DA0 (asked by the character's update, 0x8D2A40)
+        Runner run;
+        FakeWorld& world = run.mFixture.mWorld;
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
+        run.mFixture.mObjects.setCellOwner(cell, town);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 1.0);
+        EXPECT_EQ(run.call(OpIsTrespassing, doc), 0.0);
+        world.mCellRanks[cell] = 1;
+        EXPECT_EQ(run.call(OpIsTrespassing, doc), 1.0);
+        world.mRanks[{ doc, town }] = 1;
+        EXPECT_EQ(run.call(OpIsTrespassing, doc), 0.0);
+        // A public cell and an ownership through a global make no trespass, and a creature trespasses nowhere
+        run.mFixture.mObjects.setCellPublic(cell, true);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
+        run.mFixture.mObjects.setCellPublic(cell, false);
+        world.mGlobalCells.insert(cell);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
+        world.mGlobalCells.clear();
+        world.mCreatures.insert(raider);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
+        world.mCreatures.clear();
+        // Nor does a guard (the class flag that 0x546DBB asks first)
+        world.mGuards.insert(raider);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
+        world.mGuards.erase(raider);
+        // A cell that a character owns: only its base is at home there
+        run.mFixture.mObjects.setCellOwner(cell, doc);
+        EXPECT_EQ(run.call(OpIsTrespassing, doc), 0.0);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 1.0);
+        // A character that is not loaded keeps what its last update found (the byte +0x1C0)
+        world.mUnloaded.insert(raider);
+        run.mFixture.mObjects.setCellPublic(cell, true);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 1.0);
+        world.mUnloaded.clear();
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
+        run.mFixture.mObjects.setCellPublic(cell, false);
+        // The player does not count a faction that expelled it (0x47D6BC-0x47D6D1)
+        world.mCells[player] = cell;
+        world.mFactions[player] = { town };
+        run.mFixture.mObjects.setCellOwner(cell, town);
+        world.mCellRanks.clear();
+        EXPECT_EQ(run.call(OpIsTrespassing, player), 0.0);
+        run.mFixture.mLaw.setFlag(town, FactionFlag::PlayerExpelled, true);
+        EXPECT_EQ(run.call(OpIsTrespassing, player), 1.0);
+    }
+
     TEST(FalloutScriptCrimeCommandsTest, the_trespass_and_cell_questions_answer_from_the_rule_and_the_marks)
     {
         Runner run;
@@ -1166,8 +1232,6 @@ namespace
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, doc), -1.0);
         run.mFixture.mWorld.mNotActors.clear();
         EXPECT_EQ(run.call(OpIsTrespassing, doc), 0.0);
-        run.mFixture.mWorld.mTrespassing.insert(doc);
-        EXPECT_EQ(run.call(OpIsTrespassing, doc), 1.0);
         EXPECT_EQ(run.call(OpIsTrespassing, 0), 0.0);
 
         // The cell of the doctor is the town's: the doctor is of the town, the raider is not
@@ -1180,6 +1244,13 @@ namespace
         run.mFixture.mWorld.mCreatures.insert(doc);
         EXPECT_EQ(run.call(OpIsInMyOwnedCell, doc), 0.0);
         run.mFixture.mWorld.mCreatures.clear();
+        // The rank that the cell asks for (XRNK) is compared with the rank of the record (0x546D8C)
+        run.mFixture.mWorld.mCellRanks[cell] = 1;
+        EXPECT_EQ(run.call(OpIsInMyOwnedCell, doc), 0.0);
+        run.mFixture.mWorld.mRanks[{ doc, town }] = 1;
+        EXPECT_EQ(run.call(OpIsInMyOwnedCell, doc), 1.0);
+        run.mFixture.mWorld.mCellRanks.clear();
+        run.mFixture.mWorld.mRanks.clear();
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { cell, town }), 1.0);
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { cell, gang }), 0.0);
         EXPECT_EQ(run.call(OpIsCellOwner, 0, { 0, town }), 0.0);
