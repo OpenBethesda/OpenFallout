@@ -270,7 +270,9 @@ namespace FalloutScript
         // in it are rolled again (0x5DAC60 asks the reference to rebuild). What the character wears is forgotten with
         // it, so that it is dressed from its record again, as a character that comes back by respawn is.
         interpreter.setHandler("ResetInventory", [&actors, &respawn, &equipment](CallContext& call) {
-            if (call.mReference == 0)
+            // shortcut: the "keep" mode of a base container that holds a quest item (0x574943, re-rolls only the
+            // levelled stacks) needs the record of which stacks came from lists; every reset forgets all
+            if (call.mReference == 0 || !actors.holdsItems(call.mReference))
                 return 0.0;
             respawn.resetInventory(call.mReference);
             actors.resetItems(call.mReference);

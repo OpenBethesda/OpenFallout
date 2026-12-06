@@ -64,7 +64,15 @@ namespace
         std::set<FormId> mUnknown;
         std::set<FormId> mStartDead;
         std::map<FormId, FormId> mBases;
+        std::set<FormId> mNonHolders;
+        std::set<FormId> mQuestItems;
+        std::set<FormId> mNonPlayable;
         int mItemQuestions = 0;
+
+        bool holdsItems(FormId holder) override { return mNonHolders.count(holder) == 0; }
+        bool hasQuestItemFlag(FormId item) override { return mQuestItems.count(item) != 0; }
+        bool isNonPlayable(FormId item) override { return mNonPlayable.count(item) != 0; }
+        bool isPlayer(FormId reference) override { return reference == player; }
 
         bool initiallyDead(FormId actor, bool& dead) override
         {
@@ -793,6 +801,48 @@ namespace
         EXPECT_EQ(setup.variable(3), 0);
         EXPECT_EQ(setup.variable(4), 10);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
+    }
+
+    TEST(FalloutScriptActorCommandsTest, a_quest_item_of_the_player_and_an_item_that_is_not_playable_stay_put)
+    {
+        constexpr FormId outfit = 0x0100F003;
+        Runner setup;
+        setup.mRecords.mItems[player] = { { caps, 5 }, { stimpak, 1 } };
+        setup.mRecords.mItems[crate] = { { stimpak, 2 }, { outfit, 1 } };
+        setup.mRecords.mQuestItems = { stimpak };
+        setup.mRecords.mNonPlayable = { outfit };
+        ScriptBuilder builder;
+        const std::uint16_t you = builder.form(player);
+        const std::uint16_t chest = builder.form(crate);
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpRemoveAllItems, arguments(1).add(refArg(chest)), you)
+            + command(OpRemoveAllItems, arguments(0), chest) + end());
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.mState.itemCount(player, stimpak), 1);
+        EXPECT_EQ(setup.mState.itemCount(player, caps), 0);
+        // The quest item of a holder that is not the player goes; what is not playable stays with anyone
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 0);
+        EXPECT_EQ(setup.mState.itemCount(crate, caps), 0);
+        EXPECT_EQ(setup.mState.itemCount(crate, outfit), 1);
+    }
+
+    TEST(FalloutScriptActorCommandsTest, a_reference_that_holds_nothing_counts_no_items)
+    {
+        Runner setup;
+        setup.mRecords.mItems[crate] = { { caps, 4 } };
+        setup.mRecords.mNonHolders = { crate };
+        ScriptBuilder builder;
+        const std::uint16_t chest = builder.form(crate);
+        const std::uint16_t money = builder.form(caps);
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('s', 1), callToken(OpGetItemCount, arguments(1).add(refArg(money)), chest)) + end());
+        builder.variable(1, integerVariable, "count");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), 0);
     }
 
     TEST(FalloutScriptActorCommandsTest, moving_and_copying_all_items_keeps_the_condition_of_each_copy)

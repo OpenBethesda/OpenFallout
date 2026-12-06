@@ -66,7 +66,10 @@ namespace
     public:
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
         std::map<FormId, std::vector<FormId>> mStartingArmor;
+        bool mHolds = true;
         int mQuestions = 0;
+
+        bool holdsItems(FormId) override { return mHolds; }
 
         bool itemInfo(FormId item, FalloutScript::ItemInfo& info) override
         {
@@ -522,6 +525,21 @@ namespace
         EXPECT_EQ(setup.mActors.itemCount(guard, pistol), 2);
         EXPECT_EQ(setup.mActors.itemCount(guard, junk), 0);
         EXPECT_EQ(setup.mRespawn.inventoryGeneration(guard), 1);
+    }
+
+    TEST(FalloutScriptSpawnCommandsTest, anInventoryIsNotResetOnAReferenceWhoseBaseHoldsNothing)
+    {
+        Runner setup;
+        setup.mActorRecords.mItems[guard] = { { pistol, 2 } };
+        setup.mActorRecords.mHolds = false;
+        setup.mActors.addItem(guard, junk, 7);
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpResetInventory, arguments(0)) + end());
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.mActors.itemCount(guard, junk), 7);
+        EXPECT_EQ(setup.mRespawn.inventoryGeneration(guard), 0);
     }
 
     TEST(FalloutScriptSpawnCommandsTest, aCharacterWithANewInventoryIsDressedFromItsRecordAgain)

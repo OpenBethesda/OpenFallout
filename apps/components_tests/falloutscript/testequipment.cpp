@@ -57,6 +57,9 @@ namespace
         std::map<FormId, ItemInfo> mInfo;
         std::map<FormId, std::vector<FormId>> mStartingArmor;
         bool mStartingKnown = true;
+        std::set<FormId> mNoProcess;
+
+        bool hasHighProcess(FormId reference) override { return mNoProcess.count(reference) == 0; }
 
         bool startingArmor(FormId actor, std::vector<FormId>& armor) override
         {
@@ -602,11 +605,23 @@ namespace
         // DNAM 5 is 5 and 8 is 7 in the table 0x118A838
         Runner setup;
         const auto type = [&setup] { return setup.mInterpreter.call(0x106C, guard, true, {}); };
-        EXPECT_EQ(type(), 0.0);
+        // An actor with a process and no weapon is 1 (0x5A0A6F)
+        EXPECT_EQ(type(), 1.0);
         setup.mSetup.mEquipment.equip(guard, pistol);
         EXPECT_EQ(type(), 5.0);
         setup.mSetup.mEquipment.equip(guard, rifle);
         EXPECT_EQ(type(), 7.0);
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, an_actor_without_a_high_process_has_no_weapon_type_or_health)
+    {
+        Runner setup;
+        setup.mSetup.mEquipment.equip(guard, pistol);
+        setup.mSetup.mRecords.mNoProcess = { guard };
+        EXPECT_EQ(setup.mInterpreter.call(0x106C, guard, true, {}), 0.0);
+        EXPECT_EQ(setup.mInterpreter.call(OpGetWeaponHealthPerc, guard, true, {}), 0.0);
+        setup.mSetup.mRecords.mNoProcess.clear();
+        EXPECT_EQ(setup.mInterpreter.call(OpGetWeaponHealthPerc, guard, true, {}), 100.0);
     }
 
     TEST(FalloutScriptEquipmentCommandsTest, a_script_equips_and_takes_off_what_the_character_carries)

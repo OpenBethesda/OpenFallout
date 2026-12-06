@@ -677,8 +677,11 @@ namespace FalloutScript
         });
         interpreter.setHandler("GetItemCount", [&state](CallContext& call) {
             const FormId item = formArgument(call, 0);
-            return call.mReference != 0 && item != 0 ? static_cast<double>(state.itemCount(call.mReference, item))
-                                                     : 0.0;
+            // shortcut: a form list as the item and the inventory-object test (0x59D9C3, vfunc 0xE4) are not
+            // here, they need FormLists and an inventory-object query from the host (report-290)
+            return call.mReference != 0 && item != 0 && state.holdsItems(call.mReference)
+                ? static_cast<double>(state.itemCount(call.mReference, item))
+                : 0.0;
         });
         interpreter.setHandler("RemoveAllItems", [&state](CallContext& call) {
             // The items go to the reference that the script names, or are gone
@@ -689,6 +692,8 @@ namespace FalloutScript
             for (const auto& entry : held)
             {
                 const FormId item = entry.first;
+                if (state.keptByRemoveAll(call.mReference, item))
+                    continue;
                 // Each stack of copies goes with the condition it has
                 for (const ActorState::ConditionStack& stack : state.conditions(call.mReference, item))
                 {
