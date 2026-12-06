@@ -45,6 +45,7 @@ namespace
     constexpr std::uint16_t OpEnable = 0x1021;
     constexpr std::uint16_t OpDisable = 0x1022;
     constexpr std::uint16_t OpGetDisabled = 0x1023;
+    constexpr std::uint16_t OpMarkForDelete = 0x11BB;
     constexpr std::uint16_t OpGetInCell = 0x1043;
     constexpr std::uint16_t OpGetIsID = 0x1048;
     constexpr std::uint16_t OpIsCurrentFurnitureRef = 0x10A2;
@@ -69,6 +70,7 @@ namespace
     {
     public:
         std::set<FormId> mDisabled;
+        std::set<FormId> mMarkedForDelete;
         std::map<FormId, FormId> mCells;
         std::map<FormId, int> mFurnitureKinds;
         std::map<std::pair<FormId, FormId>, double> mDistances;
@@ -115,6 +117,7 @@ namespace
             else
                 mDisabled.erase(reference);
         }
+        void markForDelete(FormId reference) override { mMarkedForDelete.insert(reference); }
         bool distance(FormId first, FormId second, double& result) override
         {
             auto found = mDistances.find({ first, second });
@@ -755,6 +758,24 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    TEST(FalloutScriptObjectsTest, mark_for_delete_deletes_the_reference_and_does_not_disable_it)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpMarkForDelete, Bytes())
+            + setTo(var('s', 1), callToken(OpGetDisabled, Bytes())) + end());
+        builder.variable(1, integerVariable, "disabled");
+        setup.addScript(scriptOfCrates, builder);
+        setup.mObjects.add(crate, scriptOfCrates);
+
+        setup.mObjects.trigger(crate, BlockType::OnActivate);
+
+        // 0x5D8E20 sets the deleted flag and never the disabled one
+        EXPECT_THAT(setup.mWorld.mMarkedForDelete, UnorderedElementsAre(crate));
+        EXPECT_THAT(setup.mWorld.mDisabled, IsEmpty());
+        EXPECT_EQ(setup.variable(crate, 1), 0);
+    }
+
     TEST(FalloutScriptObjectsTest, get_disabled_tells_the_state_of_the_reference)
     {
         Runner setup;
@@ -827,7 +848,8 @@ namespace
         EXPECT_TRUE(FalloutScript::cellNameBegins("Vault101", "Vault101"));
         EXPECT_FALSE(FalloutScript::cellNameBegins("Vault102", "Vault101"));
         EXPECT_FALSE(FalloutScript::cellNameBegins("Vault", "Vault101"));
-        EXPECT_FALSE(FalloutScript::cellNameBegins("Vault101", ""));
+        // An empty name begins every name (FalloutNV.exe 0x59F027 compares a length of 0)
+        EXPECT_TRUE(FalloutScript::cellNameBegins("Vault101", ""));
         EXPECT_FALSE(FalloutScript::cellNameBegins("", "Vault101"));
     }
 
@@ -1216,6 +1238,7 @@ namespace
             ObjectScripts* mObjects = nullptr;
             bool isDisabled(FormId) override { return false; }
             void setDisabled(FormId, bool) override { mObjects->setLoaded(otherCrate, false); }
+            void markForDelete(FormId) override {}
             bool distance(FormId, FormId, double&) override { return false; }
             FormId cellOf(FormId) override { return 0; }
             void activate(FormId, FormId, bool) override {}

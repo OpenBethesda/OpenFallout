@@ -2379,6 +2379,8 @@ namespace OFScript
 
         bool isDisabled(FalloutScript::FormId reference) override;
         void setDisabled(FalloutScript::FormId reference, bool disabled) override;
+        void markForDelete(FalloutScript::FormId reference) override;
+        bool hasEnableParent(FalloutScript::FormId reference) override { return enableParents().hasParent(reference); }
         bool distance(FalloutScript::FormId first, FalloutScript::FormId second, double& result) override;
         FalloutScript::FormId cellOf(FalloutScript::FormId reference) override;
         bool inCell(FalloutScript::FormId reference, FalloutScript::FormId cell) override;

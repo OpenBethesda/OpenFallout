@@ -17,7 +17,8 @@ namespace FalloutScript
 
     bool cellNameBegins(std::string_view name, std::string_view prefix)
     {
-        if (prefix.empty() || name.size() < prefix.size())
+        // An empty name begins every name (0x59F027: a compare of length 0)
+        if (name.size() < prefix.size())
             return false;
         for (std::size_t i = 0; i < prefix.size(); ++i)
         {
@@ -51,11 +52,10 @@ namespace FalloutScript
                 world.setDisabled(call.mReference, true);
             return 0.0;
         });
-        // A reference that a script marks for deletion is gone for the game: nothing here deletes a reference, so it
-        // is disabled
+        // 0x5D8E20: the host deletes it (ObjectWorld::markForDelete); it is not disabled
         interpreter.setHandler("MarkForDelete", [&world](CallContext& call) {
             if (call.mReference != 0)
-                world.setDisabled(call.mReference, true);
+                world.markForDelete(call.mReference);
             return 0.0;
         });
         interpreter.setHandler("GetDisabled", [&world](CallContext& call) {

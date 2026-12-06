@@ -1581,6 +1581,34 @@ namespace OFScript
         applyDisabled(reference, disabled);
     }
 
+    void FalloutScripts::markForDelete(FalloutScript::FormId reference)
+    {
+        // 0x5D8E20: never the player
+        if (reference == mPlayer)
+            return;
+        if (std::this_thread::get_id() != mMainThread)
+        {
+            runOnMainThread([this, reference] { markForDelete(reference); });
+            return;
+        }
+        // A reference made while the game runs (0x484E60 finds no file; its form id is 0xFF..., 0x469860) is queued and
+        // destroyed in the next frame (0x5AA720, from the main loop at 0x86EE6A)
+        if ((reference & 0xFF000000u) == 0xFF000000u)
+        {
+            {
+                // One the world has not made yet is never made
+                const std::lock_guard lock(mMadeMutex);
+                if (mPendingMade.erase(reference) != 0)
+                    return;
+            }
+            mPendingSave->mToDelete.push_back(reference);
+            return;
+        }
+        // One of a plugin only gets the deleted flag (0x484530), which the save keeps: it stays where it is until its
+        // cell is loaded again, which does not load it
+        mPendingSave->mReferences[reference].mDeleted = true;
+    }
+
     void FalloutScripts::applyDisabledAlone(FalloutScript::FormId reference, bool disabled)
     {
         const OFWorld::Ptr ptr = findReference(reference);
@@ -6558,15 +6586,21 @@ namespace OFScript
         const FalloutScript::FormId here = cellOf(reference);
         if (here == 0 || cell == 0)
             return false;
-        if (here == cell)
-            return true;
-        // The games compare the names of the cells with the name of the asked one as the beginning (the intro of
-        // Fallout 3 asks for "Vault101" in the cells of the vault): the editor ids are what the data gives as names
+        // NV 0x59F027: the name of the reference's cell begins with the name of the asked one, letters of any case
+        // alike (_strnicmp over the length of the asked name, so an empty one matches every cell)
         const auto& cells = mStore.get<ESM4::Cell>();
         const ESM4::Cell* wanted = cells.search(refId(cell));
         const ESM4::Cell* actual = cells.search(refId(here));
-        return wanted != nullptr && actual != nullptr
-            && FalloutScript::cellNameBegins(actual->mEditorId, wanted->mEditorId);
+        if (wanted == nullptr || actual == nullptr)
+            return false;
+        // 0x551740 (vfunc 0x130 of TESObjectCELL, vtable 0x102E9B4): the FULL name, else "" inside (flag 1, 0x425FD0)
+        // and sDefaultCellName outside (0x11CA130)
+        const auto nameOf = [this](const ESM4::Cell& place) {
+            if (!place.mFullName.empty())
+                return place.mFullName;
+            return place.isExterior() ? gameSettingText("sDefaultCellName") : std::string();
+        };
+        return FalloutScript::cellNameBegins(nameOf(*actual), nameOf(*wanted));
     }
 
     bool FalloutScripts::currentPlace(FalloutScript::FormId reference, Place& result)
