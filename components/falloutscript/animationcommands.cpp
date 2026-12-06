@@ -125,19 +125,9 @@ namespace FalloutScript
         interpreter.setHandler("GetOpenState", [&states, &world](CallContext& call) {
             return call.mReference != 0 ? static_cast<double>(states.stateOf(call.mReference, world)) : 0.0;
         });
-        // FalloutNV.exe 0x5CED30: the rest state turns only when it is the other one (Open when the state is above 2,
-        // Close when it is below 3; with no argument it closes), and the group is asked for every time
-        // (0x5CED9B, 0x5CEDCB). Missing feature: the state 0 of a base that is no ACTI, TERM, CONT or DOOR (0x47A490)
         interpreter.setHandler("SetOpenState", [&states, &world](CallContext& call) {
-            if (call.mReference == 0)
-                return 0.0;
-            const bool open = intArgument(call, 0) != 0;
-            const int state = states.stateOf(call.mReference, world);
-            const bool turns = open ? state > OpenState::opening : state < OpenState::closed;
-            if (turns)
-                states.rest(call.mReference, open);
-            // (whether the pending name restarts a group that plays already is not read: 0x55F9C2, 0x5638E5)
-            world.playGroup(call.mReference, open ? openGroup : closeGroup, turns);
+            if (call.mReference != 0)
+                states.request(call.mReference, intArgument(call, 0) != 0, world);
             return 0.0;
         });
     }
