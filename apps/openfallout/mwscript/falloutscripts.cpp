@@ -283,7 +283,7 @@ namespace OFScript
         FalloutScript::addQueryCommands(mInterpreter, *this);
         FalloutScript::addMessageCommands(mInterpreter, *this);
         FalloutScript::addPlayerControlCommands(mInterpreter, *this);
-        FalloutScript::addActorCommands(mInterpreter, mActors);
+        FalloutScript::addActorCommands(mInterpreter, mActors, &mFormLists);
         FalloutScript::addEquipmentCommands(mInterpreter, mEquipment);
         mEquipment.setWearListener([this](FalloutScript::FormId holder, FalloutScript::FormId item, int before,
                                        int after) { itemWorn(holder, item, before, after); });
@@ -3389,19 +3389,24 @@ namespace OFScript
 
     bool FalloutScripts::fallsInsteadOfDying(FalloutScript::FormId victim)
     {
-        if (!FalloutScript::isEssential(mCombat, mActors, *this, victim))
+        // NV 0x89DE28 to 0x89DE4A: the INI setting bEssentialTakeNoDamage:GamePlay (0x11E0888, 1 by default,
+        // 0xFA8773) and IsEssential (0x87F3D0)
+        if (gameIniInteger("GamePlay", "bEssentialTakeNoDamage").value_or(1) == 0
+            || !FalloutScript::isEssential(mCombat, mActors, *this, victim))
             return false;
         // The character is out before the fights end, so none starts in between, and no death or revival comes
         // between the two steps
         const auto transitions = mActors.holdTransitions();
         if (mCombat.unconscious(victim) || mCombat.restrained(victim))
         {
-            // One that is down or restrained already is not put down again: its health comes back to a share of the
-            // most (fEssentialHealthPercentReGain, 0.3 in the executables of both games), whatever it was
+            // One that is unconscious (3) or restrained (5) already is not put down again: its health becomes
+            // fEssentialHealthPercentReGain (0x11D0144, 0.3) times the whole number of its BASE health (0x89DE72:
+            // slot 0 of the values, read as an integer), the current value moved by the difference (0x89DEB4 to
+            // 0x89DEFB, vfunc 0x3AC)
             namespace AV = FalloutScript::ActorValue;
-            const double regained = std::clamp(gameSettingValue("fEssentialHealthPercentReGain"), 0.0, 1.0);
-            mActorValues.heal(victim, AV::health);
-            mActorValues.damage(victim, AV::health, mActorValues.permanent(victim, AV::health) * (1.0 - regained));
+            const double target
+                = gameSettingValue("fEssentialHealthPercentReGain") * std::trunc(mActorValues.base(victim, AV::health));
+            mActorValues.damage(victim, AV::health, mActorValues.current(victim, AV::health) - target);
             return true;
         }
         // How long an essential character lies unconscious before it gets up is fEssentialDeathTime (read from the
@@ -4334,6 +4339,19 @@ namespace OFScript
                         change.mActor, BlockType::OnStartCombat, change.mTarget, namesActor(change.mTarget));
             }
         }
+    }
+
+    bool FalloutScripts::isBoundObject(FalloutScript::FormId form)
+    {
+        // NV vfunc 0xE4 is true for the classes under TESBoundObject (vtable 0x102960C) and for IngredientItem and
+        // AlchemyItem (0x1013284, 0x1011964); the forms of these records are of those classes
+        static const std::set<std::string, std::less<>> bound{ "ACTI", "ADDN", "ALCH", "AMMO", "ARMA", "ARMO", "ASPC",
+            "BOOK", "CCRD", "CHIP", "CLOT", "CMNY", "COBJ", "CONT", "CREA", "DOOR", "EXPL", "FURN", "GRAS", "IDLM",
+            "IMOD", "INGR", "KEYM", "LIGH", "LVLC", "LVLI", "LVLN", "LVSP", "MISC", "MSTT", "NOTE", "NPC_", "PROJ",
+            "PWAT", "SCOL", "SOUN", "STAT", "TACT", "TERM", "TREE", "TXST", "WEAP" };
+        const int type = mStore.find(refIdOf(form));
+        return type != 0
+            && bound.contains(FalloutScript::World::signatureOfRecordType(static_cast<std::uint32_t>(type)));
     }
 
     bool FalloutScripts::initialFactions(

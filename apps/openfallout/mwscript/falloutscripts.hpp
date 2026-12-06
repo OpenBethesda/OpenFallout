@@ -2587,6 +2587,7 @@ namespace OFScript
             FalloutScript::FormId holder, std::vector<std::pair<FalloutScript::FormId, int>>& items) override;
         bool initialFactions(
             FalloutScript::FormId actor, std::vector<std::pair<FalloutScript::FormId, int>>& factions) override;
+        bool isBoundObject(FalloutScript::FormId form) override;
         bool initiallyDead(FalloutScript::FormId actor, bool& dead) override;
         bool itemInfo(FalloutScript::FormId item, FalloutScript::ItemInfo& info) override;
         bool startingArmor(FalloutScript::FormId actor, std::vector<FalloutScript::FormId>& armor) override;

@@ -16,6 +16,7 @@
 
 namespace FalloutScript
 {
+    class FormLists;
     /// What the records of the game say about a character, creature or container before a script changes anything
     class ActorRecords
     {
@@ -30,6 +31,9 @@ namespace FalloutScript
         /// The form the reference was made from (the base of a character or creature). False when the host can not
         /// tell, which counts the reference as nothing.
         virtual bool baseFormOf(FormId, FormId&) { return false; }
+        /// Whether the form is a bound object, what an item argument has to be (NV vfunc 0xE4: true for TESBoundObject,
+        /// vtable 0x102960C, and the ingredient and aid items; false for TESForm 0x101C794 and a form list 0x10334B4)
+        virtual bool isBoundObject(FormId) { return true; }
         /// Whether the reference starts dead: the games make a character or creature whose record gives it no health
         /// at all (a base health of 0 or less) dead when it comes into being. False when the host can not tell yet.
         virtual bool initiallyDead(FormId, bool& dead)
@@ -52,6 +56,8 @@ namespace FalloutScript
 
     public:
         explicit ActorState(ActorRecords& records);
+
+        bool isBoundObject(FormId form) { return mRecords.isBoundObject(form); }
 
         /// The condition of a copy of an item in tenths of a percent of its health: 1000 is full health, 0 is broken
         static constexpr int fullCondition = 1000;
@@ -279,7 +285,8 @@ namespace FalloutScript
     /// RemoveFromFaction, SetFactionRank, GetInFaction and GetFactionRank (the commands about the health of a
     /// character are with the actor values). Those that the command table does not have are left out.
     class Interpreter;
-    void addActorCommands(Interpreter& interpreter, ActorState& state);
+    /// An item argument that is a form list stands for its members (`lists`, when given)
+    void addActorCommands(Interpreter& interpreter, ActorState& state, FormLists* lists = nullptr);
 }
 
 #endif
