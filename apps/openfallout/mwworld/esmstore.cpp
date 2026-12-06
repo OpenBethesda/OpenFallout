@@ -296,6 +296,8 @@ namespace OFWorld
                         reader.getRecordData();
                         T value;
                         value.load(reader);
+                        if constexpr (std::is_same_v<T, ESM4::Reference>)
+                            value.mPlacedMissile = esm4RecName == ESM::REC_PMIS4;
                         if constexpr (std::is_base_of_v<ESM4RefsStore<T>, Store<T>>)
                         {
                             store.noteFile(value.mId, ++sReferenceSequence, reader.isMasterFile());

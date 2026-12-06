@@ -32,6 +32,7 @@
 #include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadnote.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadproj.hpp>
 #include <components/esm4/loadrefr.hpp>
 #include <components/esm4/loadslpd.hpp>
 #include <components/esm4/loadtact.hpp>
@@ -803,6 +804,21 @@ namespace OFScript
                     = !body.isEmpty() && OFBase::Environment::get().getMechanicsManager()->isSneaking(body);
                 verb = sneaking ? "sPickpocket" : "sTargetTypeTalk";
             }
+        }
+        // A projectile whose record has a proximity (0x7778C3 to 0x77795A): sDisarmMine while it is armed, the word of
+        // Take once it is disarmed (the reference's flag 0x200)
+        else if (type == ESM4::Projectile::sRecordId)
+        {
+            const ESM4::Projectile* record = mStore.get<ESM4::Projectile>().search(base);
+            if (record == nullptr || record->gameData().mProximityFuse == 0.f)
+                return false;
+            bool disarmed = false;
+            {
+                const std::lock_guard lock(mExplosivesMutex);
+                if (const FalloutScript::Explosives::Placed* laid = mLaid.findReference(referenceOf(target)))
+                    disarmed = (laid->mState & FalloutScript::Explosives::stateDisabled) != 0;
+            }
+            verb = disarmed ? "sTargetTypeTake" : "sDisarmMine";
         }
         else
             return false;

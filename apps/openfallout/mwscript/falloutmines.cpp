@@ -7,20 +7,28 @@
 #include <vector>
 
 #include <components/debug/debuglog.hpp>
+#include <components/esm4/loadammo.hpp>
 #include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadexpl.hpp>
+#include <components/esm4/loadfact.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadproj.hpp>
+#include <components/esm4/loadrefr.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/falloutscript/arguments.hpp>
 #include <components/falloutscript/combatcommands.hpp>
+#include <components/falloutscript/grabrules.hpp>
 #include <components/falloutscript/placedexplosives.hpp>
 #include <components/falloutscript/worldrules.hpp>
+#include <components/nifosg/nifloader.hpp>
+#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/visitor.hpp>
 
 #include "falloutlaw.hpp"
 
 #include "../mwbase/environment.hpp"
+#include "../mwbase/soundmanager.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
@@ -66,6 +74,22 @@ namespace OFScript
             return !ptr.isEmpty()
                 && (ptr.getType() == ESM4::Npc::sRecordId || ptr.getType() == ESM4::Creature::sRecordId);
         }
+
+        /// What the record of a projectile says about one that is laid
+        EX::Kind kindOf(const ESM4::Projectile::GameData& data)
+        {
+            EX::Kind kind;
+            kind.mAltTrigger = (data.mFlags & EX::flagAltTrigger) != 0;
+            kind.mDetonates = (data.mFlags & EX::flagDetonates) != 0;
+            kind.mCanBeDisabled = (data.mFlags & EX::flagCanBeDisabled) != 0;
+            kind.mHasExplosion = !data.mExplosion.isZeroOrUnset();
+            kind.mProximity = data.mProximityFuse;
+            kind.mFuseTimer = data.mFuseTimer;
+            return kind;
+        }
+
+        /// The misc statistic "Mines Disarmed" (0x4D5C60(0xB) at 0x9C457E)
+        constexpr int minesDisarmedStat = 11;
     }
 
     bool FalloutScripts::inSpaceOfLaid(const EX::Placed& laid, const OFWorld::Ptr& ptr)
@@ -113,12 +137,7 @@ namespace OFScript
         EX::Placed placed;
         placed.mOwner = attacker;
         placed.mProjectile = projectile->mId.toUint32();
-        placed.mKind.mAltTrigger = (data.mFlags & EX::flagAltTrigger) != 0;
-        placed.mKind.mDetonates = (data.mFlags & EX::flagDetonates) != 0;
-        placed.mKind.mCanBeDisabled = (data.mFlags & EX::flagCanBeDisabled) != 0;
-        placed.mKind.mHasExplosion = !data.mExplosion.isZeroOrUnset();
-        placed.mKind.mProximity = data.mProximityFuse;
-        placed.mKind.mFuseTimer = data.mFuseTimer;
+        placed.mKind = kindOf(data);
         const ESM::Position& at = holder.getRefData().getPosition();
         const osg::Vec3f spot = at.asVec3() + forwardOf(at) * (mine ? layDistance : throwDistance);
         placed.mPosition[0] = spot.x();
@@ -309,30 +328,6 @@ namespace OFScript
                 return;
             const EX::Rules rules = EX::rules([this](std::string_view name) { return gameSetting(name); });
             EX::Surroundings around;
-            // The characters of the loaded cells, by what the one who laid the mine makes of them
-            const auto layerOf = [this](const EX::Placed& laid, FalloutScript::FormId comer) {
-                EX::Layer layer;
-                layer.mActor = laid.mOwner;
-                if (laid.mOwner != 0 && laid.mOwner != comer)
-                {
-                    switch (FalloutScript::relationOfActors(mCombat, mActors, *this, laid.mOwner, comer))
-                    {
-                        case FalloutScript::CombatState::Relation::Ally:
-                            layer.mReaction = EX::Ally;
-                            break;
-                        case FalloutScript::CombatState::Relation::Friend:
-                            layer.mReaction = EX::Friend;
-                            break;
-                        case FalloutScript::CombatState::Relation::Enemy:
-                            layer.mReaction = EX::Enemy;
-                            break;
-                        default:
-                            layer.mReaction = EX::Neutral;
-                            break;
-                    }
-                }
-                return layer;
-            };
             const auto near = [this](const EX::Placed& laid, const OFWorld::Ptr& ptr, double radius) {
                 if (ptr.isEmpty() || !ptr.isInCell() || !ptr.getRefData().isEnabled())
                     return false;
@@ -350,7 +345,7 @@ namespace OFScript
                     const OFWorld::Ptr ptr = findReference(actor);
                     if (ptr.isEmpty() || !near(laid, ptr, radius))
                         continue;
-                    if (EX::triggers(rules, actor, layerOf(laid, actor)))
+                    if (EX::triggers(rules, actor, layerOfLaid(laid, actor)))
                         return actor;
                 }
                 return std::nullopt;
@@ -359,7 +354,7 @@ namespace OFScript
                 if (mPlayer == 0 || mActors.isDead(mPlayer))
                     return false;
                 const OFWorld::Ptr player = OFBase::Environment::get().getWorld()->getPlayerPtr();
-                return near(laid, player, radius) && EX::triggers(rules, mPlayer, layerOf(laid, mPlayer));
+                return near(laid, player, radius) && EX::triggers(rules, mPlayer, layerOfLaid(laid, mPlayer));
             };
             around.playerChance = [this](const EX::Placed&) { return mPerks.apply(mineChanceEntryPoint, mPlayer, 100.0); };
             around.roll = [this] {
@@ -371,6 +366,25 @@ namespace OFScript
         }
         for (const EX::Event& event : events)
         {
+            const FalloutScript::FormId reference = event.mPlaced.mReference;
+            const ESM4::Projectile* projectile
+                = mStore.get<ESM4::Projectile>().search(refId(event.mPlaced.mProjectile));
+            if (event.mKind == EX::Event::Kind::Blink)
+            {
+                // The lights swap and the countdown sound plays (0x9C4EC0); one that the port laid without a reference
+                // has neither a model nor a place in the world for the sound
+                if (reference != 0)
+                {
+                    showMineLights(reference, event.mPlaced.mLightOn);
+                    if (projectile != nullptr && !projectile->gameData().mCountdownSound.isZeroOrUnset())
+                        playSound(projectile->gameData().mCountdownSound.toUint32(), reference);
+                }
+                continue;
+            }
+            // A placed reference of a plugin that is gone is disabled (0x9BC8F0 calls Disable 0x574400 for an id that
+            // is not made in game), which the save keeps
+            if (reference != 0)
+                setDisabled(reference, true);
             if (event.mKind == EX::Event::Kind::Expire)
             {
                 Log(Debug::Info) << "Explosive " << event.mId << " of " << FalloutScript::hex(event.mPlaced.mProjectile)
@@ -381,12 +395,263 @@ namespace OFScript
         }
     }
 
+    EX::Layer FalloutScripts::layerOfLaid(const EX::Placed& laid, FalloutScript::FormId comer)
+    {
+        EX::Layer layer;
+        layer.mActor = laid.mOwner;
+        // 0x9C3A40 to 0x9C3AB7: the character that laid it, by what it makes of the one that comes
+        if (laid.mOwner != 0)
+        {
+            if (laid.mOwner != comer)
+            {
+                switch (FalloutScript::relationOfActors(mCombat, mActors, *this, laid.mOwner, comer))
+                {
+                    case FalloutScript::CombatState::Relation::Ally:
+                        layer.mReaction = EX::Ally;
+                        break;
+                    case FalloutScript::CombatState::Relation::Friend:
+                        layer.mReaction = EX::Friend;
+                        break;
+                    case FalloutScript::CombatState::Relation::Enemy:
+                        layer.mReaction = EX::Enemy;
+                        break;
+                    default:
+                        layer.mReaction = EX::Neutral;
+                        break;
+                }
+            }
+        }
+        // Else the faction that owns the placed reference spares its members (0x8B8290 is not -1, 0x9C3984)
+        else if (laid.mFaction != 0)
+            layer.mFactionMember = mActors.factionRank(comer, laid.mFaction) != -1;
+        return layer;
+    }
+
+    void FalloutScripts::showMineLights(FalloutScript::FormId reference, bool lightOn)
+    {
+        runOnMainThread([this, reference, lightOn] {
+            const OFWorld::Ptr ptr = findReference(reference);
+            osg::Node* root = ptr.isEmpty() ? nullptr : ptr.getRefData().getBaseNode();
+            if (root == nullptr)
+                return;
+            // 0x5726E0: the node of each name, if the model has one (0x450F90 sets or clears its "app culled" bit)
+            for (const auto& [name, shown] : { std::pair{ "##LightOn", lightOn }, std::pair{ "##LightOff", !lightOn } })
+            {
+                SceneUtil::FindByNameVisitor visitor(name);
+                root->accept(visitor);
+                if (visitor.mFoundNode != nullptr)
+                    visitor.mFoundNode->setNodeMask(shown ? ~0u : NifOsg::Loader::getHiddenNodeMask());
+            }
+        });
+    }
+
+    void FalloutScripts::placedProjectileLoaded(const OFWorld::Ptr& ptr, FalloutScript::FormId reference)
+    {
+        // A placed missile (PMIS) is not a grenade projectile, whose update this is (the files of neither game have
+        // one)
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
+        const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(ptr.getCellRef().getRefId());
+        if (record == nullptr || record->mPlacedMissile || projectile == nullptr || !ptr.isInCell())
+            return;
+        bool lightOn = true;
+        {
+            const std::lock_guard lock(mExplosivesMutex);
+            // One that is laid already shows the lights of its state when its model is made again (0x9BDEDA)
+            if (const EX::Placed* known = mLaid.modelMade(reference))
+                lightOn = known->mLightOn;
+            else
+            {
+                // The loader of its cell gives a grenade projectile to its 3D set-up (0x451EF0 to 0x9B40D0 and
+                // 0x9BDA10), which puts it with the projectiles that are updated each frame (0x96D450 at 0x9BDCC0)
+                const ESM4::Projectile::GameData data = projectile->gameData();
+                EX::Placed placed;
+                placed.mProjectile = projectile->mId.toUint32();
+                placed.mKind = kindOf(data);
+                const ESM::Position& at = ptr.getRefData().getPosition();
+                placed.mPosition[0] = at.pos[0];
+                placed.mPosition[1] = at.pos[1];
+                placed.mPosition[2] = at.pos[2];
+                placed.mCell = cellOf(reference);
+                placed.mExterior = ptr.getCell()->isExterior();
+                // Its source weapon is the record's default one (0x9BDA99 to 0x9BDF60)
+                placed.mWeapon = data.mDefaultWeaponSource.toUint32();
+                placed.mReference = reference;
+                // The owner of the reference, when it is a faction (0x567790, form type 8)
+                const FalloutScript::FormId owner = stampOwnerOf(reference);
+                if (owner != 0 && mStore.get<ESM4::Faction>().search(refId(owner)) != nullptr)
+                    placed.mFaction = owner;
+                mLaid.plant(placed);
+            }
+        }
+        showMineLights(reference, lightOn);
+    }
+
+    void FalloutScripts::disarmLaid(const EX::Placed& laid, FalloutScript::FormId actor)
+    {
+        const EX::Rules rules = EX::rules([this](std::string_view name) { return gameSetting(name); });
+        // 0x9C3930 for the one that disarms it: not a dead one (vfunc 0x22C)
+        const bool wouldTrigger = !mActors.isDead(actor) && EX::triggers(rules, actor, layerOfLaid(laid, actor));
+        EX::Laid::Disarm result;
+        {
+            const std::lock_guard lock(mExplosivesMutex);
+            result = mLaid.disable(rules, laid.mId, false, wouldTrigger);
+        }
+        if (!result.mDisabled)
+            return;
+        mineDisarmed(laid, false);
+        // The player's statistic and experience, whoever disarmed it (0x9C457C to 0x9C45B5)
+        if (result.mCounted)
+        {
+            mProgress.modifyMiscStat(minesDisarmedStat, 1);
+            if (result.mExperience > 0)
+                rewardExperience(result.mExperience);
+        }
+        Log(Debug::Info) << "Explosive " << laid.mId << " of " << FalloutScript::hex(laid.mProjectile)
+                         << " disarmed by " << FalloutScript::hex(actor) << (result.mCounted ? ", counted" : "");
+    }
+
+    void FalloutScripts::mineDisarmed(const EX::Placed& laid, bool silent)
+    {
+        const FalloutScript::FormId reference = laid.mReference;
+        if (reference == 0)
+            return;
+        if (const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(refId(laid.mProjectile)))
+        {
+            const ESM4::Projectile::GameData data = projectile->gameData();
+            // The countdown sound stops (0x9C4F90 at 0x9C4441), and unless it is silent the disable sound plays at it
+            // (0x586150, 0x9C4458)
+            if (!data.mCountdownSound.isZeroOrUnset())
+                runOnMainThread([this, sound = data.mCountdownSound, reference] {
+                    const OFWorld::Ptr ptr = findReference(reference);
+                    if (OFBase::SoundManager* manager = OFBase::Environment::get().getSoundManager();
+                        manager != nullptr && !ptr.isEmpty())
+                        manager->stopFalloutSound(sound, ptr);
+                });
+            if (!silent && !data.mDisableSound.isZeroOrUnset())
+                playSound(data.mDisableSound.toUint32(), reference);
+        }
+        // The disarmed lights (vfunc 0x30C after the disarm, 0x9B4725)
+        showMineLights(reference, false);
+    }
+
+    FalloutScript::FormId FalloutScripts::pickedUpItemOf(FalloutScript::FormId weapon)
+    {
+        // 0x574B30 for a projectile: its source weapon (0x574D49 to 0x574DBB); when the projectile that weapon fires
+        // (0x525A90: the projectile of its ammunition, 0x8D80E0, else its own, +0x118) names a default source weapon
+        // (0x4FD400), that one instead; a weapon that is thrown or laid (animation types 10 to 13, 0x4C0BF0) is the
+        // item
+        const ESM4::Weapon* record = mStore.get<ESM4::Weapon>().search(refId(weapon));
+        if (record == nullptr || !record->mHasGameData)
+            return 0;
+        // The rules for a weapon whose ammunition is a list (0x474920) and for one that is not thrown (its ammunition,
+        // 0x525980) are not read; no placed grenade of either game's files has such a weapon
+        if (!record->mAmmo.isZeroOrUnset() && mStore.get<ESM4::Ammunition>().search(record->mAmmo) == nullptr)
+        {
+            Log(Debug::Warning) << "Placed grenade: weapon " << FalloutScript::hex(weapon)
+                                << " has a list of ammunition, whose rule is not read";
+            return 0;
+        }
+        ESM::FormId fired = record->mGame.mProjectile;
+        if (const ESM4::Ammunition* ammo = mStore.get<ESM4::Ammunition>().search(record->mAmmo);
+            ammo != nullptr && !ammo->mData.mProjectile.isZeroOrUnset())
+            fired = ammo->mData.mProjectile;
+        if (const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(fired); projectile != nullptr)
+            if (const ESM::FormId source = projectile->gameData().mDefaultWeaponSource; !source.isZeroOrUnset())
+                if (const ESM4::Weapon* other = mStore.get<ESM4::Weapon>().search(source);
+                    other != nullptr && other->mHasGameData)
+                    record = other;
+        const std::uint32_t type = record->mGame.mAnimationType;
+        if (type < 10 || type > 13)
+        {
+            Log(Debug::Warning) << "Placed grenade: weapon " << FalloutScript::hex(record->mId.toUint32())
+                                << " is not thrown, whose rule is not read";
+            return 0;
+        }
+        return record->mId.toUint32();
+    }
+
+    bool FalloutScripts::keepsPlacedGrenade(const OFWorld::Ptr& object)
+    {
+        // A grenade projectile (type 3 of vfunc 0x304): a placed one (PGRE), not a placed missile
+        if (object.isEmpty() || object.getType() != ESM4::Projectile::sRecordId)
+            return false;
+        const FalloutScript::FormId reference = referenceOf(object);
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
+        const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(object.getCellRef().getRefId());
+        if (reference == 0 || record == nullptr || record->mPlacedMissile || projectile == nullptr)
+            return false;
+        bool disarmed = false;
+        {
+            const std::lock_guard lock(mExplosivesMutex);
+            if (const EX::Placed* laid = mLaid.findReference(reference))
+                disarmed = (laid->mState & EX::stateDisabled) != 0;
+        }
+        const ESM4::Projectile::GameData data = projectile->gameData();
+        return FalloutScript::Grab::keepsGrenade(data.mFlags, data.mProximityFuse, disarmed);
+    }
+
+    bool FalloutScripts::activatePlacedProjectile(const OFWorld::Ptr& object, const OFWorld::Ptr& actor)
+    {
+        const FalloutScript::FormId reference = referenceOf(object);
+        const FalloutScript::FormId activator
+            = actor == OFBase::Environment::get().getWorld()->getPlayerPtr() ? mPlayer : referenceOf(actor);
+        const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(object.getCellRef().getRefId());
+        // 0x4FDE40: an actor activates a projectile
+        if (reference == 0 || activator == 0 || projectile == nullptr || !actor.getClass().isActor())
+            return false;
+        const ESM4::Projectile::GameData data = projectile->gameData();
+        std::optional<EX::Placed> laid;
+        {
+            const std::lock_guard lock(mExplosivesMutex);
+            if (const EX::Placed* found = mLaid.findReference(reference))
+                laid = *found;
+        }
+        // One whose record can be disabled and that is not disarmed yet is disarmed (vfunc 0x320 = 0x9B4700)
+        if ((data.mFlags & EX::flagCanBeDisabled) != 0 && laid && (laid->mState & EX::stateDisabled) == 0)
+        {
+            disarmLaid(*laid, activator);
+            return true;
+        }
+        // Else one whose record can be picked up goes to the actor (0x4FDF40, 0x50F670, the player's 0x953FF0, which
+        // makes no theft of a projectile: 0x9541CD skips 0x8BFA40)
+        if ((data.mFlags & EX::flagCanBePickedUp) == 0)
+            return false;
+        const FalloutScript::FormId item = pickedUpItemOf(laid ? laid->mWeapon : data.mDefaultWeaponSource.toUint32());
+        if (item == 0)
+            return false;
+        // One of it (the literal 1 that 0x574F18 passes to 0x4C29A0)
+        mActors.addItem(activator, item, 1);
+        if (laid)
+        {
+            const std::lock_guard lock(mExplosivesMutex);
+            mLaid.remove(laid->mId);
+        }
+        // A reference of a file is marked deleted (0x572230), one made in game destroyed (vfunc 0x10)
+        markForDelete(reference);
+        return true;
+    }
+
     void FalloutScripts::setUpExplosives()
     {
         // DisableAllMines (0x5DE110): every mine whose record can be disabled is switched off, without a sound
         mInterpreter.setHandler("DisableAllMines", [this](FalloutScript::CallContext&) {
-            const std::lock_guard lock(mExplosivesMutex);
-            mLaid.disableAllMines();
+            std::vector<EX::Placed> placed;
+            {
+                const std::lock_guard lock(mExplosivesMutex);
+                std::vector<std::uint32_t> armed;
+                for (const EX::Placed& laid : mLaid.all())
+                    if (laid.mReference != 0 && (laid.mState & EX::stateDisabled) == 0)
+                        armed.push_back(laid.mId);
+                mLaid.disableAllMines();
+                for (const std::uint32_t id : armed)
+                    if (const EX::Placed* laid = mLaid.find(id);
+                        laid != nullptr && (laid->mState & EX::stateDisabled) != 0)
+                        placed.push_back(*laid);
+            }
+            // Each is disarmed silently (vfunc 0x320 with 1): no sound but the countdown's stopping, the disarmed
+            // lights
+            for (const EX::Placed& laid : placed)
+                mineDisarmed(laid, true);
             return 0.0;
         });
         // DetonatePlacedExplosives (0x5DDF90): the explosives that the actor laid, whose record detonates, go off

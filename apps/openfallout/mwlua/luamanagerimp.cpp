@@ -24,6 +24,7 @@
 #include <components/esm4/loaddoor.hpp>
 #include <components/esm4/loadfurn.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadproj.hpp>
 #include <components/esm4/loadterm.hpp>
 
 #include <components/settings/values.hpp>
@@ -639,6 +640,9 @@ namespace OFLua
             else if (object.getType() == ESM4::Container::sRecordId || object.getType() == ESM4::Npc::sRecordId
                 || object.getType() == ESM4::Creature::sRecordId)
                 scripts->openContainer(object, actor);
+            // A placed grenade is disarmed, or picked up once it is
+            else if (object.getType() == ESM4::Projectile::sRecordId)
+                scripts->activatePlacedProjectile(object, actor);
             // An item of Fallout that an actor activates goes into its inventory
             else
                 scripts->pickUp(object, actor);

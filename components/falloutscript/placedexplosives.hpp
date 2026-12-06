@@ -30,16 +30,23 @@ namespace FalloutScript
         {
             /// fMineExteriorRadiusMult: what a mine's trigger radius is multiplied by outside (0x9C39E0)
             double mExteriorRadiusMult = 1.6;
-            /// fMinesDelayMin: the least seconds between a mine being triggered and exploding (0x9C3D1C)
-            double mDelayMin = 0.2;
+            /// fMinesDelayMin: the least seconds between a mine being triggered and exploding (0x9C3D1C; the
+            /// executable's default 0.1 at 0x11CF7AC)
+            double mDelayMin = 0.1;
             /// fMineAgeMax (the executable's own default is 0, which is no limit) and fGrenadeAgeMax (90): the seconds
             /// after which a laid projectile is taken away (0x9B4342, 0x9B4369, 0x9B437E)
             double mMineAgeMax = 0.0;
             double mGrenadeAgeMax = 90.0;
-            /// iProjectileMineShooterCanTrigger above 0: the one who laid the mine can set it off too (0x9C3930)
-            bool mShooterCanTrigger = true;
+            /// iProjectileMineShooterCanTrigger above 0: the one who laid the mine can set it off too (0x9C3930; the
+            /// executable's default is 0)
+            bool mShooterCanTrigger = false;
             /// iMineDisarmExperience: the experience a disarm gives the player (0x9C4587)
             int mDisarmExperience = 5;
+            /// fMinesBlinkMax, fMinesBlinkSlow and fMinesBlinkFast: how fast the lights of a mine that counts down
+            /// blink (0x9C3332 to 0x9C33BF; the executable's defaults at 0x11CE9E4, 0x11CEE78 and 0x11CE2CC)
+            double mBlinkMax = 2.0;
+            double mBlinkSlow = 0.25;
+            double mBlinkFast = 0.1;
         };
         Rules rules(const Lookup& setting);
 
@@ -58,6 +65,7 @@ namespace FalloutScript
         /// The bits of the PROJ flags the rules read
         constexpr std::uint16_t flagAltTrigger = 0x0004;
         constexpr std::uint16_t flagCanBeDisabled = 0x0020;
+        constexpr std::uint16_t flagCanBePickedUp = 0x0040; // 0x4FDF40
         constexpr std::uint16_t flagDetonates = 0x0400;
 
         /// Whether the projectile is a mine in the sense of DisableAllMines (the virtual function at +0x318 of a
@@ -67,6 +75,10 @@ namespace FalloutScript
         /// The seconds after which the laid projectile goes away (0 for never): the mine age for what is a mine, the
         /// grenade age for the rest (0x9B4312 to 0x9B4388).
         double ageLimit(const Rules& rules, const Kind& kind);
+
+        /// The seconds to the next blink of a mine that counts down (0x9C3332 to 0x9C33BF): the slow time while more
+        /// than fMinesBlinkMax is left, then from the slow time down to the fast one as the end comes near
+        double blinkInterval(const Rules& rules, double countdown);
 
         /// The reaction of one side to another (the combat reaction of a faction): these two let a mine go off
         enum Reaction : int
@@ -119,6 +131,17 @@ namespace FalloutScript
             /// The weapon (WEAP form) of the attack that laid it, 0 for none: the hits and deaths that its blast causes
             /// name it, so that what is filtered by weapon (challenges, OnHitWith) sees them
             std::uint32_t mWeapon = 0;
+            /// The reference of the world that it is (a placed grenade or missile of a plugin, PGRE or PMIS), 0 for one
+            /// that the port lays without a reference
+            std::uint32_t mReference = 0;
+            /// The faction that owns a placed reference, 0 for none: when no character laid it, the owner of the
+            /// reference is its faction when that owner is one (0x9C3A40 to 0x9C3AB7, 0x567790, form type 8)
+            std::uint32_t mFaction = 0;
+            /// The time to the next blink of one that counts down (+0xE8; 0 at first, so the first blink is at once)
+            double mBlink = 0;
+            /// Whether its node ##LightOn shows and ##LightOff not (0x5726E0): so while it is armed (0x9B46C0), swapped
+            /// at each blink, and the other way once it is disarmed
+            bool mLightOn = true;
         };
 
         /// What the world tells the rules about the characters near a mine (the host answers; the pure rules take the
@@ -143,6 +166,8 @@ namespace FalloutScript
             {
                 Explode, // the projectile's explosion goes off where it lies; it is gone
                 Expire, // its age ran out: it is gone with no explosion
+                Blink, // its lights swap (mPlaced.mLightOn says how they are now) and its countdown sound plays; it
+                       // stays
             };
             Kind mKind = Kind::Explode;
             std::uint32_t mId = 0;
@@ -168,20 +193,32 @@ namespace FalloutScript
             int detonate(std::uint32_t owner);
 
             /// A disarm by a character (0x9C43E0): the projectile must be one that can be disabled and not disabled
-            /// yet. The experience is the setting when it was not silent, the player did it, and the mine had not been set
-            /// off yet or would be set off by the one who disarms it.
+            /// yet. Its lights go to the disarmed ones. One that is not silent and of a mine that was set off already,
+            /// or of one that waits that the one who disarms it would set off (0x9C3930), counts: the player's
+            /// statistic of mines disarmed goes up and the player gets the experience of the setting when it is above 0
+            /// (whoever disarmed it, 0x9C457C to 0x9C45B5).
             struct Disarm
             {
                 bool mDisabled = false;
+                bool mCounted = false;
                 int mExperience = 0;
             };
-            Disarm disable(const Rules& rules, std::uint32_t id, bool silent, bool byPlayer, bool wouldTrigger);
+            Disarm disable(const Rules& rules, std::uint32_t id, bool silent, bool wouldTrigger);
 
             /// One update of `seconds` (0x9C3190 and 0x9B41B0): grows every laid projectile older, takes it away when its
             /// age runs out, sets mines off and counts the charges down; the events are those that happened.
             std::vector<Event> update(const Rules& rules, double seconds, const Surroundings& around);
 
+            /// The model of a placed reference was made (again): it shows the lights of its state, ##LightOn while it
+            /// is armed (0x9B46C0, called at the end of 0x9BDA10 at 0x9BDEDA). Returns it, none for none.
+            const Placed* modelMade(std::uint32_t reference);
+
+            /// It is no longer laid (picked up)
+            void remove(std::uint32_t id);
+
             const Placed* find(std::uint32_t id) const;
+            /// The one that is the reference of the world, none for none
+            const Placed* findReference(std::uint32_t reference) const;
             const std::vector<Placed>& all() const { return mPlaced; }
             std::size_t count() const { return mPlaced.size(); }
             void clear();
@@ -195,9 +232,13 @@ namespace FalloutScript
             std::uint32_t mNext = 1;
         };
 
-        /// (version 2 adds the flag of a blast that does no damage; version 1 loads with it off. Version 3 adds the weapon of
-        /// the attack that laid it; before it none is known.)
-        constexpr std::uint32_t explosivesSectionVersion = 3;
+        /// (version 2 adds the flag of a blast that does no damage; version 1 loads with it off. Version 3 adds the
+        /// weapon of the attack that laid it; before it none is known. Version 4 adds the time to the next blink.)
+        ///
+        /// A placed reference of a plugin is not written: nothing the executable does to it makes a change record but
+        /// its disabling or its deletion (0x9BC8F0, 0x572230), which the world keeps; the disarm and the countdown are
+        /// lost with the game (R71 section 5), and its cell lays it again when it loads.
+        constexpr std::uint32_t explosivesSectionVersion = 4;
         void writeExplosives(const Laid& laid, SaveWriter& out);
         void readExplosives(Laid& laid, SaveReader& in, std::uint32_t version);
     }

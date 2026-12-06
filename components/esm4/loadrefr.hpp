@@ -117,6 +117,7 @@ namespace ESM4
         /// Fallout, XEZN: its own encounter zone (NV extra data 0x74, 0x567D20), none when it takes its cell's
         ESM::FormId mEncounterZone;
         std::int32_t mFactionRank = -1;
+        bool mPlacedMissile = false; // read from a PMIS (a placed missile), not a REFR or a PGRE
         /// XACT: the bit 1 (use the default activation), 4 (open) and 8 (open by default) of ExtraAction (NV 0x414923)
         bool mHasActionFlags = false;
         std::uint32_t mActionFlags = 0;

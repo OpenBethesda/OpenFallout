@@ -343,6 +343,13 @@ namespace OFScript
         /// and the script of the item runs its OnAdd block. False for an object that is no item, or when the actor
         /// has no number for scripts.
         bool pickUp(const OFWorld::Ptr& item, const OFWorld::Ptr& actor);
+        /// An actor activates a placed grenade or mine (BGSProjectile's activation, 0x4FDE40): one that can be disabled
+        /// and is not yet is disarmed, else one that can be picked up goes to the actor's inventory as the weapon it
+        /// came from (falloutmines.cpp). False when it does neither.
+        bool activatePlacedProjectile(const OFWorld::Ptr& object, const OFWorld::Ptr& actor);
+        /// Whether the grab keeps off a placed grenade (FalloutScript::Grab::keepsGrenade): one that would go off and
+        /// is not disarmed; false for anything else
+        bool keepsPlacedGrenade(const OFWorld::Ptr& object);
 
         /// The player is given items out of nothing, as the AddItem of a script does (a tool of developers, to try out
         /// what needs a weapon, ammunition or armor in hand). False for a form that is no item.
@@ -2758,6 +2765,23 @@ namespace OFScript
         bool inSpaceOfLaid(const FalloutScript::Explosives::Placed& laid, const OFWorld::Ptr& ptr);
         /// The explosion of a laid projectile: what is in its radius loses health (falloutmines.cpp)
         void explodeLaid(const FalloutScript::Explosives::Placed& laid, FalloutScript::FormId cause);
+        /// A placed grenade of a plugin (PGRE) whose cell is in the scene is laid, once, and its model shows the lights
+        /// of its state (falloutmines.cpp)
+        void placedProjectileLoaded(const OFWorld::Ptr& ptr, FalloutScript::FormId reference);
+        /// Shows ##LightOn and hides ##LightOff of the model of a placed reference, or the other way (0x5726E0)
+        void showMineLights(FalloutScript::FormId reference, bool lightOn);
+        /// What a character that comes near a laid one is to it (0x9C39E0): the one that laid it, else the faction that
+        /// owns the placed reference
+        FalloutScript::Explosives::Layer layerOfLaid(
+            const FalloutScript::Explosives::Placed& laid, FalloutScript::FormId comer);
+        /// A disarm that is not silent, by the actor (0x9C43E0): the disable sound, the lights, the statistic and the
+        /// experience
+        void disarmLaid(const FalloutScript::Explosives::Placed& laid, FalloutScript::FormId actor);
+        /// What a disarm does to a placed reference: the countdown sound stops, the disable sound plays unless it is
+        /// silent, and the disarmed lights show
+        void mineDisarmed(const FalloutScript::Explosives::Placed& laid, bool silent);
+        /// The item a placed grenade becomes when it is picked up (0x574B30), 0 for none
+        FalloutScript::FormId pickedUpItemOf(FalloutScript::FormId weapon);
         /// The action of V.A.T.S. for a part of a target (falloutvatscommands.cpp)
         FalloutScript::VatsValue::Action vatsActionFor(
             const OFWorld::Ptr& target, FalloutScript::FormId weapon, int group, double distance);

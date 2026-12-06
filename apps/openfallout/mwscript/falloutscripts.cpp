@@ -1272,6 +1272,8 @@ namespace OFScript
             takeSavedChanges(reference);
             if (isCharacterOrCreature(ptr))
                 mTriggerActors.insert(reference);
+            else if (ptr.getType() == ESM4::Projectile::sRecordId)
+                placedProjectileLoaded(ptr, reference);
             const FalloutScript::FormId script = scriptOf(ptr, reference);
             if (script != 0 && mObjects.add(reference, script) != nullptr)
             {
@@ -1649,6 +1651,14 @@ namespace OFScript
 
     void FalloutScripts::applyDisabledAlone(FalloutScript::FormId reference, bool disabled)
     {
+        // A placed grenade that is disabled is no longer updated: Disable (0x574400) takes it out of its process list
+        // (0x96D470 at 0x5745CB), and Enable does not put it back (0x573F40 adds it to another, 0x5740C7)
+        if (disabled && !isDisabledNow(reference))
+        {
+            const std::lock_guard lock(mExplosivesMutex);
+            if (const FalloutScript::Explosives::Placed* laid = mLaid.findReference(reference))
+                mLaid.remove(laid->mId);
+        }
         const OFWorld::Ptr ptr = findReference(reference);
         if (ptr.isEmpty())
         {
