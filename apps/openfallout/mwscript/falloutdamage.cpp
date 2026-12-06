@@ -244,6 +244,12 @@ namespace OFScript
     void FalloutScripts::updateDamage(float frametime)
     {
         mDismemberment.newFrame();
+        // shortcut: the exe keeps a queued actor while the 3D wait test 0x5AA8C0 holds (unread: vfunc 0x10 of the 3D
+        // root, its flag 0x8000 and float +0xB8); here it is disabled on the next frame. 0x574400 refuses the player
+        // and one disabled already.
+        for (const FalloutScript::FormId actor : mActorStatus.takeDisableQueue())
+            if (actor != mPlayer && !isDisabled(actor))
+                setDisabled(actor, true);
         mDestruction.update(frametime);
         mKnocks.advance(frametime);
     }

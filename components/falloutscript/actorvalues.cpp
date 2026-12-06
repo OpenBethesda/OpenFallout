@@ -192,6 +192,15 @@ namespace FalloutScript
         return currentOf(actor, value);
     }
 
+    double ActorValues::unclamped(FormId actor, int value) const
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mEntries.find({ actor, value });
+        if (found == mEntries.end())
+            return startOf(actor, value);
+        return baseOf(actor, found->second, value) + found->second.mModifier - found->second.mDamage;
+    }
+
     void ActorValues::setBase(FormId actor, int value, double amount)
     {
         if (actor == 0 || !isValid(value))
@@ -358,7 +367,7 @@ namespace FalloutScript
                 actors.setDead(call.mReference, true);
         };
 
-        interpreter.setHandler("GetActorValue", [&values, currentOf](CallContext& call) {
+        interpreter.setHandler("GetActorValue", [&values, isPlayersProgress, progressValue](CallContext& call) {
             const int value = intArgument(call, 0);
             if (call.mReference == 0 || !ActorValues::isValid(value))
                 return 0.0;
@@ -368,7 +377,9 @@ namespace FalloutScript
                 return std::trunc(values.initial(call.mReference, value));
             if (!values.hasProcess(call.mReference))
                 return std::floor(values.base(call.mReference, value));
-            return static_cast<double>(static_cast<float>(currentOf(call, value)));
+            if (isPlayersProgress(call, value))
+                return static_cast<double>(progressValue(value));
+            return static_cast<double>(static_cast<float>(values.unclamped(call.mReference, value)));
         });
         interpreter.setHandler("GetBaseActorValue", [&values, isPlayersProgress, progressValue](CallContext& call) {
             const int value = intArgument(call, 0);

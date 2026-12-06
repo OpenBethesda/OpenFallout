@@ -153,6 +153,9 @@ namespace FalloutScript
         double permanent(FormId actor, int value) const;
         /// The permanent value minus the damage
         double current(FormId actor, int value) const;
+        /// The current value without the 0 to 100 of a skill: what GetActorValue reads (FalloutNV.exe 0x59C558 calls
+        /// the owner's vfunc 0xC, not the clamping 0x66EF50)
+        double unclamped(FormId actor, int value) const;
         /// The modifier that stays (what ModActorValue, the points of a level-up and the skill books added), not
         /// clamped
         double modifier(FormId actor, int value) const;

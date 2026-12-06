@@ -853,6 +853,22 @@ namespace
         EXPECT_EQ(setup.variable(guard, 1), 5);
     }
 
+    TEST(FalloutScriptActorValueCommandsTest, get_actor_value_reads_a_skill_past_100)
+    {
+        // 0x59C558 calls the owner's vfunc 0xC, not the clamping 0x66EF50
+        constexpr int repair = 39;
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('f', 1), callToken(OpGetActorValue, valueOnly(repair))) + end());
+        builder.variable(1, 0, "repair");
+        setup.mValues.setBase(guard, repair, 100);
+        setup.mValues.modify(guard, repair, 20);
+        setup.run(guard, builder);
+        EXPECT_EQ(setup.variable(guard, 1), 120);
+        EXPECT_EQ(setup.mValues.current(guard, repair), 100);
+    }
+
     TEST(FalloutScriptActorValueCommandsTest, fatigue_stops_at_its_floor_and_a_condition_at_nothing)
     {
         Runner setup;

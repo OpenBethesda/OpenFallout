@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <utility>
 
 #include "arguments.hpp"
 
@@ -140,6 +141,21 @@ namespace FalloutScript
         mCannibal.clear();
         mSandman.clear();
         mNoAvoidance = false;
+        mDisableQueue.clear();
+    }
+
+    void ActorStatus::queueDisable(FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        // 0x5AA6D0: one that is queued already is not added again
+        if (actor != 0 && std::find(mDisableQueue.begin(), mDisableQueue.end(), actor) == mDisableQueue.end())
+            mDisableQueue.push_back(actor);
+    }
+
+    std::vector<FormId> ActorStatus::takeDisableQueue()
+    {
+        const std::lock_guard lock(mMutex);
+        return std::exchange(mDisableQueue, {});
     }
 
     ActorOverride ActorStatus::overrideOf(FormId actor) const
@@ -602,10 +618,15 @@ namespace FalloutScript
             progress.advanceLevel();
             return 0.0;
         });
+        // The new base is the whole part of the base plus the amount, as an integer and with no floor (0x880370 floors
+        // the base, 0x5D1234 adds, 0x93A7C0 stores it)
         interpreter.setHandler("ModPCAttribute", [&values](CallContext& call) {
             const int value = intArgument(call, 0);
+            const FormId player = call.mHost.player();
             if (value >= ActorValue::strength && value <= ActorValue::luck)
-                values.addBase(call.mHost.player(), value, intArgument(call, 1), 0.0);
+                values.setBase(player, value,
+                    static_cast<double>(
+                        static_cast<int>(std::floor(values.base(player, value))) + intArgument(call, 1)));
             return 0.0;
         });
         // The race of the character is one that the player can be (the flag of its record, 0x59F610, for a character: a

@@ -107,11 +107,12 @@ namespace OFScript
 
     void FalloutScripts::disableAllActors(FalloutScript::FormId except)
     {
-        // Every actor that is looked after, but the one the command is called on, the player and those that are
-        // disabled already
+        // Every actor that is looked after, but the one the command is called on and those that are disabled already
+        // (0x5C4880-0x5C4895), is queued; the frame disables them (updateDamage). The player is queued too and the
+        // disable refuses it (0x57441F).
         for (const FalloutScript::FormId actor : mActorStatus.active())
-            if (actor != mPlayer && actor != except && !isDisabled(actor))
-                setDisabled(actor, true);
+            if (actor != except && !isDisabled(actor))
+                mActorStatus.queueDisable(actor);
     }
 
     bool FalloutScripts::isPlayableRace(FalloutScript::FormId race)

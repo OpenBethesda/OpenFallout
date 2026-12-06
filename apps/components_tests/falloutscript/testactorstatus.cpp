@@ -162,6 +162,16 @@ namespace
 
     // The movement word
 
+    TEST(FalloutScriptActorStatusTest, actors_queued_to_be_disabled_are_taken_once_and_in_order)
+    {
+        ActorStatus status;
+        status.queueDisable(raider);
+        status.queueDisable(player);
+        status.queueDisable(raider);
+        EXPECT_EQ(status.takeDisableQueue(), (std::vector<FormId>{ raider, player }));
+        EXPECT_TRUE(status.takeDisableQueue().empty());
+    }
+
     TEST(FalloutScriptActorStatusTest, is_moving_tells_the_first_direction_that_is_set)
     {
         EXPECT_EQ(FalloutScript::movingAnswer(0), 0);
@@ -825,6 +835,10 @@ namespace
         EXPECT_EQ(run.mValues.base(player, AV::strength), strength + 2);
         run.ask(OpModPCAttribute, player, { static_cast<double>(AV::luck), -1 });
         EXPECT_EQ(run.mValues.base(player, AV::luck), run.mValues.startingValue(AV::luck) - 1);
+        // The whole part of the base plus the amount, below 0 too (0x880370, 0x5D1234)
+        run.mValues.setBase(player, AV::endurance, 5.7);
+        run.ask(OpModPCAttribute, player, { static_cast<double>(AV::endurance), -8 });
+        EXPECT_EQ(run.mValues.base(player, AV::endurance), -3);
         // The values that are not attributes are left alone (the check of the executable takes 5 to 11)
         const double barter = run.mValues.base(player, AV::barter);
         run.ask(OpModPCAttribute, player, { static_cast<double>(AV::barter), 10 });

@@ -187,6 +187,11 @@ namespace FalloutScript
         std::vector<FormId> active() const;
         std::size_t activeCount() const;
 
+        /// DisableAllActors queues the actors (FalloutNV.exe 0x5AA500 into the list 0x11CACE8) and the frame disables
+        /// them later (0x5AA720, called every frame from 0x870617): what was queued, taken out of the queue
+        void queueDisable(FormId actor);
+        std::vector<FormId> takeDisableQueue();
+
     private:
         /// Sets one flag of the overrides of the actor, holding the lock for all of it
         void editOverride(FormId actor, bool ActorOverride::*flag, bool on);
@@ -197,6 +202,7 @@ namespace FalloutScript
         std::set<FormId> mCannibal;
         std::set<FormId> mSandman;
         bool mNoAvoidance = false;
+        std::vector<FormId> mDisableQueue;
     };
 
     /// The section of a saved game that holds the overrides
