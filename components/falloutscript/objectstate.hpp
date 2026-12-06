@@ -34,6 +34,10 @@ namespace FalloutScript
         virtual bool recordCellPublic(FormId cell) = 0;
         /// Whether the record of the character or creature makes it a ghost
         virtual bool recordGhost(FormId /*actor*/) { return false; }
+        /// Whether the cell carries flag 0x40, "opened by its owner": UnLock with a second number above 0 sets it and
+        /// Lock with one clears it, on the door's cell and its teleport partner's cell when they have an owner
+        /// (FalloutNV.exe 0x5CC193-0x5CC1B3, 0x5CC0A7-0x5CC0C7 -> 0x43A210 -> 0x544390). The host keeps it.
+        virtual bool cellOpenedByOwner(FormId /*cell*/) { return false; }
     };
 
     /// What scripts mark: whose a thing is, which characters crime does not touch, which are ghosts, which things the
@@ -65,6 +69,8 @@ namespace FalloutScript
         void setCellOwner(FormId cell, FormId owner);
         bool cellPublic(FormId cell);
         void setCellPublic(FormId cell, bool isPublic);
+        /// What the host says of flag 0x40 of the cell (ObjectStateRecords::cellOpenedByOwner)
+        bool cellOpenedByOwner(FormId cell) { return mRecords.cellOpenedByOwner(cell); }
 
         bool ignoresCrime(FormId actor);
         void setIgnoresCrime(FormId actor, bool ignores);

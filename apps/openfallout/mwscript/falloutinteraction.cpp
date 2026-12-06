@@ -189,6 +189,32 @@ namespace OFScript
         return cellOwnerOf(cell).mForm;
     }
 
+    void FalloutScripts::setOpenedByOwner(FalloutScript::FormId door, bool opened)
+    {
+        // 0x43A210, only for a door that leads somewhere (0x568E50): the partner's cell (0x43A2B0) and then the door's
+        // own (0x8D6F30), each only when it has an owner (0x546A40); 0x544390 sets or clears flag 0x40
+        const ESM4::Reference* placed = mStore.get<ESM4::Reference>().search(worldIdOf(door));
+        if (placed == nullptr || placed->mDoor.destDoor.isZeroOrUnset())
+            return;
+        for (const FalloutScript::FormId reference : { placed->mDoor.destDoor.toUint32(), door })
+        {
+            const FalloutScript::FormId cell = cellOf(reference);
+            if (cell == 0 || cellOwnerOf(mStore.get<ESM4::Cell>().search(ESM::FormId::fromUint32(cell))).mForm == 0)
+                continue;
+            const std::lock_guard lock(mOpenedByOwnerMutex);
+            if (opened)
+                mOpenedByOwner.insert(cell);
+            else
+                mOpenedByOwner.erase(cell);
+        }
+    }
+
+    bool FalloutScripts::cellOpenedByOwner(FalloutScript::FormId cell)
+    {
+        const std::lock_guard lock(mOpenedByOwnerMutex);
+        return mOpenedByOwner.count(cell) != 0;
+    }
+
     FalloutScript::NavMeshDoors::Owner FalloutScripts::cellOwnerOf(const ESM4::Cell* cell)
     {
         // 0x546A40 and 0x546AC0: a cell's owner (its own, else its zone's) with the rank of the cell (-1 is 0)

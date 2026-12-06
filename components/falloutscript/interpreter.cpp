@@ -144,6 +144,15 @@ namespace FalloutScript
         mHandlers[opcode] = std::move(handler);
     }
 
+    Handler Interpreter::handler(std::string_view name) const
+    {
+        const CommandInfo* command = mCommands.find(name);
+        if (command == nullptr)
+            return {};
+        const auto found = mHandlers.find(command->mOpcode);
+        return found != mHandlers.end() ? found->second : Handler();
+    }
+
     std::string Interpreter::takeMissingSummary()
     {
         std::vector<std::pair<std::uint64_t, std::uint16_t>> hits;

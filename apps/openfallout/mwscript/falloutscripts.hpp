@@ -2366,6 +2366,9 @@ namespace OFScript
         const ESM4::EncounterZone* zoneOfCell(const ESM4::Cell* cell);
         FalloutScript::NavMeshDoors::Owner ownerOf(FalloutScript::FormId form, int rank);
         FalloutScript::NavMeshDoors::Owner cellOwnerOf(const ESM4::Cell* cell);
+        /// Lock (false) and UnLock (true) with a second number above 0, on a door
+        void setOpenedByOwner(FalloutScript::FormId door, bool opened);
+        bool cellOpenedByOwner(FalloutScript::FormId cell) override;
         /// The owner RemoveAllItems stamps on what it moves from `source` (NV 0x4CE783 to 0x4CE7D4, 0x567790), 0 for
         /// none
         FalloutScript::FormId stampOwnerOf(FalloutScript::FormId source);
@@ -3282,6 +3285,10 @@ namespace OFScript
         /// whichever thread they run on
         std::map<FalloutScript::FormId, double> mScales;
         std::mutex mScalesMutex;
+        /// The cells whose flag 0x40 ("opened by owner") Lock and UnLock changed (NV 0x544390); the loader clears it
+        /// (0x542BE8), so a cell starts without it
+        std::mutex mOpenedByOwnerMutex;
+        std::set<FalloutScript::FormId> mOpenedByOwner;
         /// GetInCell's one kept answer (NV 0x11CAAF4: the reference, the cell asked and the answer)
         std::mutex mInCellMutex;
         std::pair<FalloutScript::FormId, FalloutScript::FormId> mInCellAsked;

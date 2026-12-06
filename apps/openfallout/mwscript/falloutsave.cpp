@@ -1228,6 +1228,24 @@ namespace OFScript
             "furniture", 1, [this](FalloutScript::SaveWriter& out) { Access::writeFurniture(*this, out); },
             [this](
                 FalloutScript::SaveReader& in, std::uint32_t version) { Access::readFurniture(*this, in, version); });
+        // The cells that Lock and UnLock marked "opened by owner" (a save of before has none)
+        section(
+            "openedbyowner", 1,
+            [this](FalloutScript::SaveWriter& out) {
+                const std::lock_guard lock(mOpenedByOwnerMutex);
+                out.count(mOpenedByOwner.size());
+                for (const FalloutScript::FormId cell : mOpenedByOwner)
+                    out.form(cell);
+            },
+            [this](FalloutScript::SaveReader& in, std::uint32_t) {
+                std::set<FalloutScript::FormId> cells;
+                const std::size_t count = in.count(4);
+                for (std::size_t i = 0; i < count; ++i)
+                    if (const std::optional<FalloutScript::FormId> cell = in.form())
+                        cells.insert(*cell);
+                const std::lock_guard lock(mOpenedByOwnerMutex);
+                mOpenedByOwner = std::move(cells);
+            });
         section(
             "characters", 1, [this](FalloutScript::SaveWriter& out) { Access::writeCharacters(*this, out); },
             [this](

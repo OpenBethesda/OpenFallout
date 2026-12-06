@@ -345,6 +345,19 @@ namespace OFScript
             return 0.0;
         });
         FalloutScript::addReferenceStateCommands(mInterpreter, mReferenceState);
+        // NV 0x5CC0A7 and 0x5CC193: Lock and UnLock with a second number above 0 clear and set the cells' "opened by
+        // owner" flag of a teleport door
+        for (const bool opens : { false, true })
+        {
+            const char* name = opens ? "UnLock" : "Lock";
+            mInterpreter.setHandler(
+                name, [this, opens, done = mInterpreter.handler(name)](FalloutScript::CallContext& call) {
+                    const double result = done ? done(call) : 0.0;
+                    if (call.mReference != 0 && call.mArguments.size() > 1 && FalloutScript::intArgument(call, 1) > 0)
+                        setOpenedByOwner(call.mReference, opens);
+                    return result;
+                });
+        }
         FalloutScript::addReputationCommands(mInterpreter, mReputation,
             [this](const FalloutScript::Reputation::Bump& bump) { reputationChanged(bump); });
         FalloutScript::addObjectStateCommands(mInterpreter, mObjectState, *this);
@@ -833,6 +846,10 @@ namespace OFScript
             const std::lock_guard lock(mInCellMutex);
             mInCellAsked = {};
             mInCellAnswer = false;
+        }
+        {
+            const std::lock_guard lock(mOpenedByOwnerMutex);
+            mOpenedByOwner.clear();
         }
         mSneakingLogged = false;
         {
