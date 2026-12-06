@@ -255,7 +255,15 @@ namespace FalloutScript
         if (growsWithDamage(value))
             entry.mDamage = std::min(bounded(entry.mDamage - bounded(amount)), 0.0);
         else
+        {
+            // The conditions of the head and limbs (flag 0x20) lose no more than their base less the damage they hold
+            // (0x66EEA0: the base, slot 1, plus the damage list of the process, 0x8B0D70)
+            const double left = baseOf(actor, entry, value) - entry.mDamage;
+            if (value >= ActorValue::firstCondition && value <= ActorValue::lastCondition && amount > 0
+                && left < amount)
+                amount = left;
             entry.mDamage = std::max(bounded(entry.mDamage + bounded(amount)), 0.0);
+        }
     }
 
     void ActorValues::restore(FormId actor, int value, double amount)
@@ -291,6 +299,25 @@ namespace FalloutScript
             entry.mModifier = 0;
     }
 
+    double ActorValues::initial(FormId actor, int value) const
+    {
+        const std::lock_guard lock(mMutex);
+        return startOf(actor, value);
+    }
+
+    void ActorValues::clearActor(FormId actor, bool keepDamage)
+    {
+        const std::lock_guard lock(mMutex);
+        for (auto it = mEntries.lower_bound({ actor, std::numeric_limits<int>::min() });
+             it != mEntries.end() && it->first.first == actor; ++it)
+        {
+            it->second.mBase.reset();
+            it->second.mModifier = 0;
+            if (!keepDamage)
+                it->second.mDamage = 0;
+        }
+    }
+
     std::optional<int> ActorValues::levelOf(FormId actor, int playerLevel) const
     {
         int level = 0;
@@ -323,15 +350,25 @@ namespace FalloutScript
         };
         // A health that a command sets below a point kills as damage does (rule D1: the executables kill below 1.0,
         // whatever lowered it), unless the character is one that falls (an essential one)
+        // The death routine 0x89D900 leaves alone a child that is not the player (0x89D961-0x89D985)
         const auto healthChanged = [&values, &actors](CallContext& call, int value) {
             if (value == ActorValue::health && !actors.isDead(call.mReference)
-                && outOfHealth(values.current(call.mReference, value)) && !actors.falls(call.mReference))
+                && outOfHealth(values.current(call.mReference, value)) && !actors.falls(call.mReference)
+                && !(values.isChild(call.mReference) && call.mReference != call.mHost.player()))
                 actors.setDead(call.mReference, true);
         };
 
-        interpreter.setHandler("GetActorValue", [currentOf](CallContext& call) {
+        interpreter.setHandler("GetActorValue", [&values, currentOf](CallContext& call) {
             const int value = intArgument(call, 0);
-            return call.mReference != 0 && ActorValues::isValid(value) ? currentOf(call, value) : 0.0;
+            if (call.mReference == 0 || !ActorValues::isValid(value))
+                return 0.0;
+            // A disabled actor reads the integer of its record (0x59C533-0x59C582), one with no process its base as a
+            // whole number (0x8805FC, 0x880644-0x880657); the value of the process is a float (0x59C55D)
+            if (values.isDisabled(call.mReference))
+                return std::trunc(values.initial(call.mReference, value));
+            if (!values.hasProcess(call.mReference))
+                return std::floor(values.base(call.mReference, value));
+            return static_cast<double>(static_cast<float>(currentOf(call, value)));
         });
         interpreter.setHandler("GetBaseActorValue", [&values, isPlayersProgress, progressValue](CallContext& call) {
             const int value = intArgument(call, 0);
@@ -369,8 +406,11 @@ namespace FalloutScript
                 || aiValueChoices(value))
                 return 0.0;
             const auto guard = healthGuard(value);
-            values.modify(call.mReference, value, whole(argument(call, 1)));
-            healthChanged(call, value);
+            const int amount = whole(argument(call, 1));
+            values.modify(call.mReference, value, amount);
+            // Only a loss of health asks whether the actor dies (0x880D2F)
+            if (amount < 0)
+                healthChanged(call, value);
             return 0.0;
         });
         interpreter.setHandler("ForceActorValue", [&values, healthGuard, healthChanged](CallContext& call) {
@@ -385,15 +425,27 @@ namespace FalloutScript
         });
         // A negative amount damages as much as a positive one (0x5be015 fabs, 0x5be01d fchs); the AI values take
         // no damage (0x88117f)
-        interpreter.setHandler("DamageActorValue", [&values, &actors](CallContext& call) {
+        interpreter.setHandler("DamageActorValue", [&values, &actors, healthChanged](CallContext& call) {
             const int value = intArgument(call, 0);
             if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value)
                 || aiValueChoices(value))
                 return 0.0;
             // The values with flag 0x200 (RadiationRads, the needs) take the amount with its sign (0x5be00c), which
             // raises them (ActorValues::damage)
-            const double amount
+            double amount
                 = growsWithDamage(value) ? argument(call, 1) : std::fabs(static_cast<float>(argument(call, 1)));
+            if (value == ActorValue::fatigue && amount > 0)
+            {
+                // New Vegas stops the fatigue at fMinFatigue (0x8811E0-0x881243): no change once it is there, and no
+                // more than down to it. Fallout 3 has neither the setting nor the floor (0x6F5330).
+                if (const std::optional<double> floor = values.minFatigue())
+                {
+                    const double now = values.current(call.mReference, value);
+                    if (now <= *floor)
+                        return 0.0;
+                    amount = std::min(amount, now - *floor);
+                }
+            }
             if (value != ActorValue::health)
             {
                 values.damage(call.mReference, value, amount);
@@ -401,10 +453,11 @@ namespace FalloutScript
             }
             // No blow comes between the damage to the health and the death or fall that follows
             const auto transitions = actors.holdTransitions();
-            values.damage(call.mReference, value, amount);
-            // A character with no health left is dead, unless it is one that falls (an essential one)
-            if (outOfHealth(values.current(call.mReference, value)) && !actors.falls(call.mReference))
-                actors.setDead(call.mReference, true);
+            // The health of a child takes no damage: only the reaction 0x898650 runs (0x5BDFAF-0x5BDFE9), whose death
+            // routine passes over any child but the player
+            if (!values.isChild(call.mReference))
+                values.damage(call.mReference, value, amount);
+            healthChanged(call, value);
             return 0.0;
         });
         // A negative amount restores as much as a positive one (0x5be121-0x5be13c); restoring stops at no damage
@@ -442,13 +495,29 @@ namespace FalloutScript
                 values.restore(call.mReference, condition, 999);
             return 0.0;
         });
-        // The health comes back only when the argument is 1 (0x5be660 `cmp [arg], 1; sete`, passed to 0x89f780)
-        interpreter.setHandler("ResurrectActor", [&values, &actors](CallContext& call) {
+        // 0x89F780 with the argument 1 (0x5BE660 `cmp [arg], 1; sete`) and the 3D loaded: the health goes to the base
+        // as a whole number through the damage path (0x89F861-0x89F8C5). Otherwise every value set, every modifier and,
+        // but for the player, the damage of the actor are forgotten (0x89F944-0x89FA2A).
+        interpreter.setHandler("ResurrectActor", [&values, &actors, healthChanged](CallContext& call) {
+            if (call.mReference == 0)
+                return 0.0;
             // Alive again and with its health back in one step: no blow comes in between
             const auto transitions = actors.holdTransitions();
             actors.revive(call.mReference);
-            if (intArgument(call, 0) == 1)
-                values.heal(call.mReference, ActorValue::health);
+            if (intArgument(call, 0) == 1 && values.has3D(call.mReference))
+            {
+                const double change = std::floor(values.base(call.mReference, ActorValue::health))
+                    - values.current(call.mReference, ActorValue::health);
+                if (change >= 0)
+                    values.restore(call.mReference, ActorValue::health, change);
+                else
+                {
+                    values.damage(call.mReference, ActorValue::health, -change);
+                    healthChanged(call, ActorValue::health);
+                }
+            }
+            else
+                values.clearActor(call.mReference, call.mReference == call.mHost.player());
             return 0.0;
         });
         // The level of the player follows its experience; that of anyone else is the one its record gives (the level of
