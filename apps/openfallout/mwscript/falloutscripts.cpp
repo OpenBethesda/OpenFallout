@@ -829,6 +829,11 @@ namespace OFScript
         mPendingEnabledLoad.clear();
         mPendingMoves.clear();
         mRelocations.clear();
+        {
+            const std::lock_guard lock(mInCellMutex);
+            mInCellAsked = {};
+            mInCellAnswer = false;
+        }
         mSneakingLogged = false;
         {
             const std::lock_guard lock(mScalesMutex);
@@ -1073,6 +1078,10 @@ namespace OFScript
             {
                 if (mHost.mLaw)
                     mHost.mLaw->frameEnded();
+                // 0x5A38E0 (0x86F68C) forgets GetInCell's kept answer
+                const std::lock_guard lock(mHost.mInCellMutex);
+                mHost.mInCellAsked = {};
+                mHost.mInCellAnswer = false;
             }
         } frameEnd{ *this };
         updateTriggerFeel();
@@ -6593,6 +6602,18 @@ namespace OFScript
 
     bool FalloutScripts::inCell(FalloutScript::FormId reference, FalloutScript::FormId cell)
     {
+        // NV 0x59EFD5: the answer for the last reference and cell asked is kept and given again for the same pair, even
+        // when the reference moved meanwhile, until another pair is asked or the frame ends (0x5A38E0 from 0x86F68C)
+        const std::lock_guard lock(mInCellMutex);
+        if (mInCellAsked == std::make_pair(reference, cell))
+            return mInCellAnswer;
+        mInCellAsked = { reference, cell };
+        mInCellAnswer = cellNameMatches(reference, cell);
+        return mInCellAnswer;
+    }
+
+    bool FalloutScripts::cellNameMatches(FalloutScript::FormId reference, FalloutScript::FormId cell)
+    {
         const FalloutScript::FormId here = cellOf(reference);
         if (here == 0 || cell == 0)
             return false;
@@ -6804,10 +6825,11 @@ namespace OFScript
         if (reference != mPlayer)
         {
             // 0x5CCD8F: angle X 0 and the marker's Z, only when the marker's cell is loaded; the player takes the
-            // marker's X and Z (0x5CCC5D). shortcut: an unloaded cell leaves the angles as they are, where NV gives a
-            // character angle X FLT_MAX (0x5CCE1B); upgrade when the reader of that value is known (R70).
+            // marker's X and Z (0x5CCC5D). With the cell not loaded an actor (vfunc 0xFC) gets X FLT_MAX (0x5CCE1B),
+            // which becomes 0 when its process is made (0x8820BB, 0x575770); anything else keeps its angles. The
+            // placing that follows there (0x881860) is not read.
             move.mWhere.mAngle[0] = 0.f;
-            move.mLoadedOnly = Move::AngleX | Move::AngleZ;
+            move.mLoadedOnly = isActor(reference) ? Move::AngleZ : Move::AngleX | Move::AngleZ;
             move.mLoadedPlace = to;
             move.mFadeIn = true;
         }

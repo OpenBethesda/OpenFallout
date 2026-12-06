@@ -2984,6 +2984,8 @@ namespace OFScript
             const std::array<double, 3>& offset, Move& move);
         /// Moves the object now. An object that is not in a loaded cell is moved when its cell is loaded.
         void applyMove(FalloutScript::FormId reference, const Move& move);
+        /// GetInCell without the kept answer (NV 0x59F004 to 0x59F063)
+        bool cellNameMatches(FalloutScript::FormId reference, FalloutScript::FormId cell);
         /// Puts the object at the place at the start of the next frame, and until then the script that asked sees it
         /// there even if it runs on another thread
         void askForMove(FalloutScript::FormId reference, const Move& move);
@@ -3257,6 +3259,10 @@ namespace OFScript
         /// whichever thread they run on
         std::map<FalloutScript::FormId, double> mScales;
         std::mutex mScalesMutex;
+        /// GetInCell's one kept answer (NV 0x11CAAF4: the reference, the cell asked and the answer)
+        std::mutex mInCellMutex;
+        std::pair<FalloutScript::FormId, FalloutScript::FormId> mInCellAsked;
+        bool mInCellAnswer = false;
         /// The objects PlaceAtMe made. Scripts name one by a number of its own (0xFF and a counter, as the games do),
         /// which is not the id the world gave it. An object that is asked for waits for the start of the next frame.
         std::map<FalloutScript::FormId, MadeObject> mPendingMade;
