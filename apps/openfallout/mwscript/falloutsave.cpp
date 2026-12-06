@@ -1350,6 +1350,7 @@ namespace OFScript
             reader.skipRecord();
             return;
         }
+        mSaveLoadedThisRun = true;
         const std::string name = reader.getHNString("NAME");
         std::uint32_t version = 0;
         reader.getHNT(version, "VERS");

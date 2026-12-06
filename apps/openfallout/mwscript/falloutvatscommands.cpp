@@ -290,13 +290,10 @@ namespace OFScript
             return 0.0;
         });
 
-        // EssentialDeathReload: the game offers to go back to the last save (what the death of an essential character does
-        // in the executable's story scripts)
-        mInterpreter.setHandler("EssentialDeathReload", [this](FalloutScript::CallContext&) {
-            runOnMainThread([] {
-                if (OFBase::StateManager* states = OFBase::Environment::get().getStateManager())
-                    states->askLoadRecent();
-            });
+        // EssentialDeathReload text (NV 0x5B4550): a box, and the start menu or the main menu after it; the result is
+        // left as it was
+        mInterpreter.setHandler("EssentialDeathReload", [this](FalloutScript::CallContext& call) {
+            essentialDeathReload(call.mArguments.empty() ? std::string() : call.mArguments.front().mText);
             return 0.0;
         });
     }

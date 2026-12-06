@@ -93,6 +93,7 @@
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/soundmanager.hpp"
+#include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwclass/esm4base.hpp"
@@ -2003,6 +2004,33 @@ namespace OFScript
         });
     }
 
+    void FalloutScripts::essentialDeathReload(const std::string& text)
+    {
+        MessageBox box;
+        box.mPlainText = text;
+        box.mText = escapeTags(text);
+        box.mBody = text;
+        // One button, the setting sOk (0x11D38B8), no time (0x5B45A8 to 0x5B460C)
+        const std::string ok = gameSettingText("sOk");
+        if (!ok.empty())
+        {
+            box.mButtons.push_back(escapeTags(ok));
+            box.mPlainButtons.push_back(ok);
+            box.mNumbers.push_back(0);
+        }
+        box.mOnClosed = [this] {
+            if (mSaveLoadedThisRun)
+                OFBase::Environment::get().getWindowManager()->pushGuiMode(OFGui::GM_MainMenu);
+            else
+                OFBase::Environment::get().getStateManager()->endGame();
+        };
+        ++mMessageBoxCount;
+        runOnMainThread([this, box = std::move(box)]() mutable {
+            mMessageQueue.push_back(std::move(box));
+            updateMessageBoxes();
+        });
+    }
+
     void FalloutScripts::showNotice(const std::string& text, double seconds)
     {
         if (text.empty())
@@ -2117,11 +2145,14 @@ namespace OFScript
                 const std::lock_guard lock(mOpenMessageMutex);
                 mOpenMessage.reset();
             }
+            const std::function<void()> onClosed = std::exchange(mOpenOnClosed, {});
             if (pressed >= 0 && static_cast<std::size_t>(pressed) < mOpenNumbers.size())
             {
                 const int number = mOpenNumbers[static_cast<std::size_t>(pressed)];
                 mAnswer.picked(mOpenOwner, number);
                 Log(Debug::Info) << "Message button: " << number;
+                if (onClosed)
+                    onClosed();
             }
             mOpenNumbers.clear();
             mOpenOwner = 0;
@@ -2142,6 +2173,7 @@ namespace OFScript
         }
         mOpenNumbers = box.mNumbers;
         mOpenOwner = box.mOwner;
+        mOpenOnClosed = std::move(box.mOnClosed);
         // A script that says it draws the boxes (and said it a moment ago) has this one; otherwise the window
         // manager's window is made for it, and a script that draws is told so (OpenMessage::mLua)
         const bool byLua = luaClaimIsFresh(1000);

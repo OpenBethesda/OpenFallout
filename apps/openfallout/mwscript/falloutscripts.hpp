@@ -3061,6 +3061,9 @@ namespace OFScript
             double mTime = 0;
             /// The one who showed it, who gets the button that is picked
             FalloutScript::FormId mOwner = 0;
+            /// Run when a button of it is picked (the callback of NV 0x703E80, EssentialDeathReload's
+            /// 0x95EE60/0x95EE70)
+            std::function<void()> mOnClosed;
         };
         /// Shows the next message box when none is open and takes what the player picked in the one that was (the
         /// thread of the frame only)
@@ -3218,6 +3221,15 @@ namespace OFScript
         /// frame only); `mLuaPressed` is the button it picked (counted from 0), -1 for none yet
         bool mOpenByLua = false;
         MessageBox mOpenBox;
+        /// A save was loaded since the program started (NV [0x11DE45C]+0x1C4, set by the load path 0x8571C7 and never
+        /// cleared): what EssentialDeathReload's box does when it is closed goes by it
+        bool mSaveLoadedThisRun = false;
+        /// EssentialDeathReload (NV 0x5B4550): a box with the text and the button sOk, and when it is closed the start
+        /// menu (a save was loaded, 0x95EE60 -> 0x7CB7D0) or the end of the game for the main menu (none was,
+        /// 0x95EE70 -> Main+2, 0x8774A0); no save is loaded here
+        void essentialDeathReload(const std::string& text);
+        /// What the open box runs when a button of it is picked
+        std::function<void()> mOpenOnClosed;
         std::atomic<bool> mMessagesDrawnByLua{ false };
         /// When Lua last said it draws them (milliseconds of the steady clock): a script that has stopped (the game
         /// was left, another was loaded) no longer draws, and the next box is the window manager's

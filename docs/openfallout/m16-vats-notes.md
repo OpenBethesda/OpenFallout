@@ -182,8 +182,9 @@ How the port lays and updates them (a choice, no model of the projectile exists 
   damage threshold stops (the threshold over 30, at most 0.99). The port answers the threat of the actor in the argument over
   the threat of the actor the command is called on. Which of the two is on top was not read: this is a choice.
 * ForceTakeCover: accepted and does nothing (the AI has no cover); a stand-in.
-* EssentialDeathReload: asks the state manager whether to go back to the last save (what the death menu does), on the thread
-  of the frame.
+* EssentialDeathReload (NV 0x5B4550): shows a box with the text and one button, the setting sOk. When it is closed, the start
+  menu opens if a save has been loaded since the program started (0x95EE60), and otherwise the game ends for the main menu
+  (0x95EE70). It never loads a save itself.
 * GetPlantedExplosive: answers 0 (a laid explosive of the port has no reference); the vtable function it calls on the actor's
   process (+0x388) was not read; a stand-in.
 
