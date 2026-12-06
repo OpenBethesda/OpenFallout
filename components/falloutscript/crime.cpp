@@ -1122,7 +1122,8 @@ namespace FalloutScript
                 return false;
             const FormId cell = world.cellOf(actor);
             const FormId owner = cell != 0 ? objects.cellOwner(cell) : 0;
-            if (owner == 0 || objects.cellPublic(cell) || world.cellOwnedThroughGlobal(cell) || world.isCreature(actor))
+            if (owner == 0 || objects.cellPublic(cell) || objects.cellOpenedByOwner(cell)
+                || world.cellOwnedThroughGlobal(cell) || world.isCreature(actor))
                 return false;
             if (!world.isFaction(owner))
                 return owner != world.ownerForm(actor);

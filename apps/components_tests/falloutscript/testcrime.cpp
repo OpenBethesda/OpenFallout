@@ -50,6 +50,8 @@ namespace
         FormId recordOwner(FormId) override { return 0; }
         FormId recordCellOwner(FormId) override { return 0; }
         bool recordCellPublic(FormId) override { return false; }
+        std::set<FormId> mOpened;
+        bool cellOpenedByOwner(FormId id) override { return mOpened.count(id) != 0; }
     };
 
     class FakeRecords : public FalloutScript::LawRecords
@@ -1193,6 +1195,10 @@ namespace
         world.mGlobalCells.insert(cell);
         EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
         world.mGlobalCells.clear();
+        // Nor a cell its owner opened (flag 0x40, 0x5443E0)
+        run.mFixture.mObjectRecords.mOpened.insert(cell);
+        EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
+        run.mFixture.mObjectRecords.mOpened.clear();
         world.mCreatures.insert(raider);
         EXPECT_EQ(run.call(OpIsTrespassing, raider), 0.0);
         world.mCreatures.clear();
