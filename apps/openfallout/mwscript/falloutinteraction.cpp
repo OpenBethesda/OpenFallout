@@ -173,9 +173,9 @@ namespace OFScript
         namespace NavMeshDoors = FalloutScript::NavMeshDoors;
         NavMeshDoors::DoorLock lock;
         // 0x569160: its own lock (from its record, or one a script gave it), else its teleport partner's
-        const ESM4::Reference* locked = placed.mIsLocked || mReferenceState.isLocked(reference) ? &placed
-            : partner != nullptr && partner->mIsLocked                                          ? partner
-                                                                                                : nullptr;
+        const ESM4::Reference* locked = placed.mIsLocked || mReferenceState.isLocked(reference)               ? &placed
+            : partner != nullptr && (partner->mIsLocked || mReferenceState.isLocked(partner->mId.toUint32())) ? partner
+                                                                                                              : nullptr;
         lock.mHasLock = locked != nullptr;
         if (locked != nullptr)
         {

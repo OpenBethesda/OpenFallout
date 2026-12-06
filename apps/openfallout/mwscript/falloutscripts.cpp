@@ -7388,10 +7388,12 @@ namespace OFScript
         return settings;
     }
 
-    bool FalloutScripts::isAshPile(const OFWorld::Ptr& ptr)
+    bool FalloutScripts::isAshPile(const OFWorld::Ptr& ptr) const
     {
+        // The forms of the game's master, with the index the load order gave it
         const ESM::RefId& base = ptr.getCellRef().getRefId();
-        return base == ESM::RefId(ESM::FormId::fromUint32(0x1B)) || base == ESM::RefId(ESM::FormId::fromUint32(0x22));
+        return base == ESM::RefId(ESM::FormId::fromUint32(masterForm(0x1B)))
+            || base == ESM::RefId(ESM::FormId::fromUint32(masterForm(0x22)));
     }
 
     void FalloutScripts::playerGrabbed(const OFWorld::Ptr& ref, float distance)

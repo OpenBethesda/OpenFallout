@@ -272,6 +272,10 @@ namespace OFWorld
             }
         }
 
+        /// One sequence for the three kinds of references (REFR, ACHR, ACRE), which a cell's group mixes: a counter
+        /// outside the template, which each kind of record would otherwise have its own of
+        inline static std::uint64_t sReferenceSequence = 0;
+
         template <typename T>
         static bool typedReadRecordESM4(ESM4::Reader& reader, Store<T>& store)
         {
@@ -289,9 +293,7 @@ namespace OFWorld
                         value.load(reader);
                         if constexpr (std::is_base_of_v<ESM4RefsStore<T>, Store<T>>)
                         {
-                            // one sequence for the three kinds of references, which a cell's group mixes
-                            static std::uint64_t sequence = 0;
-                            store.noteFile(value.mId, ++sequence, reader.isMasterFile());
+                            store.noteFile(value.mId, ++sReferenceSequence, reader.isMasterFile());
                         }
                         if constexpr (std::is_same_v<T, ESM4::Cell>)
                             store.noteFromMasterFile(value.mId, reader.isMasterFile());

@@ -140,8 +140,10 @@ namespace FalloutScript::NavMeshSearch
     {
         // The square of the grid (NV 0x69D370): none outside the box of the grid, the last one on the far sides
         const Grid& grid = mesh.mGrid;
+        // (a plugin's grid with squares that are not of a positive size is no grid: the index would go below 0)
         if (grid.mDivisor == 0 || grid.mCells.size() != std::size_t(grid.mDivisor) * grid.mDivisor
-            || point[0] < grid.mMin[0] || point[0] > grid.mMax[0] || point[1] < grid.mMin[1] || point[1] > grid.mMax[1])
+            || !(grid.mCellX > 0.f) || !(grid.mCellY > 0.f) || !(point[0] >= grid.mMin[0])
+            || !(point[0] <= grid.mMax[0]) || !(point[1] >= grid.mMin[1]) || !(point[1] <= grid.mMax[1]))
             return std::nullopt;
         const auto square = [&](float offset, float size) {
             const float index = std::floor(offset / size);
@@ -215,8 +217,8 @@ namespace FalloutScript::NavMeshSearch
         };
         const Grid& grid = mesh.mGrid;
         const bool inGrid = grid.mDivisor != 0 && grid.mCells.size() == std::size_t(grid.mDivisor) * grid.mDivisor
-            && point[0] >= grid.mMin[0] && point[0] <= grid.mMax[0] && point[1] >= grid.mMin[1]
-            && point[1] <= grid.mMax[1];
+            && grid.mCellX > 0.f && grid.mCellY > 0.f && point[0] >= grid.mMin[0] && point[0] <= grid.mMax[0]
+            && point[1] >= grid.mMin[1] && point[1] <= grid.mMax[1];
         if (inGrid)
         {
             const auto square = [&](float offset, float size) {

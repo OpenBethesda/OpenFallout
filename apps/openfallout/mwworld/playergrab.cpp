@@ -78,7 +78,7 @@ namespace OFWorld
 
         FalloutScript::Grab::Candidate candidate;
         candidate.mFound = true;
-        candidate.mAshPile = OFScript::FalloutScripts::isAshPile(ref);
+        candidate.mAshPile = scripts->isAshPile(ref);
         candidate.mHas3D
             = ref.getRefData().getBaseNode() != nullptr && ref.getRefData().isEnabled() && !ref.mRef->isDeleted();
         // An actor's body is its ragdoll (a body that is down); the bones of one that stands are not moved by Havok

@@ -276,7 +276,10 @@ namespace
         mesh.mTriangles[0].mFlags |= Flag_Covered;
         EXPECT_EQ(triangleAt(mesh, { 70.f, 20.f, 40.f }), std::optional<std::uint16_t>(2));
         EXPECT_EQ(heightAbove(mesh, 2, { 70.f, 20.f, 10.f }), std::optional<float>(90.f));
-        EXPECT_EQ(heightAbove(mesh, 1, { 70.f, 20.f, 10.f }), std::nullopt);
+        EXPECT_EQ(heightAbove(mesh, 1, { 70.f, 20.f, 10.f }),
+            std::nullopt); // A grid whose squares are not of a positive size is no grid (a broken plugin)
+        mesh.mGrid.mCellX = -100.f;
+        EXPECT_EQ(triangleAt(mesh, { 70.f, 20.f, 40.f }), std::nullopt);
     }
 
     TEST(FalloutScriptNavMeshSearchTest, a_point_off_the_mesh_is_moved_onto_the_nearest_triangle)

@@ -1219,9 +1219,8 @@ namespace OFRender
         mObjectRoot->accept(find);
         if (find.mFoundNode == nullptr || find.mFoundNode->getParentalNodePaths().empty())
             return std::nullopt;
-        osg::NodePath path = find.mFoundNode->getParentalNodePaths().front();
-        path.push_back(find.mFoundNode);
-        return osg::computeLocalToWorld(path).getTrans();
+        // The parental path ends at the node itself, so its own transform is in it once
+        return osg::computeLocalToWorld(find.mFoundNode->getParentalNodePaths().front()).getTrans();
     }
 
     bool FalloutActorAnimation::movementLeads() const

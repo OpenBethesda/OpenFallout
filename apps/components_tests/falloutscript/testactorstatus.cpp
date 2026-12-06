@@ -6,6 +6,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <map>
 #include <set>
 #include <utility>
@@ -505,6 +506,13 @@ namespace
         });
         // The executable asks for more than 0: an axis that lies flat is not up
         EXPECT_EQ(run.ask(OpIsFacingUp, raider), 0.0);
+        EXPECT_EQ(run.ask(OpIsLeftUp, raider), 1.0);
+        // A body with no spine bone (NaN) is up both ways (NV 0x5A078B)
+        run.mStatus.update(raider, [](ActorActivity& activity) {
+            activity.mSpineYUp = std::numeric_limits<float>::quiet_NaN();
+            activity.mSpineZUp = std::numeric_limits<float>::quiet_NaN();
+        });
+        EXPECT_EQ(run.ask(OpIsFacingUp, raider), 1.0);
         EXPECT_EQ(run.ask(OpIsLeftUp, raider), 1.0);
     }
 

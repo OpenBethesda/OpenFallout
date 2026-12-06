@@ -436,7 +436,7 @@ namespace OFScript
         FalloutScript::Grab::Settings grabSettings();
         /// Whether the base of the reference is one of the two ash piles the executable makes (forms 0x1B and 0x22,
         /// NV 0x46A7E0 and 0x46A8D3), which can not be grabbed (0x95F7F1)
-        static bool isAshPile(const OFWorld::Ptr& ptr);
+        bool isAshPile(const OFWorld::Ptr& ptr) const;
         /// The player took hold of `ref` at `distance` from the camera: its OnGrab blocks run (0x95FABC), the action 5
         /// is raised (0x95FF70), and the save keeps the hold (0x9590F0)
         void playerGrabbed(const OFWorld::Ptr& ref, float distance);
