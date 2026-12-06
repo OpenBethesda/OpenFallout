@@ -2,6 +2,7 @@
 #define GAME_MWBASE_MECHANICSMANAGER_H
 
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
@@ -107,6 +108,9 @@ namespace OFBase
         virtual void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) = 0;
         /// PlaceAtMe made the character: it fades in (NV 0x8BCD20)
         virtual void fadeInFallout(const OFWorld::Ptr& actor) = 0;
+        /// MoveToMarkerWithFade: an actor with a High process runs `move` about a second later (NV 0x8FE9E0); false
+        /// for any other actor, for which `move` is not kept
+        virtual bool fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move) = 0;
         /// The package the character follows now (unset for none)
         virtual ESM::FormId falloutPackageOf(const OFWorld::Ptr& actor) const = 0;
         virtual void setFalloutPackageDuration(const OFWorld::Ptr& actor, double hundredths) = 0;

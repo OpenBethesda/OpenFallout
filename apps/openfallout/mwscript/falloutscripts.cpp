@@ -6752,31 +6752,102 @@ namespace OFScript
         });
     }
 
-    void FalloutScripts::moveTo(
-        FalloutScript::FormId reference, FalloutScript::FormId target, const std::array<double, 3>& offset)
+    bool FalloutScripts::mayMove(FalloutScript::FormId reference, std::string_view command)
     {
+        // NV 0x572C80: what the game made in play moves; of the bases, a static only when it is one of the game's
+        // markers (0x50F9E0), and a static collection, tree, flora or furniture never (the table at 0x572D04)
+        if ((reference & 0xFF000000u) == 0xFF000000u)
+            return true;
+        ESM::FormId base;
+        if (!baseOf(reference, base) || base.isZeroOrUnset())
+            return true;
+        bool movable = true;
+        if (mStore.get<ESM4::Static>().search(base) != nullptr)
+        {
+            static constexpr std::array<FalloutScript::FormId, 14> markers{ 0x01, 0x02, 0x03, 0x05, 0x06, 0x10, 0x12,
+                0x15, 0x23, 0x24, 0x32, 0x33, 0x34, 0x3B };
+            movable = std::any_of(markers.begin(), markers.end(), [&](FalloutScript::FormId id) {
+                return base == ESM::FormId::fromUint32(masterForm(id));
+            }) || (base.toUint32() >= masterForm(0x64) && base.toUint32() <= masterForm(0x77));
+        }
+        else
+            movable = mStore.get<ESM4::StaticCollection>().search(base) == nullptr
+                && mStore.get<ESM4::Tree>().search(base) == nullptr && mStore.get<ESM4::Flora>().search(base) == nullptr
+                && mStore.get<ESM4::Furniture>().search(base) == nullptr;
+        // A refusal only logs (0x103A538)
+        if (!movable)
+            log(std::string(command) + ": " + FalloutScript::hex(reference) + " cannot be moved");
+        return movable;
+    }
+
+    bool FalloutScripts::markerMove(
+        FalloutScript::FormId reference, FalloutScript::FormId target, const std::array<double, 3>& offset, Move& move)
+    {
+        if (!mayMove(reference, "MoveToMarker"))
+            return false;
+        // 0x5CCB48: a dying or dead player is not moved (the engine has no down state of an essential player)
+        if (reference == mPlayer && mActors.isDead(mPlayer))
+            return false;
         Place from;
         Place to;
         if (!whereIs(reference, from) || !whereIs(target, to))
         {
             log("MoveToMarker: " + FalloutScript::hex(reference) + " or " + FalloutScript::hex(target)
                 + " has no place the game knows");
-            return;
+            return false;
         }
-        // Markers point somewhere, and what stands on them turns that way; a tilted marker does not tilt it
-        Move move;
+        // The offsets are plain world offsets, not turned by the marker (0x5CCC39)
         move.mWhere = to;
         move.mWhere.mPosition
             += osg::Vec3f(static_cast<float>(offset[0]), static_cast<float>(offset[1]), static_cast<float>(offset[2]));
-        move.mParts = Move::Cell | Move::PositionX | Move::PositionY | Move::PositionZ | Move::AngleZ;
+        move.mParts = Move::Cell | Move::PositionX | Move::PositionY | Move::PositionZ | Move::AngleX | Move::AngleZ;
+        if (reference != mPlayer)
+        {
+            // 0x5CCD8F: angle X 0 and the marker's Z, only when the marker's cell is loaded; the player takes the
+            // marker's X and Z (0x5CCC5D). shortcut: an unloaded cell leaves the angles as they are, where NV gives a
+            // character angle X FLT_MAX (0x5CCE1B); upgrade when the reader of that value is known (R70).
+            move.mWhere.mAngle[0] = 0.f;
+            move.mLoadedOnly = Move::AngleX | Move::AngleZ;
+            move.mLoadedPlace = to;
+            move.mFadeIn = true;
+        }
+        return true;
+    }
+
+    void FalloutScripts::moveTo(
+        FalloutScript::FormId reference, FalloutScript::FormId target, const std::array<double, 3>& offset)
+    {
+        Move move;
         // The world is not changed while scripts run
-        askForMove(reference, move);
+        if (markerMove(reference, target, offset, move))
+            askForMove(reference, move);
+    }
+
+    void FalloutScripts::moveToWithFade(
+        FalloutScript::FormId reference, FalloutScript::FormId target, const std::array<double, 3>& offset)
+    {
+        Move move;
+        if (!markerMove(reference, target, offset, move))
+            return;
+        if (reference == mPlayer)
+        {
+            askForMove(reference, move);
+            return;
+        }
+        // NV 0x5CD24B: an actor with a High process is moved about a second later (0x8FE9E0); the world decides that
+        // on the thread of the frame
+        runOnMainThread([this, reference, move] {
+            const OFWorld::Ptr ptr = findReference(reference);
+            const auto later = [this, reference, move] { queueMove(mPendingMoves, reference, move); };
+            if (ptr.isEmpty() || !OFBase::Environment::get().getMechanicsManager()->fadeOutFallout(ptr, later))
+                later();
+        });
     }
 
     void FalloutScripts::setPosition(FalloutScript::FormId reference, int axis, double value)
     {
         Place place;
-        if (axis < 0 || axis > 2 || !whereIs(reference, place))
+        if (axis < 0 || axis > 2 || !mayMove(reference, "SetPos") || !whereIs(reference, place))
             return;
         Move move;
         move.mWhere = place;
@@ -6788,7 +6859,7 @@ namespace OFScript
     void FalloutScripts::setAngle(FalloutScript::FormId reference, int axis, double radians)
     {
         Place place;
-        if (axis < 0 || axis > 2 || !whereIs(reference, place))
+        if (axis < 0 || axis > 2 || !mayMove(reference, "SetAngle") || !whereIs(reference, place))
             return;
         Move move;
         move.mWhere = place;
@@ -6898,9 +6969,17 @@ namespace OFScript
         runOnMainThread([this, reference, move] { queueMove(mPendingMoves, reference, move); });
     }
 
-    void FalloutScripts::applyMove(FalloutScript::FormId reference, const Move& move)
+    void FalloutScripts::applyMove(FalloutScript::FormId reference, const Move& asked)
     {
         OFBase::World* world = OFBase::Environment::get().getWorld();
+        Move move = asked;
+        if (move.mLoadedOnly != 0)
+        {
+            // NV 0x4511E0: the cell is loaded (its load state 2 to 6); this is asked before the move loads it
+            const OFWorld::CellStore* target = cellAt(move.mLoadedPlace, false);
+            if (target == nullptr || target->getState() != OFWorld::CellStore::State_Loaded)
+                move.mParts &= ~move.mLoadedOnly;
+        }
         // The parts that the script named are put on the place the object has now, not on the one it had when the
         // script asked
         Place where;
@@ -6968,6 +7047,9 @@ namespace OFScript
         world->rotateObject(moved, where.mAngle, OFBase::RotationFlag_none);
         if ((move.mParts & Move::Cell) != 0 && cls.isActor())
             mPlaced.insert(reference);
+        // NV 0x5CCECA: an actor that MoveToMarker moved fades in where it arrives
+        if (move.mFadeIn && cls.isActor())
+            OFBase::Environment::get().getMechanicsManager()->fadeInFallout(moved);
         // As the teleport of Lua does: the place a door is moved to is the one it opens and closes from
         if (cls.isDoor())
             moved.getCellRef().setPosition(moved.getRefData().getPosition());

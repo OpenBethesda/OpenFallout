@@ -185,7 +185,12 @@ namespace OFMechanics
 
     void MechanicsManager::fadeInFallout(const OFWorld::Ptr& actor)
     {
-        mFalloutActors.fadeIn(actor);
+        mFalloutActors.fadeIn(actor, mProcessLists);
+    }
+
+    bool MechanicsManager::fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move)
+    {
+        return mFalloutActors.moveAfterFade(actor, mProcessLists, std::move(move));
     }
 
     ESM::FormId MechanicsManager::falloutPackageOf(const OFWorld::Ptr& actor) const

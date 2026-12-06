@@ -2413,6 +2413,10 @@ namespace OFScript
         bool placement(FalloutScript::FormId reference, FalloutScript::Placement& result) override;
         void moveTo(FalloutScript::FormId reference, FalloutScript::FormId target,
             const std::array<double, 3>& offset) override;
+        void moveToWithFade(FalloutScript::FormId reference, FalloutScript::FormId target,
+            const std::array<double, 3>& offset) override;
+        /// Whether a script may move the reference (NV 0x572C80); a refusal is logged under the command's name
+        bool mayMove(FalloutScript::FormId reference, std::string_view command);
         void setPosition(FalloutScript::FormId reference, int axis, double value) override;
         void setAngle(FalloutScript::FormId reference, int axis, double radians) override;
         void setScale(FalloutScript::FormId reference, double scale) override;
@@ -2843,6 +2847,13 @@ namespace OFScript
             };
             Place mWhere;
             unsigned mParts = 0;
+            /// The parts that are made only when the cell of the place is loaded (NV 0x5CCD8F: the angles that
+            /// MoveToMarker gives a reference that is not the player)
+            unsigned mLoadedOnly = 0;
+            /// The place whose cell must be loaded for them: the marker's, without the offsets
+            Place mLoadedPlace;
+            /// MoveToMarker: an actor with a High process fades in where it arrives (NV 0x5CCECA, 0x8BCD20)
+            bool mFadeIn = false;
 
             /// The place with the parts of the move made
             Place applyTo(Place place) const
@@ -2863,6 +2874,10 @@ namespace OFScript
             {
                 mWhere = later.applyTo(mWhere);
                 mParts |= later.mParts;
+                mLoadedOnly = (mLoadedOnly & ~later.mParts) | later.mLoadedOnly;
+                if (later.mLoadedOnly != 0)
+                    mLoadedPlace = later.mLoadedPlace;
+                mFadeIn = mFadeIn || later.mFadeIn;
             }
         };
         /// What PlaceAtMe asked for and the world has not made yet
@@ -2964,6 +2979,9 @@ namespace OFScript
         /// the areas of the region. Nothing in a cell inside. (The games work this out once, when the player enters a
         /// cell; this works it out where the player is when asked.)
         bool playerInRegion(FalloutScript::FormId region);
+        /// The move of MoveToMarker (NV worker 0x5CCB20), false when it does nothing
+        bool markerMove(FalloutScript::FormId reference, FalloutScript::FormId target,
+            const std::array<double, 3>& offset, Move& move);
         /// Moves the object now. An object that is not in a loaded cell is moved when its cell is loaded.
         void applyMove(FalloutScript::FormId reference, const Move& move);
         /// Puts the object at the place at the start of the next frame, and until then the script that asked sees it

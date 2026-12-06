@@ -2,6 +2,7 @@
 #define OPENFALLOUT_MWMECHANICS_FALLOUTACTORS_H
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -75,7 +76,11 @@ namespace OFMechanics
 
         /// PlaceAtMe made the actor (NV 0x5C4F9A, 0x8BCD20): it is unseen, and fades in over
         /// fActorTeleportFadeSeconds while its process is High (0x8FE8F0 with 0; the ramp of 0x8FEC10)
-        void fadeIn(const OFWorld::Ptr& ptr);
+        void fadeIn(const OFWorld::Ptr& ptr, const ProcessLists& tiers);
+        /// MoveToMarkerWithFade (NV 0x8FE9E0): an actor with a High process stops walking, and `move` runs when the
+        /// fade timer (1 s, kept when one runs already) has run down by the frame time (0x8FED76). False for any other
+        /// actor, for which `move` is not kept.
+        bool moveAfterFade(const OFWorld::Ptr& ptr, const ProcessLists& tiers, std::function<void()> move);
 
         /// The package the actor follows now: the id of the record, unset for an actor that follows none (or has no
         /// mind)
@@ -126,6 +131,14 @@ namespace OFMechanics
         /// The fade in of the actors with no mind (those with one fade in their Mind), by their alpha
         std::map<const OFWorld::LiveCellRefBase*, float> mFadingIn;
         void fadeInUnminded(float duration, const ProcessLists& tiers);
+        /// The moves of MoveToMarkerWithFade for the actors with no mind (those with one keep it in their Mind)
+        struct MoveLater
+        {
+            float mTimer = 0.f;
+            std::function<void()> mMove;
+        };
+        std::map<const OFWorld::LiveCellRefBase*, MoveLater> mMovingLater;
+        void moveUnmindedLater(float duration, const ProcessLists& tiers);
         /// NV 0x8AD1C0 for the actors behind `leader`, put at `base` with `heading`
         void placeLine(
             const OFWorld::Ptr& leader, const std::vector<ESM::RefNum>& line, osg::Vec3f base, float heading);

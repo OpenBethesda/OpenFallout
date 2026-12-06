@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -247,10 +248,12 @@ namespace OFMechanics
         bool mPartial = false; // the path it follows stops short of mDestination
         std::vector<std::uint32_t> mPathDoors; // the doors on the triangles of that path (path +0x30)
         std::uint32_t mEndDoor = 0; // the teleport door its last point has (fine point +0x38, 0x6E22F0)
-        // The fade of a High process (+0x3E8 state: 0 none, 3 in, 4 out to go through the door +0x3F0; +0x3EC alpha)
+        // The fade of a High process (+0x3E8 state: 0 none, 3 in, 4 out to go through the door +0x3F0, 7 wait for the
+        // move of MoveToMarkerWithFade +0x3F4; +0x3EC alpha, and the timer of state 7)
         int mFade = 0;
         float mAlpha = 1.f;
         std::uint32_t mFadeDoor = 0;
+        std::function<void()> mFadeMove;
         bool mHigh = false; // its process is High this frame
         // The door probe: its timer (process +0x438, first the setting, 0x8E507A) and the door it found last
         // (ActorMover +0x2C)
@@ -1169,13 +1172,16 @@ namespace OFMechanics
         keepState(mind);
     }
 
-    void FalloutActors::fadeIn(const OFWorld::Ptr& ptr)
+    void FalloutActors::fadeIn(const OFWorld::Ptr& ptr, const ProcessLists& tiers)
     {
-        if (!handles(ptr))
+        // 0x8BCD20 and vfunc 0x41C act on a High process only (0x931850)
+        if (!handles(ptr) || tiers.levelOf(ptr) != ProcessLevel::High)
             return;
         // 0x5C4F9A: the opacity is 0 from the start (vfunc 0x41C with 0)
         if (OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr))
             animation->setAlpha(0.f, 1.f);
+        // A move that waited for its fade waits no more: the state is not 7 now
+        mMovingLater.erase(ptr.mRef);
         if (const auto found = mMinds.find(ptr.mRef); found != mMinds.end())
         {
             // 0x8FE8F0 with 0 (state 1, the same ramp as the 3 of a door, 0x8FECAC)
@@ -1226,9 +1232,58 @@ namespace OFMechanics
         }
     }
 
+    bool FalloutActors::moveAfterFade(const OFWorld::Ptr& ptr, const ProcessLists& tiers, std::function<void()> move)
+    {
+        if (!handles(ptr) || tiers.levelOf(ptr) != ProcessLevel::High)
+            return false;
+        // 0x8FE9E0: the state is 7 and the move is the new one; the timer is 1 s unless one runs already. The mover
+        // stops (0x8B3AB0), and the animations are picked anew (0x895110), which the engine does every frame.
+        if (const auto found = mMinds.find(ptr.mRef); found != mMinds.end())
+        {
+            Mind& mind = *found->second;
+            mind.mFade = 7;
+            mind.mFadeMove = std::move(move);
+            if (mind.mAlpha <= 0.f)
+                mind.mAlpha = 1.f;
+            stopWalking(mind);
+            return true;
+        }
+        mFadingIn.erase(ptr.mRef);
+        MoveLater& later = mMovingLater[ptr.mRef];
+        later.mMove = std::move(move);
+        if (later.mTimer <= 0.f)
+            later.mTimer = 1.f;
+        return true;
+    }
+
+    void FalloutActors::moveUnmindedLater(float duration, const ProcessLists& tiers)
+    {
+        for (auto it = mMovingLater.begin(); it != mMovingLater.end();)
+        {
+            const auto unminded = mUnminded.find(it->first);
+            // Gone, given a mind, or no longer High: a new process level loses the High process's move (0x9320E0)
+            if (unminded == mUnminded.end() || tiers.levelOf(unminded->second) != ProcessLevel::High)
+            {
+                it = mMovingLater.erase(it);
+                continue;
+            }
+            it->second.mTimer -= duration;
+            if (it->second.mTimer > 0.f)
+            {
+                ++it;
+                continue;
+            }
+            const std::function<void()> move = std::move(it->second.mMove);
+            it = mMovingLater.erase(it);
+            if (move)
+                move();
+        }
+    }
+
     void FalloutActors::remove(const OFWorld::Ptr& ptr)
     {
         mFadingIn.erase(ptr.mRef);
+        mMovingLater.erase(ptr.mRef);
         mUnminded.erase(ptr.mRef);
         const auto found = mMinds.find(ptr.mRef);
         if (found == mMinds.end())
@@ -1247,6 +1302,12 @@ namespace OFMechanics
             const float alpha = fading->second;
             mFadingIn.erase(fading);
             mFadingIn[ptr.mRef] = alpha;
+        }
+        if (const auto later = mMovingLater.find(old.mRef); later != mMovingLater.end())
+        {
+            MoveLater moving = std::move(later->second);
+            mMovingLater.erase(later);
+            mMovingLater[ptr.mRef] = std::move(moving);
         }
         if (mUnminded.erase(old.mRef) > 0)
             mUnminded[ptr.mRef] = ptr;
@@ -1290,6 +1351,7 @@ namespace OFMechanics
         mMinds.clear();
         mUnminded.clear();
         mFadingIn.clear();
+        mMovingLater.clear();
         mDoorFollowers.clear();
         mCommands.clear();
     }
@@ -2698,6 +2760,20 @@ namespace OFMechanics
         /// the end (0x8FEF34), then the fade in (0x8FE8F0 with state 3)
         void fadeThroughDoor(const Frame& frame, FalloutActors::Mind& mind, float duration)
         {
+            if (mind.mFade == 7)
+            {
+                // 0x8FED76: the timer runs down by the frame time, and at 0 the stored move is made (0x5CCB20), which
+                // fades the actor in where it arrives; the 3D keeps its alpha meanwhile. The state stays 7.
+                if (mind.mAlpha <= 0.f)
+                    return;
+                mind.mAlpha -= duration;
+                if (mind.mAlpha > 0.f)
+                    return;
+                mind.mAlpha = 0.f;
+                if (const std::function<void()> move = std::exchange(mind.mFadeMove, {}))
+                    move();
+                return;
+            }
             if (mind.mFade != 3 && mind.mFade != 4)
                 return;
             const double seconds = frame.mScripts != nullptr
@@ -2838,8 +2914,8 @@ namespace OFMechanics
             // faded out; here the renderer's cull of the last frame and the fade of a door), else 1.5 s; 1 s when the
             // start and the goal are on either side of the water (0x9DE774)
             const OFRender::Animation* animation = frame.mWorld.getAnimation(mind.mPtr);
-            const bool drawn
-                = animation != nullptr && !animation->wasCulled() && (mind.mFade == 0 || mind.mAlpha > 1e-5f);
+            const bool drawn = animation != nullptr && !animation->wasCulled()
+                && ((mind.mFade != 3 && mind.mFade != 4) || mind.mAlpha > 1e-5f);
             float window = drawn ? 3.f : 1.5f;
             if (underWater(frame, mind.mPtr, start) != underWater(frame, mind.mPtr, goal))
                 window = 1.f;
@@ -4171,6 +4247,7 @@ namespace OFMechanics
         duration = std::min(duration, longestStep);
 
         fadeInUnminded(duration, tiers);
+        moveUnmindedLater(duration, tiers);
 
         // The character that the player talks with
         const OFWorld::Ptr speaker = frame.mScripts != nullptr ? frame.mScripts->conversationSpeaker() : OFWorld::Ptr();
@@ -4206,6 +4283,7 @@ namespace OFMechanics
                 // has (0x883800 does not call 0x8C4640)
                 mind.mFade = 0;
                 mind.mFadeDoor = 0;
+                mind.mFadeMove = {};
                 mind.mAlpha = 1.f;
             }
 

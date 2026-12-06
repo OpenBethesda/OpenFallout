@@ -50,9 +50,11 @@ namespace
             FormId mReference;
             FormId mTarget;
             std::array<double, 3> mOffset;
+            bool mWithFade = false;
             bool operator==(const Move& other) const
             {
-                return mReference == other.mReference && mTarget == other.mTarget && mOffset == other.mOffset;
+                return mReference == other.mReference && mTarget == other.mTarget && mOffset == other.mOffset
+                    && mWithFade == other.mWithFade;
             }
         };
 
@@ -83,6 +85,10 @@ namespace
         void moveTo(FormId reference, FormId target, const std::array<double, 3>& offset) override
         {
             mMoves.push_back({ reference, target, offset });
+        }
+        void moveToWithFade(FormId reference, FormId target, const std::array<double, 3>& offset) override
+        {
+            mMoves.push_back({ reference, target, offset, true });
         }
         void setPosition(FormId reference, int axis, double value) override
         {
@@ -154,7 +160,7 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptPlacementTest, the_offsets_of_a_move_are_optional_and_the_fade_changes_nothing)
+    TEST(FalloutScriptPlacementTest, the_offsets_of_a_move_are_optional_and_the_fade_is_its_own_move)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -166,8 +172,8 @@ namespace
         setup.run(builder);
 
         using Move = FakePlacements::Move;
-        EXPECT_THAT(
-            setup.mWorld.mMoves, ElementsAre(Move{ guard, marker, { 0, 0, 0 } }, Move{ guard, marker, { 5, 0, 0 } }));
+        EXPECT_THAT(setup.mWorld.mMoves,
+            ElementsAre(Move{ guard, marker, { 0, 0, 0 } }, Move{ guard, marker, { 5, 0, 0 }, true }));
     }
 
     TEST(FalloutScriptPlacementTest, a_script_reads_the_position_and_the_angles_in_degrees)
