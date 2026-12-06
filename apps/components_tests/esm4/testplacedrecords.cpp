@@ -118,6 +118,22 @@ namespace
         EXPECT_EQ(reference.mNavMeshDoorTriangle, 42u);
     }
 
+    TEST(ESM4ReferenceTest, aPlacedGrenadeIsReadAsAReferenceOfItsProjectile)
+    {
+        // FalloutNV.exe reads PGRE with the loader of REFR (0x468489, 0x55AF90); the store does too
+        const ESM4::Reference mine = load<ESM4::Reference>("PGRE",
+            valueSubRecord<std::uint32_t>("NAME", 0x43FA) + subRecord("DATA", floats(6, 1.f))
+                + valueSubRecord<std::uint32_t>("XOWN", 0x810) + subRecord("XESP", enableParent(0x812, 1))
+                + valueSubRecord<float>("XSCL", 1.5f) + ignored({ "XPWR", "XRGD" }));
+
+        EXPECT_EQ(mine.mBaseObj.toUint32(), 0x43FAu);
+        EXPECT_EQ(mine.mPos.pos[1], 2.f);
+        EXPECT_EQ(mine.mPos.rot[2], 6.f);
+        EXPECT_EQ(mine.mOwner.toUint32(), 0x810u);
+        EXPECT_EQ(mine.mEsp.parent.toUint32(), 0x812u);
+        EXPECT_EQ(mine.mScale, 1.5f);
+    }
+
     TEST(ESM4ReferenceTest, aReferenceHasTheDefaultsOfAnUnnamedPlacement)
     {
         const ESM4::Reference reference = load<ESM4::Reference>("REFR", valueSubRecord<std::uint32_t>("NAME", 0x900));

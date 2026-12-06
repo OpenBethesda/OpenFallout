@@ -286,7 +286,12 @@ namespace OFWorld
             {
                 if constexpr (ESM::isESM4Rec(T::sRecordId))
                 {
-                    if (T::sRecordId == esm4RecName)
+                    // FalloutNV.exe 0x467BD0: a placed grenade or missile is read as a REFR is (the case 0x468489 that
+                    // REFR, ACHR, ACRE and the placed projectiles share, and the REFR loader 0x55AF90), its base a PROJ
+                    bool placedProjectile = false;
+                    if constexpr (std::is_same_v<T, ESM4::Reference>)
+                        placedProjectile = esm4RecName == ESM::REC_PGRE4 || esm4RecName == ESM::REC_PMIS4;
+                    if (T::sRecordId == esm4RecName || placedProjectile)
                     {
                         reader.getRecordData();
                         T value;
@@ -393,6 +398,7 @@ namespace OFWorld
             case ESM::REC_MISC4:
             case ESM::REC_MSTT4:
             case ESM::REC_NPC_4:
+            case ESM::REC_PROJ4:
             case ESM::REC_SCOL4:
             case ESM::REC_STAT4:
             case ESM::REC_TACT4:
