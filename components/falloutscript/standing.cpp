@@ -318,7 +318,8 @@ namespace FalloutScript
             if (call.mReference != 0 && other != 0 && other == world.player() && traits.traitsOf(call.mReference, self))
             {
                 const int now = dispositionOf(call.mReference, other);
-                standing.modifyDisposition(call.mReference, other, intArgument(call, 1) - now, now);
+                standing.modifyDisposition(
+                    call.mReference, other, static_cast<double>(intArgument(call, 1)) - now, now);
             }
             return 0.0;
         });

@@ -380,6 +380,30 @@ namespace
         EXPECT_EQ(loaded.current(player, hunger), 120);
         loaded.damage(player, rads, -50);
         EXPECT_EQ(loaded.current(player, rads), 30);
+        // A positive damage of version 2 (it lowered the value) keeps the value it gave, with or without a base
+        SaveWriter loweredOut;
+        loweredOut.count(2);
+        loweredOut.form(player); // rads: no base, damage 10
+        loweredOut.i32(rads);
+        loweredOut.boolean(false);
+        loweredOut.f64(0);
+        loweredOut.f64(0);
+        loweredOut.f64(10);
+        loweredOut.form(player); // hunger: base 120, damage 30
+        loweredOut.i32(hunger);
+        loweredOut.boolean(true);
+        loweredOut.f64(120);
+        loweredOut.f64(0);
+        loweredOut.f64(30);
+        ActorValues read;
+        SaveReader loweredIn(loweredOut.bytes());
+        FalloutScript::readActorValues(read, loweredIn, 2);
+        EXPECT_EQ(read.current(player, rads), -10);
+        EXPECT_EQ(read.current(player, hunger), 90);
+        read.damage(player, hunger, 5);
+        EXPECT_EQ(read.current(player, hunger), 95);
+        read.damage(player, rads, 4);
+        EXPECT_EQ(read.current(player, rads), -6);
         // a save of now keeps the base as it is
         ActorValues now;
         SaveReader again(out.bytes());

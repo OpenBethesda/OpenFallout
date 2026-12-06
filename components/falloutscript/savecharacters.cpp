@@ -332,18 +332,28 @@ namespace FalloutScript
             }
             const std::lock_guard lock(values.mMutex);
             values.mEntries = std::move(entries);
-            // Version 2 and older put the rads and needs that items and the hours gave into the base: what is over the
-            // record's goes to the damage, where they are now (and where food, water and RadAway take them from)
+            // Version 2 and older put the rads and needs that items and the hours gave into the base, and
+            // DamageActorValue lowered them with a positive damage. Now they rise with a damage that is never above
+            // nothing. The current value is kept: a positive damage goes into the base first, then what the base has
+            // over the record's goes to the damage, where food, water and RadAway take it from. Version 2 kept no mark
+            // of a base that a script set, so such a base above the record's is taken for rads or needs gained and read
+            // back as damage (GetBaseActorValue then gives the record's).
             if (version < 3)
                 for (auto& [key, entry] : values.mEntries)
                 {
-                    if (!entry.mBase || !isLevelValue(key.second))
+                    if (!isLevelValue(key.second))
                         continue;
-                    const double excess = *entry.mBase - values.startOf(key.first, key.second);
+                    const double start = values.startOf(key.first, key.second);
+                    if (entry.mDamage > 0)
+                    {
+                        entry.mBase = entry.mBase.value_or(start) - entry.mDamage;
+                        entry.mDamage = 0;
+                    }
+                    const double excess = entry.mBase ? *entry.mBase - start : 0.0;
                     if (excess <= 0)
                         continue;
                     entry.mBase.reset();
-                    entry.mDamage = std::min(entry.mDamage - excess, 0.0);
+                    entry.mDamage -= excess;
                 }
         }
     };

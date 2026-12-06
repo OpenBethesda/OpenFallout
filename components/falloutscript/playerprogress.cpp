@@ -135,7 +135,8 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         if (level == mLevel)
             return;
-        mExperience = Levelling::experienceForLevel(mRules, level - 1);
+        // The level below wraps as the exe's 32-bit subtraction does (no overflow for the lowest number)
+        mExperience = Levelling::experienceForLevel(mRules, static_cast<int>(static_cast<std::uint32_t>(level) - 1u));
         mAwardedLevel = level;
         mLevel = level;
     }
