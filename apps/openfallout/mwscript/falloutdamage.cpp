@@ -43,7 +43,9 @@ namespace OFScript
         constexpr FalloutScript::FormId fistsNumber = 0x1F4;
 
         /// The local number of the activator DefaultAshPile1 in the first master
+        // DefaultAshPile1 and DefaultAshPile2, the activators the executables look up by these ids (0x46A7D4-0x46A8F4)
         constexpr FalloutScript::FormId defaultAshPileNumber = 0x1B;
+        constexpr FalloutScript::FormId secondAshPileNumber = 0x22;
 
         /// The actor value of the skill Unarmed and of Bloody Mess
         constexpr int unarmedSkill = 45;
@@ -239,16 +241,14 @@ namespace OFScript
             runOnMainThread([this, killer] { killAllActors(killer); });
             return 0.0;
         });
-        // AttachAshPile [form]: the ash pile is put where the character lies (0x5DB870 places a reference at the position of
-        // the character). Without a form the executable takes the default one, whose record the port could not find in the
-        // default objects; it takes the activator the files name DefaultAshPile1 (the local number 0x1B of the first
-        // master), which is the one of a character of a human size.
+        // AttachAshPile [number]: the ash pile is put where the character lies (0x5DB870). The optional number picks
+        // the pile: 2 DefaultAshPile2, anything else DefaultAshPile1 (0x5DBCFD-0x5DBD1D). Missing feature: the ground
+        // ray (z + 32 down to z - 256), the character's heading and the ash pile kept on the character (extra 0x89)
         mInterpreter.setHandler("AttachAshPile", [this](FalloutScript::CallContext& call) {
             if (call.mReference == 0 || !isActor(call.mReference))
                 return 0.0;
-            FalloutScript::FormId pile = FalloutScript::formArgument(call, 0);
-            if (pile == 0)
-                pile = masterForm(defaultAshPileNumber);
+            const FalloutScript::FormId pile
+                = masterForm(FalloutScript::intArgument(call, 0) == 2 ? secondAshPileNumber : defaultAshPileNumber);
             if (mStore.get<ESM4::Activator>().search(refId(pile)) == nullptr)
             {
                 Log(Debug::Info) << "AttachAshPile: " << FalloutScript::hex(pile) << " is no activator: no ash pile";
@@ -543,15 +543,22 @@ namespace OFScript
 
     void FalloutScripts::killAllActors(FalloutScript::FormId killer)
     {
-        // Every character and creature of the loaded cells but the player: the executables go through the list of the actors
-        // that are loaded with a body (0x11E0E80) and kill each as Kill does (0x89D900). A character that a saved game
-        // brought back in a cell that is not loaded is known to the scripts but has no body, so it is not on that list.
-        // One that is disabled or deleted has no body in the world either (the test that the active references use).
+        // Every character and creature of the loaded cells but the player: the executables go through the list of the
+        // actors that are loaded with a body (0x11E0E80) and kill each as Kill does (0x89D900). A character that a
+        // saved game brought back in a cell that is not loaded is known to the scripts but has no body, so it is not on
+        // that list. One that is disabled or deleted has no body in the world either (the test that the active
+        // references use). Kill skips a child that is not the player (0x89D96E-0x89D985). Missing feature: the two
+        // other child tests of 0x8D40E0 (a body model path with "child", a 3D height below 110), the race flag is the
+        // one here
         std::vector<FalloutScript::FormId> actors;
         for (const auto& [reference, ptr] : mReferences)
+        {
+            FalloutScript::ActorTraits traits;
             if (reference != mPlayer && isActorRecord(ptr) && ptr.isInCell() && !leftLoadedCells(reference)
-                && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted())
+                && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted()
+                && !(traitsOf(reference, traits) && traits.mChild))
                 actors.push_back(reference);
+        }
         int killed = 0;
         int dead = 0;
         for (const FalloutScript::FormId reference : actors)

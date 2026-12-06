@@ -604,6 +604,41 @@ namespace
         EXPECT_EQ(setup.mChargen.pointTotal(), 35);
     }
 
+    // The book's number is the total of the seven as it is, and Done needs the seven to add up to it (FalloutNV.exe
+    // 0x7C608F, 0x7C65B6)
+    TEST(FalloutScriptChargenCommandsTest, the_book_is_done_only_when_the_seven_add_up_to_its_number)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpShowSpecialBookParams, arguments(1).add(intArg(80))) + end());
+        setup.run(builder);
+        ASSERT_TRUE(setup.mChargen.menuOpen());
+        EXPECT_EQ(setup.mChargen.pointTotal(), 80);
+        // Seven tens are 70, never 80: the screen cannot be done
+        for (int attribute = 5; attribute < 12; ++attribute)
+            while (setup.mChargen.adjustAttribute(attribute, 1))
+            {
+            }
+        EXPECT_FALSE(setup.mChargen.finishPage());
+    }
+
+    // SetTagSkills n k with k other than 1 lets n new tags be picked beside those the player has (0x5D73A1-0x5D73B4)
+    TEST(FalloutScriptChargenCommandsTest, set_tag_skills_with_a_second_number_not_1_does_not_count_the_tags_held)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSetTagSkills, arguments(2).add(intArg(1)).add(intArg(1)))
+            + command(OpSetTagSkills, arguments(2).add(intArg(1)).add(intArg(0))) + end());
+        setup.run(builder);
+        EXPECT_EQ(setup.mChargen.tagsAllowed(), 1);
+        EXPECT_TRUE(setup.mChargen.toggleTag(32));
+        setup.mChargen.finishPage();
+        EXPECT_EQ(setup.mChargen.tagsAllowed(), 2);
+        EXPECT_TRUE(setup.mChargen.toggleTag(41));
+    }
+
     TEST(FalloutScriptChargenCommandsTest, the_menu_with_numbers_opens_the_screen_of_the_first_number_or_else_the_third)
     {
         {

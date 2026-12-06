@@ -144,12 +144,18 @@ namespace FalloutScript
         {
             const int sum = attributeSum();
             const int total = screen.mCount <= 0 ? attributePoints : screen.mAdd ? sum + screen.mCount : screen.mCount;
-            mPointTotal = std::clamp(total, attributeCount * minimumAttribute, attributeCount * maximumAttribute);
+            // The book keeps its number as it is, the total of the seven (FalloutNV.exe 0x7C608F, 0x794D80)
+            mPointTotal = screen.mMenu == ChargenMenu::specialBookMenu
+                ? screen.mCount
+                : std::clamp(total, attributeCount * minimumAttribute, attributeCount * maximumAttribute);
         }
         else if (screen.mPage == ChargenPage::Skills)
         {
+            // SetTagSkills with a second number other than 1 does not count the tags the player has against the
+            // number (0x5D73A1-0x5D73B4 flag k == 1; 0x753CD9-0x753CED)
+            const bool countsTagged = screen.mValues.size() < 2 || screen.mValues[1] == 1.0;
             const int allowed = screen.mCount <= 0 ? tagLimit
-                : screen.mAdd                      ? taggedCount() + screen.mCount
+                : screen.mAdd || !countsTagged     ? taggedCount() + screen.mCount
                                                    : screen.mCount;
             mTagsAllowed = std::clamp(allowed, 0, static_cast<int>(mSkills.size()));
             mTagsAtStart = tagsLocked();
@@ -200,8 +206,11 @@ namespace FalloutScript
             return std::nullopt;
         const Screen screen = mScreens.front();
         const ChargenPage done = screen.mPage;
-        // More points given than the screen has: the player takes some back before going on
-        if (done == ChargenPage::Special && attributeSum() > mPointTotal)
+        // More points given than the screen has: the player takes some back before going on. The book goes on only
+        // when the seven add up to its number (0x7C65B6)
+        if (done == ChargenPage::Special
+            && (screen.mMenu == ChargenMenu::specialBookMenu ? attributeSum() != mPointTotal
+                                                             : attributeSum() > mPointTotal))
             return std::nullopt;
         mLastAdd = screen.mAdd;
         mLastTagged.clear();
