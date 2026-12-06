@@ -2924,6 +2924,10 @@ namespace OFScript
             /// ringCentre the centre for what a leveled list gave), and the angle the ring of its call starts at
             int mRing = 0;
             float mRingStart = 0;
+            /// PlaceAtReticle: made at mWhere itself, in the cell of that place (NV 0x4698A0 from 0x5DF431). shortcut:
+            /// a save made before the next frame keeps the request without it, so the object is made at the player;
+            /// upgrade if a save in that frame matters.
+            bool mAtPlace = false;
         };
         /// The stack that a Drop or DropMe puts into the world
         struct DroppedStack
@@ -2936,6 +2940,9 @@ namespace OFScript
         /// base gives (NV 0x5C4E0F..0x5C4FB0); false when the base is no such list
         bool rollPlacedList(FalloutScript::FormId near, FalloutScript::FormId base, int count,
             std::vector<std::pair<FalloutScript::FormId, int>>& made);
+        /// PlaceAtReticle (NV 0x5DF3B8 to 0x5DF431): one object of the base at the point, turned as the player is, in
+        /// the player's cell, asked for when the point passes the loaded-grid test (0x451110); false when it does not
+        bool placeAtReticle(FalloutScript::FormId base, const osg::Vec3f& at);
         /// PlaceAtMe, with the stack that a drop stands for published in the same request (null for an ordinary object)
         FalloutScript::FormId placeObjects(FalloutScript::FormId reference, FalloutScript::FormId base, int count,
             double distance, int direction, const DroppedStack* stack);

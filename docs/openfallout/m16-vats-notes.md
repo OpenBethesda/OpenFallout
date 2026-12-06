@@ -121,9 +121,8 @@ Rules read in the executable, all in `placedexplosives.cpp` and tested in `testp
   place sets it off or takes its blast (a mine outlives the cell it was laid in, and the cells of another place overlap it); a ghost
   takes no blast; what the player's charge takes off a character is the player's damage (the experience and the statistics of a kill
   follow it); a charge that is both a mine and a detonator goes off when told, whatever the proximity; a charge laid by an attack
-  with the no-damage flag does no damage (explosives section version 2). PlaceAtReticle still puts the object in front of the
-  player: the hit position of the reticle is known, but the placement path (`placeAtMe`) takes a reference, a distance and a
-  direction, not a position.
+  with the no-damage flag does no damage (explosives section version 2). PlaceAtReticle makes the object at the point the reticle's
+  ray stops (see below).
 * Follow-up fixes: every thing that is not a character and that the blast reaches hears of it as of a blow of a weapon (the
   last hit is noted, so its `OnHit` blocks run), a blast of an attack with the no-damage flag included; only the destruction damage
   stays conditional on the blast having damage. The ray that tells whether something stands in the way of the blast ends inside the
@@ -168,10 +167,16 @@ How the port lays and updates them (a choice, no model of the projectile exists 
 
 ## The reticle, grabbing, threat, cover, essential death
 
-* ObjectUnderReticle: a ray from the camera along its look direction, up to the first number (the executable cuts the range at
-  50000); the answer is the number of the object it hits, 0 for none. The optional second number was not read.
-* PlaceAtReticle: makes the base at the place the camera ray meets the world. The port has `placeAtMe` only for a place next to
-  a reference, so it puts the object in front of the player at the horizontal distance of the hit and at the player's height.
+* ObjectUnderReticle (NV 0x5DF5D0): a ray from the camera along its look direction, as long as the smaller of the second number
+  and 50000 (none given is a ray of no length; the first number is not read), in the layer of the reticle, which hits what
+  `CollisionType_AnyPhysical` holds (water and projectiles too). The answer is the number of the object it hits, 0 for none
+  (terrain and water have none).
+* PlaceAtReticle (NV 0x5DF040): the same ray with the fourth number; a miss ends at the far end. The count and the least
+  distance are not read. When the point passes the loaded-grid test (anywhere inside, a loaded cell outside, 0x451110) the
+  answer is 1.0 and one object of the base is made there, turned as the player is, in the player's cell (made at the next
+  frame, as PlaceAtMe's are); otherwise the answer is 0 and nothing is made. A made actor fades in as PlaceAtMe's does. The
+  health the executable gives the object (100 times its base health, 0x5DF4DA) is not set: what that number means is still
+  to be read.
 * IsPlayerGrabbedRef, GetPlayerGrabbedRef: answer from the player's grab (fallout-rules.md, "Grab"): the reference the player holds with the Z key, 0 for none.
 * GetThreatRatio: the executable's threat of one actor is its level times its health, divided by one minus the share that the
   damage threshold stops (the threshold over 30, at most 0.99). The port answers the threat of the actor in the argument over

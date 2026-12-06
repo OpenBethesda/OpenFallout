@@ -7308,9 +7308,23 @@ namespace OFScript
             const ESM::FormId guessed = nextGeneratedNumber();
             spawnRollFor(id, guessed);
             OFBase::World& world = *OFBase::Environment::get().getWorld();
-            const OFWorld::Ptr placed = world.placeObject(ref.getPtr(), near.getCell(),
-                placeOnRing(world, near, ref.getPtr(), request.mDirection, static_cast<int>(request.mDistance),
-                    request.mRing, request.mRingStart));
+            OFWorld::CellStore* cell = near.getCell();
+            ESM::Position at;
+            if (request.mAtPlace)
+            {
+                cell = cellAt(request.mWhere);
+                if (cell == nullptr)
+                    throw std::runtime_error("the cell " + request.mWhere.mCell.toDebugString() + " is not known");
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    at.pos[axis] = request.mWhere.mPosition[axis];
+                    at.rot[axis] = request.mWhere.mAngle[axis];
+                }
+            }
+            else
+                at = placeOnRing(world, near, ref.getPtr(), request.mDirection, static_cast<int>(request.mDistance),
+                    request.mRing, request.mRingStart);
+            const OFWorld::Ptr placed = world.placeObject(ref.getPtr(), cell, at);
             spawnPlaced(id, placed, guessed);
             adoptObject(id, placed, true);
             // 0x5C4F6E to 0x5C4FA8: a made actor is unseen and fades in
@@ -7325,6 +7339,33 @@ namespace OFScript
             log("PlaceAtMe: an object of " + FalloutScript::hex(request.mBase) + " can not be made: " + error.what());
             giveBackDropped(id, request);
         }
+    }
+
+    bool FalloutScripts::placeAtReticle(FalloutScript::FormId base, const osg::Vec3f& at)
+    {
+        OFBase::World& world = *OFBase::Environment::get().getWorld();
+        const OFWorld::Ptr player = world.getPlayerPtr();
+        if (player.isEmpty() || !player.isInCell())
+            return false;
+        // The player's cell and world space and its rotation (0x430830, 0x8D6F30, 0x575D70); outside, the cell of the
+        // point
+        const Place where{ player.getCell()->getCell()->getId(), at,
+            player.getRefData().getPosition().asRotationVec3() };
+        const OFWorld::CellStore* cell = cellAt(where, false);
+        if (cell == nullptr || !inLoadedGrid(world, *cell, at))
+            return false;
+        const std::lock_guard lock(mMadeMutex);
+        // (with no number left the answer is 1.0 all the same, as when 0x4698A0 makes nothing, 0x5DF445)
+        if (mMadeCount >= 0x00ffffff)
+            return true;
+        const FalloutScript::FormId id = 0xff000000u | ++mMadeCount;
+        MadeObject& made = mPendingMade[id];
+        made.mBase = base;
+        made.mNear = mPlayer;
+        made.mWhere = where;
+        made.mAtPlace = true;
+        mMadeBases[id] = base;
+        return true;
     }
 
     void FalloutScripts::giveBackDropped(FalloutScript::FormId id, const MadeObject& request)
