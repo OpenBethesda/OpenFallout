@@ -24,11 +24,15 @@ namespace OFWorld
 {
     namespace
     {
-        /// The view of the camera: where it is and where it looks (NV 0x8AFF80)
-        std::pair<osg::Vec3f, osg::Vec3f> cameraView(OFRender::RenderingManager& rendering)
+        /// The ray of the grab (NV 0x8AFF80): from the Camera1st node of the first person's skeleton (0x94E557), plus
+        /// the offset of the camera behind it in the third person ([player+0xD58], 0x94B863), which is where this
+        /// engine puts the camera (FalloutPlayerBody::placeArms puts the arms so that their Camera1st is at the
+        /// camera); it points along the player's heading and pitch in both views, not the camera's
+        std::pair<osg::Vec3f, osg::Vec3f> cameraView(OFRender::RenderingManager& rendering, const OFWorld::Ptr& player)
         {
-            const OFRender::Camera& camera = *rendering.getCamera();
-            return { osg::Vec3f(camera.getPosition()), camera.getOrient() * osg::Vec3f(0, 1, 0) };
+            const float* rot = player.getRefData().getPosition().rot;
+            const osg::Quat facing = osg::Quat(rot[0], osg::Vec3f(-1, 0, 0)) * osg::Quat(rot[2], osg::Vec3f(0, 0, -1));
+            return { osg::Vec3f(rendering.getCamera()->getPosition()), facing * osg::Vec3f(0, 1, 0) };
         }
     }
 
@@ -58,6 +62,11 @@ namespace OFWorld
         const OFWorld::Ptr player = getPlayerPtr();
         // 0x947306 (vfunc 0x358, 0x954CC0): not while over the carry weight, unless in god mode (0x9526B0)
         if (scripts->overEncumbered(player) && !getGodModeState())
+            return;
+        // Not while a power attack, Counter or stomp plays (0x5F2670 on the group of slot 4) or while it dodges (action
+        // 11, 0x8A7570)
+        if (const auto activity = scripts->actorStatus().activity(scripts->playerReference());
+            activity && (activity->mPowerAction || activity->mAnimAction == FalloutScript::AnimAction::dodge))
             return;
         // The two places that read the key: the player's update unless movement is off (0x942143, bit 1), and
         // 0x9466D0 unless fighting is off (0x9470B0, bit 8)
@@ -146,7 +155,7 @@ namespace OFWorld
 
         // 0x960609 to 0x9606DB: the target is the distance along the view of the camera; something else the ray from
         // the camera hits first (not the reference, not the player) brings it nearer (0x960731 to 0x960857)
-        const auto [camera, view] = cameraView(*mRendering);
+        const auto [camera, view] = cameraView(*mRendering, getPlayerPtr());
         float distance = mGrabDistance;
         const std::vector<OFWorld::ConstPtr> ignore{ player, ref };
         const OFPhysics::RayCastingResult hit = mPhysics->castRay(camera, camera + view * distance, ignore);
@@ -210,7 +219,7 @@ namespace OFWorld
                 const OFWorld::Ptr target = getFocusObject();
                 if (target.isEmpty() || !mFocusRay.mHit)
                     break;
-                const osg::Vec3f camera = cameraView(*mRendering).first;
+                const osg::Vec3f camera = cameraView(*mRendering, getPlayerPtr()).first;
                 if (startPlayerGrab(target, mFocusRay.mHitPos, (mFocusRay.mHitPos - camera).length()))
                     mGrabToggle.started();
                 break;

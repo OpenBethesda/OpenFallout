@@ -120,6 +120,8 @@ namespace FalloutScript
         /// above 0). A character that has no such bone has NaN for both (NV 0x5A078B answers 1 for it).
         float mSpineYUp = 0.f;
         float mSpineZUp = 0.f;
+        /// A group of isPowerActionGroup plays in its weapon slot (a power attack, Counter or stomp)
+        bool mPowerAction = false;
 
         bool operator==(const ActorActivity&) const = default;
     };

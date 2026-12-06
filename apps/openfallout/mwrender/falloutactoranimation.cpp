@@ -31,6 +31,7 @@
 #include <components/esm4/loadproj.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/falloutscript/actorstatus.hpp>
+#include <components/falloutscript/animgroups.hpp>
 #include <components/falloutscript/footsteps.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
@@ -1339,6 +1340,8 @@ namespace OFRender
             mScriptIdleDone = true;
         mScriptIdleWasPlaying = scripted;
         int action = FalloutScript::AnimAction::none;
+        // A power attack, Counter or stomp in the weapon slot (0x5F2670), which a jump does not break a grab in
+        const bool powerAction = !down && FalloutScript::isPowerActionGroup(mActionGroup) && isPlaying(mActionGroup);
         if (!down)
         {
             if (scripted)
@@ -1401,6 +1404,7 @@ namespace OFRender
                 activity.mWalkSpeed = walkSpeed;
                 activity.mSpineYUp = spineY;
                 activity.mSpineZUp = spineZ;
+                activity.mPowerAction = powerAction;
             });
     }
 
