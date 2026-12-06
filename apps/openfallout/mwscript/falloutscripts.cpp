@@ -649,6 +649,7 @@ namespace OFScript
         setUpChallenges();
         FalloutScript::addChallengeCommands(mInterpreter, mChallenges);
         FalloutScript::addChallengeConditionFunctions(mConditions, mChallenges);
+        mProgress.setNoteNotice([this](FalloutScript::FormId note) { noteAdded(note); });
         // A change of karma is told in the message area, with a picture for the kind of change
         mProgress.setKarmaNotice([this](int amount) {
             const bool major = std::abs(amount) >= gameSettingValue("iKarmaChangeThreshold");

@@ -10,6 +10,7 @@
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadingr.hpp>
 #include <components/esm4/loadmgef.hpp>
+#include <components/esm4/loadnote.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadperk.hpp>
 #include <components/esm4/loadspel.hpp>
@@ -97,6 +98,15 @@ namespace OFScript
 
         /// The effect that the executables make for the engine's own healing
         constexpr std::uint32_t engineRestoreHealth = 0x14E;
+    }
+
+    void FalloutScripts::noteAdded(FalloutScript::FormId note)
+    {
+        // FalloutNV.exe 0x966AF9 to 0x966B53: sComputersAddedNote filled with the note's name (+0x48), no picture, the
+        // sound UIItemGenericUp, 2 seconds
+        const ESM4::Note* record = mStore.get<ESM4::Note>().search(refId(note));
+        const std::string name = record != nullptr ? record->mFullName : std::string();
+        mHudMessages.push(fillPlaces(gameSettingText("sComputersAddedNote"), name, 0), {}, 2.f, 0, "UIItemGenericUp");
     }
 
     std::optional<double> FalloutScripts::gameSetting(std::string_view name)

@@ -3228,6 +3228,8 @@ namespace OFScript
         /// menu (a save was loaded, 0x95EE60 -> 0x7CB7D0) or the end of the game for the main menu (none was,
         /// 0x95EE70 -> Main+2, 0x8774A0); no save is loaded here
         void essentialDeathReload(const std::string& text);
+        /// AddNote of a note the player did not hold: the line of the HUD that tells it (PlayerProgress::setNoteNotice)
+        void noteAdded(FalloutScript::FormId note);
         /// What the open box runs when a button of it is picked
         std::function<void()> mOpenOnClosed;
         std::atomic<bool> mMessagesDrawnByLua{ false };
