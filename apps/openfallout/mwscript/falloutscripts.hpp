@@ -2678,6 +2678,29 @@ namespace OFScript
         {
             return isNewVegas() ? gameSetting("fMinFatigue") : std::nullopt;
         }
+        // FalloutNV.exe 0x8805FC: an actor has an AI process while its cell is loaded (the player always)
+        bool hasProcess(FalloutScript::FormId actor) override
+        {
+            return actor == mPlayer || !findReference(actor).isEmpty();
+        }
+        // vfunc 0x1A0 (0x8D40E0): traitsOf answers it, by the race and by the height of the 3D
+        bool isChild(FalloutScript::FormId actor) override
+        {
+            FalloutScript::ActorTraits traits;
+            return traitsOf(actor, traits) && traits.mChild;
+        }
+        // vfunc 0x1D0: the 3D of the actor is loaded
+        bool has3D(FalloutScript::FormId actor) override;
+        std::optional<double> minFatigue() override { return fatigueFloor(); }
+        // CombatWorld (#295): GetShouldAttack's target (form types 0x3B and 0x3C) and the Aggression (actor value 0,
+        // permanent, 0x8BBE20)
+        bool isCharacter(FalloutScript::FormId reference) override { return isActor(reference); }
+        int aggression(FalloutScript::FormId actor) override
+        {
+            return static_cast<int>(mActorValues.permanent(actor, 0));
+        }
+        // 0x5C1886 and 0x5C1894: the player's talk ends and the dialogue menu closes
+        void endPlayerConversation() override;
         std::optional<double> derivedValue(FalloutScript::FormId actor, int value,
             const std::function<double(int)>& permanent, const std::function<double(int)>& current) override;
         /// The settings of the files for the actor values that are worked out, read when the first is asked for

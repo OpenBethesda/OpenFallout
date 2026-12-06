@@ -5414,6 +5414,28 @@ namespace OFScript
         mDialogue.end();
     }
 
+    void FalloutScripts::endPlayerConversation()
+    {
+        {
+            const std::lock_guard lock(mDialogueMutex);
+            if (!mDialogue.active())
+                return;
+        }
+        runOnMainThread([this] {
+            stopConversationVoice();
+            endConversation();
+            OFBase::WindowManager* windows = OFBase::Environment::get().getWindowManager();
+            if (windows->containsMode(OFGui::GM_DialogMenu))
+                windows->removeGuiMode(OFGui::GM_DialogMenu);
+        });
+    }
+
+    bool FalloutScripts::has3D(FalloutScript::FormId actor)
+    {
+        const OFWorld::Ptr ptr = findReference(actor);
+        return !ptr.isEmpty() && ptr.getRefData().getBaseNode() != nullptr;
+    }
+
     bool FalloutScripts::traitsOf(FalloutScript::FormId reference, FalloutScript::ActorTraits& traits)
     {
         FalloutScript::ActorTraits found;
