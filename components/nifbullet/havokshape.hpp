@@ -62,6 +62,11 @@ namespace NifBullet
     constexpr std::uint8_t sNoContactMaterial = 0x24;
     void setContactMaterials(const Nif::bhkShape& root, std::uint8_t layer, std::vector<HavokPiece>& pieces);
 
+    /// Readies a piece for a body that moves (a ragdoll's bone). A capsule, a sphere or a convex hull of the file
+    /// comes as a mesh of its hull, and Bullet finds no contact between two concave shapes (a corpse and the
+    /// terrain), so it becomes the convex hull itself. A box stays a box and a mesh of the file stays a mesh.
+    void makeMovable(HavokPiece& piece);
+
     /// A rigid body of a model and the box of its shape in its own frame, in game units, with the model at rest (each
     /// node's own transform); what FalloutNV.exe reads of the bodies of a door's 3D (0x6C2210, 0x6C2650)
     struct HavokBodyBox

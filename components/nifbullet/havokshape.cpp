@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <numeric>
 #include <tuple>
 
 #include <BulletCollision/CollisionShapes/btBoxShape.h>
+#include <BulletCollision/CollisionShapes/btBvhTriangleMeshShape.h>
+#include <BulletCollision/CollisionShapes/btConvexHullShape.h>
 #include <BulletCollision/CollisionShapes/btTriangleMesh.h>
 #include <LinearMath/btConvexHullComputer.h>
 
@@ -443,6 +446,46 @@ namespace NifBullet
     bool isSolidHavokFilter(const Nif::HavokFilter& filter)
     {
         return (filter.mFlags & sNoCollisionFlag) == 0 && isSolidHavokLayer(filter.mLayer);
+    }
+
+    void makeMovable(HavokPiece& piece)
+    {
+        // Only the pieces made by makeConvexHullShape: a mesh of the file has a key for each triangle
+        const auto* mesh = dynamic_cast<const btBvhTriangleMeshShape*>(piece.mShape.get());
+        if (mesh == nullptr || !piece.mTriangleKeys.empty())
+            return;
+        auto hull = std::make_unique<btConvexHullShape>();
+        const btStridingMeshInterface& data = *mesh->getMeshInterface();
+        for (int part = 0; part < data.getNumSubParts(); ++part)
+        {
+            const unsigned char* vertices = nullptr;
+            int count = 0;
+            PHY_ScalarType type = PHY_FLOAT;
+            int stride = 0;
+            const unsigned char* indices = nullptr;
+            int indexStride = 0;
+            int faces = 0;
+            PHY_ScalarType indexType = PHY_INTEGER;
+            data.getLockedReadOnlyVertexIndexBase(
+                &vertices, count, type, stride, &indices, indexStride, faces, indexType, part);
+            for (int i = 0; i < count; ++i)
+            {
+                const unsigned char* at = vertices + static_cast<std::ptrdiff_t>(i) * stride;
+                if (type == PHY_DOUBLE)
+                {
+                    const auto* point = reinterpret_cast<const double*>(at);
+                    hull->addPoint(btVector3(btScalar(point[0]), btScalar(point[1]), btScalar(point[2])), false);
+                }
+                else
+                {
+                    const auto* point = reinterpret_cast<const float*>(at);
+                    hull->addPoint(btVector3(point[0], point[1], point[2]), false);
+                }
+            }
+            data.unLockReadOnlyVertexBase(part);
+        }
+        hull->recalcLocalAabb();
+        piece.mShape = std::move(hull);
     }
 
     std::string convertHavokShape(

@@ -210,6 +210,7 @@ namespace OFPhysics
             const btTransform toCenter = part.mCenter.inverse();
             for (NifBullet::HavokPiece& piece : pieces)
             {
+                NifBullet::makeMovable(piece);
                 piece.mShape->setLocalScaling(btVector3(mScale, mScale, mScale));
                 osg::Vec3f pieceTranslation, pieceScale;
                 osg::Quat pieceRotation, pieceScaleOrientation;

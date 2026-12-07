@@ -1173,4 +1173,34 @@ namespace
         NifBullet::setContactMaterials(box, staticLayer, pieces);
         EXPECT_EQ(pieces.front().mShape->getUserIndex(), 0);
     }
+
+    TEST(NifBulletMovablePieceTest, a_moving_capsule_is_convex_and_a_mesh_of_the_file_stays_a_mesh)
+    {
+        Nif::bhkCapsuleShape capsule;
+        capsule.mRecordType = Nif::RC_bhkCapsuleShape;
+        capsule.mPoint1 = osg::Vec3f(0, 0, 0);
+        capsule.mPoint2 = osg::Vec3f(0, 0, 2);
+        capsule.mRadius = 1.f;
+        capsule.mRadius1 = 1.f;
+        capsule.mRadius2 = 0.5f;
+        std::vector<NifBullet::HavokPiece> pieces;
+        ASSERT_TRUE(NifBullet::convertHavokShape(capsule, osg::Matrixf(), pieces).empty());
+        ASSERT_EQ(pieces.size(), 1u);
+        EXPECT_TRUE(pieces.front().mShape->isConcave());
+
+        NifBullet::HavokPiece mesh;
+        ASSERT_TRUE(NifBullet::convertHavokShape(capsule, osg::Matrixf(), pieces).empty());
+        mesh = std::move(pieces.back());
+        mesh.mTriangleKeys.push_back(0);
+        NifBullet::makeMovable(mesh);
+        EXPECT_TRUE(mesh.mShape->isConcave());
+
+        NifBullet::makeMovable(pieces.front());
+        ASSERT_TRUE(pieces.front().mShape->isConvex());
+        // The ends are 14 apart in z with radii 7 and 3.5; the bounds take in the margin of the convex shape
+        btVector3 min, max;
+        pieces.front().mShape->getAabb(btTransform::getIdentity(), min, max);
+        EXPECT_NEAR(min.x(), -7, 0.1);
+        EXPECT_NEAR(max.z(), 14 + 3.5, 0.1);
+    }
 }
