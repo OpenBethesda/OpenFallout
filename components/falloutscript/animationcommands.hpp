@@ -2,6 +2,7 @@
 #define OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_ANIMATIONCOMMANDS_H
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -22,9 +23,11 @@ namespace FalloutScript
         /// Whether the model of the reference has the group (a name of the table of the executable, in any case; a
         /// group named `<name>_<variant>` counts for `name`)
         virtual bool hasGroup(FormId reference, std::string_view group) = 0;
-        /// Plays the group on the model of the reference, once from its start. A group that plays already goes on
-        /// where it is, unless `restart` (the flag of PlayGroup). False when the model has no such group.
-        virtual bool playGroup(FormId reference, std::string_view group, bool restart) = 0;
+        /// Plays the group on the model of the reference, once from its start. `flag` is the one of PlayGroup: every
+        /// group but Idle ends, the group starts over even when it plays, and it eases in over a tenth of a second for
+        /// each point of the flag (NV 0x5C0DF0 for an object that is not an actor). Without a flag (a door that opens
+        /// or closes) the group starts over and the rest goes on. False when the model has no such group.
+        virtual bool playGroup(FormId reference, std::string_view group, std::optional<int> flag) = 0;
         /// Whether a group plays on the model of the reference: the named one, or any when the name is empty
         virtual bool isGroupPlaying(FormId reference, std::string_view group) = 0;
         /// Has the character or creature play an idle record, named by its editor id (any case) or by the form (when

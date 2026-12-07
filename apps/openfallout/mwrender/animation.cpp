@@ -938,7 +938,7 @@ namespace OFRender
 
     void Animation::play(std::string_view groupname, const AnimPriority& priority, int blendMask, bool autodisable,
         float speedmult, std::string_view start, std::string_view stop, float startpoint, uint32_t loops,
-        bool loopfallback)
+        bool loopfallback, std::optional<float> blendSeconds)
     {
         if (!mObjectRoot || mAnimSources.empty())
             return;
@@ -990,6 +990,7 @@ namespace OFRender
                 state.mGroupname = groupname;
                 state.mStartKey = start;
                 state.mStopKey = stop;
+                state.mBlendSeconds = blendSeconds;
                 mStates[std::string{ groupname }] = state;
 
                 if (state.mPlaying)
@@ -1202,8 +1203,9 @@ namespace OFRender
             if (active != mStates.end())
             {
                 std::shared_ptr<AnimSource> animsrc = active->second.mSource;
-                const AnimBlendStateData stateData
-                    = { .mGroupname = active->second.mGroupname, .mStartKey = active->second.mStartKey };
+                const AnimBlendStateData stateData = { .mGroupname = active->second.mGroupname,
+                    .mStartKey = active->second.mStartKey,
+                    .mBlendSeconds = active->second.mBlendSeconds };
 
                 for (AnimSource::ControllerMap::iterator it = animsrc->mControllerMap[blendMask].begin();
                      it != animsrc->mControllerMap[blendMask].end(); ++it)
@@ -1211,7 +1213,8 @@ namespace OFRender
                     osg::ref_ptr<osg::Node> node = getNodeMap().at(
                         it->first); // this should not throw, we already checked for the node existing in addAnimSource
 
-                    const bool useSmoothAnims = Settings::game().mSmoothAnimTransitions;
+                    const bool useSmoothAnims
+                        = Settings::game().mSmoothAnimTransitions || active->second.mBlendSeconds.has_value();
 
                     osg::Callback* callback = it->second->getAsCallback();
                     if (useSmoothAnims)
@@ -2286,6 +2289,32 @@ namespace OFRender
             disable(group);
         play(group, AnimPriority(OFMechanics::Priority_Scripted), OFRender::BlendMask_All, !atEnd, 1.f, "start", "stop",
             atEnd ? 1.f : 0.f, 0, false);
+        mScriptedGroup = group;
+        return true;
+    }
+
+    bool ObjectAnimation::playScriptGroup(std::string_view name, float easeSeconds)
+    {
+        const std::string group = findGroup(name);
+        if (group.empty())
+            return false;
+        // 0x5C1050 to 0x5C10A0: Deactivate(0.0) (0xA35030) on every sequence not named Idle, the group too
+        std::vector<std::string> ended;
+        for (const auto& [playing, state] : mStates)
+            if (!Misc::StringUtils::ciEqual(playing, "Idle"))
+                ended.push_back(playing);
+        for (const std::string& playing : ended)
+            disable(playing);
+        // 0xA34F20 with weight 1, and the offset set back at 0x5C10F3: from its start, eased in linearly (0xA34BA0).
+        // An Idle that plays already is not activated again (0xA34F23) but still starts over, with no ease.
+        std::optional<float> ease = easeSeconds > 0.f ? std::optional<float>(easeSeconds) : std::nullopt;
+        if (mStates.contains(group))
+        {
+            disable(group);
+            ease.reset();
+        }
+        play(group, AnimPriority(OFMechanics::Priority_Scripted), OFRender::BlendMask_All, true, 1.f, "start", "stop",
+            0.f, 0, false, ease);
         mScriptedGroup = group;
         return true;
     }

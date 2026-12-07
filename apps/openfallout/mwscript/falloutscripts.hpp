@@ -2492,7 +2492,7 @@ namespace OFScript
         bool menuBlockRuns(const FalloutScript::Block& block);
 
         bool hasGroup(FalloutScript::FormId reference, std::string_view group) override;
-        bool playGroup(FalloutScript::FormId reference, std::string_view group, bool restart) override;
+        bool playGroup(FalloutScript::FormId reference, std::string_view group, std::optional<int> flag) override;
         bool isGroupPlaying(FalloutScript::FormId reference, std::string_view group) override;
         bool playIdle(FalloutScript::FormId reference, std::string_view name, FalloutScript::FormId idle) override;
         bool swapTexture(FalloutScript::FormId reference, std::string_view shape, std::string_view texture) override;

@@ -170,6 +170,8 @@ namespace OFRender
             AnimPriority mPriority{ 0 };
             int mBlendMask = 0;
             bool mAutoDisable = true;
+            /// The ease-in the caller asked for (seconds, linear), which blends whatever the settings say
+            std::optional<float> mBlendSeconds;
 
             std::string mGroupname;
             std::string mStartKey;
@@ -416,7 +418,7 @@ namespace OFRender
          */
         void play(std::string_view groupname, const AnimPriority& priority, int blendMask, bool autodisable,
             float speedmult, std::string_view start, std::string_view stop, float startpoint, uint32_t loops,
-            bool loopfallback = false);
+            bool loopfallback = false, std::optional<float> blendSeconds = std::nullopt);
 
         /** Adjust the speed multiplier of an already playing animation.
          */
@@ -550,6 +552,9 @@ namespace OFRender
         /// leads to), and the object keeps the pose the group ends in. A group that plays already goes on, unless
         /// `restart`. False when the model has no such group.
         bool playScripted(std::string_view name, bool atEnd = false, bool restart = true);
+        /// PlayGroup of a script on an object that is not an actor (NV 0x5C0DF0, 0x5C0F41 to 0x5C1107): every group
+        /// but Idle ends at once, and the group starts from its start each time, eased in over the seconds given
+        bool playScriptGroup(std::string_view name, float easeSeconds);
 
         /// Whether a group plays that a script started: the one the name stands for, or any when the name is empty
         bool isScriptedPlaying(std::string_view name) const;

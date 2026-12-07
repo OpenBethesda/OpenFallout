@@ -6185,19 +6185,26 @@ namespace OFScript
         return animation != nullptr && !animation->findGroup(group).empty();
     }
 
-    bool FalloutScripts::playGroup(FalloutScript::FormId reference, std::string_view group, bool restart)
+    bool FalloutScripts::playGroup(FalloutScript::FormId reference, std::string_view group, std::optional<int> flag)
     {
         if (std::this_thread::get_id() != mMainThread)
         {
-            runOnMainThread(
-                [this, reference, name = std::string(group), restart] { playGroup(reference, name, restart); });
+            runOnMainThread([this, reference, name = std::string(group), flag] { playGroup(reference, name, flag); });
             return true;
         }
+        // Change flag 0x10000000 first (vf 0x48 = 0x484B60 at 0x5C0E60), also for a group that is not found; only
+        // PlayGroup does it, not a door that opens
+        if (flag)
+            OFBase::Environment::get().getWorldModel()->markChanged(worldIdOf(reference));
+        // An actor has no object animation: its PlayGroup (per-slot groups, process action 0xE) comes with the
+        // combat AI port (#293)
         OFRender::ObjectAnimation* animation = objectAnimationOf(reference);
-        if (animation == nullptr || !animation->playScripted(group, false, restart))
+        if (animation == nullptr)
             return false;
-        // The group is saved with the reference: change flag 0x10000000 (vf 0x48, 0x484B60)
-        OFBase::Environment::get().getWorldModel()->markChanged(worldIdOf(reference));
+        // 0x5C10AA: the ease-in is the flag times 0.1 seconds
+        if (!(flag ? animation->playScriptGroup(group, static_cast<float>(*flag * 0.1))
+                   : animation->playScripted(group, false, true)))
+            return false;
         // A door shows what it is told to, so its state follows the group, whoever plays it (the state being set, an
         // activation or a script). A door that opens lets what is at it through: it has no collision until it is
         // closed again.

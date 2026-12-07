@@ -45,7 +45,7 @@ namespace
         std::map<FormId, std::set<std::string>> mGroups;
         std::set<std::pair<FormId, std::string>> mPlaying;
         std::vector<std::pair<FormId, std::string>> mPlayed;
-        std::vector<bool> mRestarted;
+        std::vector<std::optional<int>> mFlags;
         std::vector<std::tuple<FormId, std::string, FormId>> mIdles;
         std::vector<std::tuple<FormId, std::string, std::string>> mSwapped;
 
@@ -55,11 +55,11 @@ namespace
             return found != mGroups.end() && found->second.count(std::string(group)) != 0;
         }
 
-        bool playGroup(FormId reference, std::string_view group, bool restart) override
+        bool playGroup(FormId reference, std::string_view group, std::optional<int> flag) override
         {
             if (!hasGroup(reference, group))
                 return false;
-            mRestarted.push_back(restart);
+            mFlags.push_back(flag);
             mPlayed.emplace_back(reference, std::string(group));
             mPlaying.emplace(reference, std::string(group));
             return true;
@@ -301,7 +301,7 @@ namespace
         EXPECT_EQ(setup.variable(2), 0);
     }
 
-    TEST(FalloutScriptAnimationCommandsTest, the_flag_of_a_group_starts_it_over)
+    TEST(FalloutScriptAnimationCommandsTest, the_flag_of_a_group_goes_to_the_host_as_it_is)
     {
         Runner setup;
         setup.mAnimations.mGroups[gate] = { "Left", "Forward" };
@@ -311,7 +311,7 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_THAT(setup.mAnimations.mRestarted, ElementsAre(false, true, true));
+        EXPECT_THAT(setup.mAnimations.mFlags, ElementsAre(0, 1, 5));
     }
 
     TEST(FalloutScriptAnimationCommandsTest, a_group_the_table_does_not_have_plays_nothing)
