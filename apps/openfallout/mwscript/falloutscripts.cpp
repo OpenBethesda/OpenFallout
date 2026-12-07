@@ -31,6 +31,7 @@
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadcsty.hpp>
+#include <components/esm4/loaddobj.hpp>
 #include <components/esm4/loaddoor.hpp>
 #include <components/esm4/loadfact.hpp>
 #include <components/esm4/loadflor.hpp>
@@ -5573,14 +5574,28 @@ namespace OFScript
             traits = found;
             return known;
         }
-        // The player is who the making of the character made it, and the record only says where it began. A sex or race
-        // that was picked takes the voice of the race with it.
+        // The player's voice (0x6046A0): its own slot is put over each time from the default objects, entry 0xE for a
+        // man and 0x10 for a woman (0x6046C5 to 0x604735; 0xF and 0x11 when the byte [player+0x7C5] is set, whose only
+        // writers read put 0 there or copy it, 0x938FAE, 0x95CB4F, 0x969841), else the race's default for the sex
+        const auto playerVoice = [this](FalloutScript::ActorTraits& found) {
+            found.mVoice = 0;
+            for (const ESM4::DefaultObj& objects : mStore.get<ESM4::DefaultObj>())
+                found.mVoice
+                    = numberOf(found.mFemale ? objects.mData.playerVoiceFemale : objects.mData.playerVoiceMale);
+            if (found.mVoice == 0)
+                if (const ESM4::Race* record = mStore.get<ESM4::Race>().search(refId(found.mRace)))
+                    found.mVoice = numberOf(record->mDefaultVoice[found.mFemale ? 1 : 0]);
+        };
+        // The player is who the making of the character made it, and the record only says where it began
         const std::optional<bool> female = mChargen.female();
         const FalloutScript::FormId race = mChargen.race();
         if (!female && race == 0)
         {
             if (known)
+            {
                 byHeight(found);
+                playerVoice(found);
+            }
             traits = found;
             return known;
         }
@@ -5589,11 +5604,8 @@ namespace OFScript
         if (race != 0)
             found.mRace = race;
         if (const ESM4::Race* record = mStore.get<ESM4::Race>().search(refId(found.mRace)))
-        {
-            if (const FalloutScript::FormId voice = numberOf(record->mDefaultVoice[found.mFemale ? 1 : 0]))
-                found.mVoice = voice;
             found.mChild = raceIsChild(*record, found.mFemale);
-        }
+        playerVoice(found);
         byHeight(found);
         traits = found;
         return true;
