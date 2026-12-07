@@ -395,6 +395,8 @@ namespace OFWorld
         if (mActiveCells.find(cell) == mActiveCells.end())
             return;
         Log(Debug::Info) << "Unloading cell " << cell->getCell()->getDescription();
+        // NV 0x5508B0 marks nothing (0x550900 to 0x550AE8)
+        const WorldModel::ChangeTrackingPause pause(mWorld.getWorldModel());
 
         ListAndResetObjectsVisitor visitor;
 
@@ -462,6 +464,8 @@ namespace OFWorld
 
         assert(mActiveCells.find(&cell) == mActiveCells.end());
         mActiveCells.insert(&cell);
+        // NV 0x550500 and 0x545CF0 mark nothing (0x5506C3 to 0x55085D, 0x546629 to 0x54666D)
+        const WorldModel::ChangeTrackingPause pause(mWorld.getWorldModel());
 
         Log(Debug::Info) << "Loading cell " << cell.getCell()->getDescription();
 

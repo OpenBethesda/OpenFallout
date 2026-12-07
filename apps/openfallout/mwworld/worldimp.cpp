@@ -678,6 +678,8 @@ namespace OFWorld
         if (!reference.getRefData().isEnabled())
         {
             reference.getRefData().enable();
+            // NV 0x573F40 -> 0x484AF0: flag 1 of the changes map
+            mWorldModel.markChanged(reference.getCellRef().getRefNum());
 
             if (mWorldScene->getActiveCells().find(reference.getCell()) != mWorldScene->getActiveCells().end()
                 && reference.getCellRef().getCount())
@@ -705,6 +707,8 @@ namespace OFWorld
             throw std::runtime_error("can not disable player object");
 
         reference.getRefData().disable();
+        // NV 0x574400 -> 0x484AF0 at 0x57449F: flag 1 of the changes map
+        mWorldModel.markChanged(reference.getCellRef().getRefNum());
 
         if (reference.getCellRef().getRefNum().hasContentFile())
         {
@@ -863,6 +867,11 @@ namespace OFWorld
                 throw std::runtime_error("can not delete player object");
 
             ptr.getCellRef().setCount(0);
+            // A made reference leaves the changes map (0x564930 at 0x564997); one of a file gets flag 1 (0x484530)
+            if (ptr.getCellRef().hasContentFile())
+                mWorldModel.markChanged(ptr.getCellRef().getRefNum());
+            else
+                mWorldModel.forgetChanged(ptr.getCellRef().getRefNum());
 
             if (ptr.isInCell()
                 && mWorldScene->getActiveCells().find(ptr.getCell()) != mWorldScene->getActiveCells().end()
@@ -903,6 +912,8 @@ namespace OFWorld
         ESM::Position pos = ptr.getRefData().getPosition();
         std::memcpy(pos.pos, &position, sizeof(osg::Vec3f));
         ptr.getRefData().setPosition(pos);
+        // NV 0x575830 at 0x575B5B (flag 2), and 0x573800 at 0x573E7C for another cell (flag 8)
+        mWorldModel.markChanged(ptr.getCellRef().getRefNum());
 
         CellStore* currCell = ptr.isInCell()
             ? ptr.getCell()
@@ -1033,6 +1044,8 @@ namespace OFWorld
             mNavigator->removeAgent(getPathfindingAgentBounds(ptr));
 
         ptr.getCellRef().setScale(scale);
+        // NV 0x567490 at 0x56756A: flag 0x10 of the changes map
+        mWorldModel.markChanged(ptr.getCellRef().getRefNum());
         mRendering->pagingBlacklistObject(mStore.find(ptr.getCellRef().getRefId()), ptr);
         mWorldScene->removeFromPagedRefs(ptr);
 
@@ -1051,6 +1064,8 @@ namespace OFWorld
 
     void World::rotateObject(const Ptr& ptr, const osg::Vec3f& rot, OFBase::RotationFlags flags)
     {
+        // NV 0x575700 / 0x575770 / 0x5757A0 / 0x5757D0: flag 2 of the changes map
+        mWorldModel.markChanged(ptr.getCellRef().getRefNum());
         ESM::Position pos = ptr.getRefData().getPosition();
         float* objRot = pos.rot;
         if (flags & OFBase::RotationFlag_adjust)
@@ -1805,9 +1820,13 @@ namespace OFWorld
         OFWorld::Ptr dropped = object.getClass().copyToCell(object, *cell, pos, count);
 
         initObjectInCell(dropped, *cell, adjustPos);
-        // NV 0x4698A0 at 0x469EBA: a made reference goes to the front of its cell's list
+        // NV 0x4698A0 at 0x469EBA: a made reference goes to the front of its cell's list, and into the changes map
+        // (0x469C64)
         if (dropped.getCellRef().getRefNum().isSet())
+        {
             mWorldModel.notePushed(dropped.getCellRef().getRefNum());
+            mWorldModel.markChanged(dropped.getCellRef().getRefNum());
+        }
 
         return dropped;
     }

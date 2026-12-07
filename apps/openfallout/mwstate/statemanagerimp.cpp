@@ -478,6 +478,9 @@ void OFState::StateManager::loadGame(
         // What the save holds of Fallout is read over this; a save without it (made by a game of Morrowind) leaves the
         // quests as they begin
         OFBase::Environment::get().getFalloutScripts()->reset();
+        // NV 0x847DF0 marks nothing while it loads (0x8482B7 to 0x848AD9): the save's own order is put back by its
+        // section of the changes
+        const OFWorld::WorldModel::ChangeTrackingPause pauseChanges(*OFBase::Environment::get().getWorldModel());
 
         Log(Debug::Info) << "Reading save file " << filepath.filename();
 

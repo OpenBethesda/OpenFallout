@@ -147,6 +147,10 @@ namespace FalloutScript
         /// health, fatigue, speed and condition of the head and limbs, an average skill and nothing else
         static double startingValue(int value);
 
+        /// Who is told of each actor whose values this changes, as it changes (the changes map of a save, 0x8457B0).
+        /// It is called with the state locked, so it must not ask the state. Set before scripts run.
+        void setChangeListener(std::function<void(FormId)> listener) { mChangeListener = std::move(listener); }
+
         /// Forgets everything, as for a new game
         void clear();
 
@@ -202,6 +206,7 @@ namespace FalloutScript
         ActorValueRecords* mRecords;
         mutable std::mutex mMutex;
         std::map<std::pair<FormId, int>, Entry> mEntries;
+        std::function<void(FormId)> mChangeListener;
         /// What the records said, once they could: by actor, then by actor value
         mutable std::map<FormId, std::map<int, double>> mFromRecords;
     };

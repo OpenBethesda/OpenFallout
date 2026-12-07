@@ -291,6 +291,7 @@ file(GLOB UNITTEST_SRC_FILES
     falloutscript/testvats.cpp
     falloutscript/testvatsvalue.cpp
     falloutscript/testplacedexplosives.cpp
+    falloutscript/testchangesmap.cpp
     falloutscript/testcommandtable.cpp
     falloutscript/testconditions.cpp
     falloutscript/testdialoguerules.cpp

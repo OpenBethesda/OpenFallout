@@ -271,14 +271,28 @@ namespace OFScript
         mPendingSave = std::make_unique<PendingSave>();
         // However a character dies (a blow, KillActor, damage to its health), its fights are over at that moment; a
         // character whose health is gone and who is essential falls instead
-        mActors.setDeathListener([this](FalloutScript::FormId actor) {
+        // What puts a reference in the changes map of a save (0x8457B0): its items (flag 0x20), its actor values, its
+        // owner (0x40) and its death or revival (0x400), at the moment they change
+        const auto markChanged = [this](FalloutScript::FormId reference) {
+            if (OFWorld::WorldModel* model = OFBase::Environment::get().getWorldModel();
+                model != nullptr && reference != 0)
+                model->markChanged(worldIdOf(reference));
+        };
+        mActors.setChangeListener(markChanged);
+        mActorValues.setChangeListener(markChanged);
+        mObjectState.setChangeListener(markChanged);
+        mActors.setDeathListener([this, markChanged](FalloutScript::FormId actor) {
+            markChanged(actor);
             mCombat.withdraw(actor);
             noteDeathTime(actor);
             // What the player kills is judged (the murder, its karma and the flag that makes a murderer)
             if (mLaw && actor != mPlayer && mPlayer != 0 && mActors.killerOf(actor) == mPlayer)
                 mLaw->killed(actor);
         });
-        mActors.setReviveHandler([this](FalloutScript::FormId actor) { mCombat.setUnconscious(actor, false); });
+        mActors.setReviveHandler([this, markChanged](FalloutScript::FormId actor) {
+            markChanged(actor);
+            mCombat.setUnconscious(actor, false);
+        });
         mActors.setFallHandler([this](FalloutScript::FormId actor) { return fallsInsteadOfDying(actor); });
         mActors.setKillGuard([this](FalloutScript::FormId actor) { return guardedFromKill(actor); });
         FalloutScript::addQuestCommands(mInterpreter, mQuests);
@@ -1258,7 +1272,11 @@ namespace OFScript
 
     FalloutScript::FormId FalloutScripts::referenceOf(const OFWorld::Ptr& ptr) const
     {
-        const ESM::RefNum refNum = ptr.getCellRef().getRefNum();
+        return referenceOf(ptr.getCellRef().getRefNum());
+    }
+
+    FalloutScript::FormId FalloutScripts::referenceOf(const ESM::RefNum& refNum) const
+    {
         if (refNum.hasContentFile())
             return numberOf(refNum);
         // An object made while the game runs has a number of the world's own; scripts know it by the one it was given
@@ -1484,13 +1502,28 @@ namespace OFScript
         }
         for (const auto& [id, request] : made)
             makeObject(id, request);
-        // The objects that a loaded game had made, and what it did to the references of the cells that are loaded now
+        // The objects that a loaded game had made, and what it did to the references of the cells that are loaded now.
+        // The save's order of the changes is what the lists of the cells and the map of the changes get from them
+        // (0x847DF0 marks nothing while it loads, and pushes in the order of the save).
+        std::optional<std::vector<FalloutScript::FormId>> changesOrder;
+        changesOrder.swap(mPendingSave->mChangesOrder);
+        std::optional<OFWorld::WorldModel::ChangeTrackingPause> pauseChanges;
+        if (changesOrder)
+            pauseChanges.emplace(*OFBase::Environment::get().getWorldModel());
         applySaved();
         // Where scripts put objects. A cell that this loads asks for more, which is for the next frame.
         std::map<FalloutScript::FormId, Move> moves;
         moves.swap(mPendingMoves);
         for (const auto& [reference, move] : moves)
             applyMove(reference, move);
+        if (changesOrder)
+        {
+            std::vector<ESM::RefNum> order;
+            order.reserve(changesOrder->size());
+            for (const FalloutScript::FormId reference : *changesOrder)
+                order.push_back(worldIdOf(reference));
+            OFBase::Environment::get().getWorldModel()->loadChanges(order);
+        }
         // The objects that were given a scale while their cell was not loaded, whose cell is loaded now
         std::vector<std::pair<FalloutScript::FormId, double>> scales;
         {
@@ -6163,6 +6196,8 @@ namespace OFScript
         OFRender::ObjectAnimation* animation = objectAnimationOf(reference);
         if (animation == nullptr || !animation->playScripted(group, false, restart))
             return false;
+        // The group is saved with the reference: change flag 0x10000000 (vf 0x48, 0x484B60)
+        OFBase::Environment::get().getWorldModel()->markChanged(worldIdOf(reference));
         // A door shows what it is told to, so its state follows the group, whoever plays it (the state being set, an
         // activation or a script). A door that opens lets what is at it through: it has no collision until it is
         // closed again.

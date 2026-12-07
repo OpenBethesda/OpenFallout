@@ -2849,6 +2849,8 @@ namespace OFScript
         /// The reference as scripts name it, 0 for an object that has no number a script can use: a reference of a
         /// content file, or an object that PlaceAtMe made
         FalloutScript::FormId referenceOf(const OFWorld::Ptr& ptr) const;
+        /// The same for the world's number of a reference: a made object goes by the one it was given (0 for none)
+        FalloutScript::FormId referenceOf(const ESM::RefNum& refNum) const;
         /// The id the world knows the reference by: the same number for those of the content files, and the one that
         /// the world gave an object that PlaceAtMe made
         ESM::FormId worldIdOf(FalloutScript::FormId reference) const;

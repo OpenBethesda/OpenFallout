@@ -4,6 +4,7 @@
 #include <cassert>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm/defs.hpp>
@@ -26,6 +27,7 @@
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/luamanager.hpp"
+#include "../mwbase/world.hpp"
 
 namespace OFWorld
 {
@@ -170,6 +172,13 @@ void OFWorld::WorldModel::clear()
     mExteriors.clear();
     mCells.clear();
     mPushStamps.clear();
+    mLoadPushStamps.clear();
+    mLastLoadPush = 0;
+    {
+        const std::lock_guard lock(mChangesMutex);
+        mChangeMarks.clear();
+        mLastMark = 0;
+    }
     mPlayerPush = 0;
     mLoadedCells.clear();
     mDropped.clear();
@@ -671,7 +680,10 @@ void OFWorld::WorldModel::noteCellUnloaded(CellStore& cell)
     // the square and its list are gone; it loads as the first time
     mLoadedCells.erase(id);
     for (const auto& [key, ref] : list)
+    {
         mPushStamps.erase(ref);
+        mLoadPushStamps.erase(ref);
+    }
 }
 
 void OFWorld::WorldModel::pushDropped(const ESM::RefId& cell)
@@ -695,6 +707,72 @@ std::uint64_t OFWorld::WorldModel::listKey(ESM::RefNum ref, bool interior) const
         return (std::uint64_t(3) << 60) + stamp;
     const FileReference file = fileReferenceOf(ref);
     const bool persistent = (file.mFlags & ESM4::Rec_Persistent) != 0;
-    const std::uint64_t tier = interior ? (persistent ? 0 : 1) : (persistent ? 1 : 0);
-    return (tier << 59) + file.mOrder;
+    // A push of a game load is in front of the persistent references an interior has from the start (0x467780) and
+    // behind what any cell gets when it loads after (0x550500, 0x588150)
+    const auto loaded = mLoadPushStamps.find(ref);
+    if (loaded != mLoadPushStamps.end())
+        return (std::uint64_t(interior ? 1 : 0) << 58) + loaded->second;
+    const std::uint64_t tier = interior ? (persistent ? 0 : 2) : (persistent ? 2 : 1);
+    return (tier << 58) + file.mOrder;
+}
+
+void OFWorld::WorldModel::markChanged(ESM::RefNum ref)
+{
+    if (!ref.isSet())
+        return;
+    const std::lock_guard lock(mChangesMutex);
+    if (mChangeTracking)
+        mChangeMarks.try_emplace(ref, ++mLastMark);
+}
+
+void OFWorld::WorldModel::forgetChanged(ESM::RefNum ref)
+{
+    const std::lock_guard lock(mChangesMutex);
+    mChangeMarks.erase(ref);
+}
+
+std::vector<std::pair<ESM::RefNum, std::uint64_t>> OFWorld::WorldModel::changeMarks() const
+{
+    const std::lock_guard lock(mChangesMutex);
+    return { mChangeMarks.begin(), mChangeMarks.end() };
+}
+
+bool OFWorld::WorldModel::setChangeTracking(bool on)
+{
+    const std::lock_guard lock(mChangesMutex);
+    return std::exchange(mChangeTracking, on);
+}
+
+void OFWorld::WorldModel::loadChanges(const std::vector<ESM::RefNum>& order)
+{
+    // What the load made or moved itself was pushed in its own order: the save's order is the one
+    mPushStamps.clear();
+    mLoadPushStamps.clear();
+    const Ptr player = OFBase::Environment::get().getWorld()->getPlayerPtr();
+    for (const ESM::RefNum ref : order)
+    {
+        const Ptr ptr = getPtr(ref);
+        if (ptr.isEmpty() || !ptr.isInCell() || ptr == player)
+            continue;
+        const CellStore& cell = *ptr.getCell();
+        const auto* record = cell.getCell()->isEsm4() ? &cell.getCell()->getEsm4() : nullptr;
+        if (record == nullptr)
+            continue;
+        const FileReference file = fileReferenceOf(ref);
+        if (file.mOrder == 0)
+            mLoadPushStamps[ref] = ++mLastLoadPush; // 0x4698A0 at 0x469EBA
+        else if (file.mCell != record->mId)
+        {
+            // 0x84F64F, 0x5653D0: a reference that is not persistent goes into no exterior square that is not loaded;
+            // 0x8492B0 keeps it as the square keeps what it drops, and it comes back when the square loads
+            if (cell.isExterior() && !wasLoaded(record->mId) && (file.mFlags & ESM4::Rec_Persistent) == 0)
+                mDropped[record->mId].mMovedIn.push_back(ref);
+            else
+                mLoadPushStamps[ref] = ++mLastLoadPush; // 0x573800
+        }
+    }
+    const std::lock_guard lock(mChangesMutex);
+    mChangeMarks.clear();
+    for (const ESM::RefNum ref : order)
+        mChangeMarks[ref] = ++mLastMark;
 }

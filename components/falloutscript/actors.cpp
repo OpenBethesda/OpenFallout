@@ -449,6 +449,8 @@ namespace FalloutScript
         constexpr std::size_t mostChanges = 4096;
         if (count != 0 && mChanges.size() < mostChanges)
             mChanges.push_back({ holder, item, count });
+        if (count != 0 && mChangeListener)
+            mChangeListener(holder);
     }
 
     std::vector<ActorState::ItemChange> ActorState::takeChanges()

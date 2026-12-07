@@ -3,6 +3,7 @@
 
 #include <list>
 #include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -154,11 +155,56 @@ namespace OFWorld
         /// moved-in ones in the order of the files (0x8439E0, 0x8427F0, 0x573800), each to the front
         void pushDropped(const ESM::RefId& cell);
 
+        /// FalloutNV.exe's map of changed forms (BGSSaveLoadChangesMap, 0x845550): 5039 buckets by form id (hash
+        /// 0x6C6A60), a reference entered the first time it is marked changed, at the front of its bucket (0x8457B0,
+        /// 0x844700); a later mark changes nothing of the order. Marks count only while the tracking is on (0x570F00):
+        /// not while a cell loads or is let go (0x550500, 0x5508B0, 0x545CF0), nor while a game loads (0x8482B7).
+        void markChanged(ESM::RefNum ref);
+        /// A made reference that is deleted leaves the map (0x564930 at 0x564997, 0x84A7C0)
+        void forgetChanged(ESM::RefNum ref);
+        /// The references of the map with the number of their first mark, a later mark higher (FalloutScript::
+        /// changesSaveOrder gives the order a save writes them in)
+        std::vector<std::pair<ESM::RefNum, std::uint64_t>> changeMarks() const;
+        /// Switches the tracking, and says what it was
+        bool setChangeTracking(bool on);
+        /// A game is loaded: its references in the order of its save. Each made reference, and each one in another
+        /// cell than its file's, goes to the front of its cell's list in that order (pass 2 of 0x847DF0, 0x84F330:
+        /// 0x4698A0, 0x573800), so behind the files' references that the cell gets when it loads after (0x550500); one
+        /// moved into an exterior square that is not persistent is kept as a cell keeps what it drops (0x84F880,
+        /// 0x8492B0 at 0x84945E). The map is rebuilt in the same order, which leaves each bucket reversed (0x8458B0).
+        void loadChanges(const std::vector<ESM::RefNum>& order);
+
+        /// No change marks while it lives (the exe's `old = 0x4623F0(0) ... 0x4623F0(old)`)
+        class ChangeTrackingPause
+        {
+        public:
+            explicit ChangeTrackingPause(WorldModel& model)
+                : mModel(model)
+                , mWas(model.setChangeTracking(false))
+            {
+            }
+            ~ChangeTrackingPause() { mModel.setChangeTracking(mWas); }
+            ChangeTrackingPause(const ChangeTrackingPause&) = delete;
+            ChangeTrackingPause& operator=(const ChangeTrackingPause&) = delete;
+
+        private:
+            WorldModel& mModel;
+            bool mWas;
+        };
+
     private:
         struct GetCellStoreCallback;
 
         std::unordered_map<ESM::RefNum, std::uint64_t> mPushStamps;
         std::uint64_t mLastPush = 0;
+        /// The pushes of a game load (loadChanges), in their order
+        std::unordered_map<ESM::RefNum, std::uint64_t> mLoadPushStamps;
+        std::uint64_t mLastLoadPush = 0;
+        /// When each reference of the map was first marked: a later one nearer the front of its bucket
+        std::unordered_map<ESM::RefNum, std::uint64_t> mChangeMarks;
+        std::uint64_t mLastMark = 0;
+        bool mChangeTracking = true;
+        mutable std::mutex mChangesMutex;
         std::uint64_t mPlayerPush = 0;
         std::unordered_set<ESM::RefId> mLoadedCells;
         /// What 0x849730 keeps of the references a cell dropped when it was let go: those made while the game runs

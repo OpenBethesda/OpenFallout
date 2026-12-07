@@ -361,6 +361,7 @@ add_component_dir (falloutscript
     worldcommands worldmath worldrules
     crime standing
     actorstatus
+    changesmap
     restrictions
     characterbody
     ragdollrules

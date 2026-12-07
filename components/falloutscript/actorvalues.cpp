@@ -165,6 +165,8 @@ namespace FalloutScript
             return;
         const std::lock_guard lock(mMutex);
         mEntries[{ actor, value }].mBase = bounded(amount);
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     bool ActorValues::hasBase(FormId actor, int value) const
@@ -180,6 +182,8 @@ namespace FalloutScript
         const auto found = mEntries.find({ actor, value });
         if (found != mEntries.end())
             found->second.mBase.reset();
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::addBase(FormId actor, int value, double amount, double minimum)
@@ -189,6 +193,8 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Entry& entry = mEntries[{ actor, value }];
         entry.mBase = bounded(std::max(baseOf(actor, entry, value) + bounded(amount), minimum));
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::modify(FormId actor, int value, double amount)
@@ -198,6 +204,8 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Entry& entry = mEntries[{ actor, value }];
         entry.mModifier = bounded(entry.mModifier + bounded(amount));
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::setCurrent(FormId actor, int value, double amount)
@@ -208,6 +216,8 @@ namespace FalloutScript
         Entry& entry = mEntries[{ actor, value }];
         // The base stays: the permanent modifier moves by what the current value is short of the amount
         entry.mModifier = bounded(bounded(amount) - baseOf(actor, entry, value) + entry.mDamage);
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::damage(FormId actor, int value, double amount)
@@ -229,6 +239,8 @@ namespace FalloutScript
         Entry& entry = mEntries[{ actor, value }];
         // Damage is never below nothing: a negative amount takes damage back, up to what there is
         entry.mDamage = std::max(bounded(entry.mDamage + bounded(amount)), 0.0);
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::restore(FormId actor, int value, double amount)
@@ -241,6 +253,8 @@ namespace FalloutScript
             return;
         Entry& entry = found->second;
         entry.mDamage = std::max(entry.mDamage - bounded(amount), 0.0);
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::heal(FormId actor, int value)
@@ -257,6 +271,8 @@ namespace FalloutScript
         // back to the base
         if (baseOf(actor, entry, value) + entry.mModifier <= 0)
             entry.mModifier = 0;
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     std::optional<int> ActorValues::levelOf(FormId actor, int playerLevel) const

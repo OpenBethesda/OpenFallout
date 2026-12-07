@@ -177,6 +177,10 @@ namespace FalloutScript
         /// there, not when the death is told, which may be after the actor was brought back. A revival waits for the
         /// listener of a death in progress, so it comes after the cleanup of the death. Set before scripts run.
         void setDeathListener(std::function<void(FormId)> listener);
+        /// Who is told of each holder whose items this changes, as it changes (the changes map of a save, 0x8457B0).
+        /// It is called with the state locked, so it must not ask the state. Set before scripts run.
+        void setChangeListener(std::function<void(FormId)> listener) { mChangeListener = std::move(listener); }
+
         /// Holds every death and revival back for as long as the returned lock is kept, for a check that must not be
         /// overtaken by one (whether a fight can start, whether a blow can land). The lock may be taken again by the
         /// thread that has it, so the holder can mark a death itself.
@@ -305,6 +309,7 @@ namespace FalloutScript
         std::vector<Death> mDeaths;
         std::vector<ItemChange> mChanges;
         std::function<void(FormId)> mDeathListener;
+        std::function<void(FormId)> mChangeListener;
         std::function<void(FormId)> mReviveHandler;
         std::function<bool(FormId)> mFallHandler;
         std::function<bool(FormId)> mKillGuard;

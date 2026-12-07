@@ -8,6 +8,7 @@
 #include <components/esm3/esmreader.hpp>
 #include <components/esm3/esmwriter.hpp>
 #include <components/esm4/loadglob.hpp>
+#include <components/falloutscript/changesmap.hpp>
 #include <components/falloutscript/playerstate.hpp>
 #include <components/falloutscript/savecharacters.hpp>
 #include <components/falloutscript/savescripts.hpp>
@@ -100,6 +101,22 @@ namespace FalloutScript
             // The switches of the engine are restored with the input of the saved game; this is what the games have
             // beyond them (the Pip-Boy, rollover, sneaking)
             host.mControlsOff = in.u32() & ((1u << FalloutScript::playerControlCount) - 1);
+        }
+
+        static void writeChanges(OFScript::FalloutScripts& host, SaveWriter& out)
+        {
+            std::vector<std::pair<FormId, std::uint64_t>> marks;
+            if (const OFWorld::WorldModel* model = OFBase::Environment::get().getWorldModel())
+                for (const auto& [ref, mark] : model->changeMarks())
+                    // A made object goes by the number scripts know it by, as the exe's 0xFF ids
+                    if (const FormId reference = host.referenceOf(ref); reference != 0)
+                        marks.emplace_back(reference, mark);
+            FalloutScript::writeChangesOrder(out, FalloutScript::changesSaveOrder(std::move(marks)));
+        }
+
+        static void readChanges(OFScript::FalloutScripts& host, SaveReader& in, std::uint32_t)
+        {
+            host.mPendingSave->mChangesOrder = FalloutScript::readChangesOrder(in);
         }
 
         static void writeTalking(OFScript::FalloutScripts& host, SaveWriter& out)
@@ -1262,6 +1279,10 @@ namespace OFScript
             [this](FalloutScript::SaveReader& in, std::uint32_t version) {
                 Access::readReferences(*this, in, version);
             } });
+        // After the references: the order of the changed ones (0x847850), by the numbers scripts know them by
+        sections.push_back({ "changes", 1, [this](FalloutScript::SaveWriter& out) { Access::writeChanges(*this, out); },
+            [this](
+                FalloutScript::SaveReader& in, std::uint32_t version) { Access::readChanges(*this, in, version); } });
         return sections;
     }
 
