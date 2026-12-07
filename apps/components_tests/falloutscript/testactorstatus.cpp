@@ -2,6 +2,7 @@
 
 #include <components/falloutscript/actorstatus.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
+#include <limits>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -160,6 +161,16 @@ namespace
     }
 
     // The movement word
+
+    TEST(FalloutScriptActorStatusTest, actors_queued_to_be_disabled_are_taken_once_and_in_order)
+    {
+        ActorStatus status;
+        status.queueDisable(raider);
+        status.queueDisable(player);
+        status.queueDisable(raider);
+        EXPECT_EQ(status.takeDisableQueue(), (std::vector<FormId>{ raider, player }));
+        EXPECT_TRUE(status.takeDisableQueue().empty());
+    }
 
     TEST(FalloutScriptActorStatusTest, is_moving_tells_the_first_direction_that_is_set)
     {
@@ -506,6 +517,13 @@ namespace
         // The executable asks for more than 0: an axis that lies flat is not up
         EXPECT_EQ(run.ask(OpIsFacingUp, raider), 0.0);
         EXPECT_EQ(run.ask(OpIsLeftUp, raider), 1.0);
+        // No spine bone: the eval answers 1 (0x5A078B -> 0x5A07A2)
+        run.mStatus.update(raider, [](ActorActivity& activity) {
+            activity.mSpineYUp = std::numeric_limits<float>::quiet_NaN();
+            activity.mSpineZUp = std::numeric_limits<float>::quiet_NaN();
+        });
+        EXPECT_EQ(run.ask(OpIsFacingUp, raider), 1.0);
+        EXPECT_EQ(run.ask(OpIsLeftUp, raider), 1.0);
     }
 
     TEST(FalloutScriptActorStatusTest, an_actor_the_game_does_not_look_after_stands_still)
@@ -788,6 +806,12 @@ namespace
         run.ask(OpStartCannibal, raider, { static_cast<double>(crate) });
         EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, otherRaider));
         EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, crate));
+        // A character that is not the player does nothing with StartCannibal (FalloutNV.exe: its vfunc 0x378 is the
+        // empty 0x4534F0), while StartMisterSandMan works for one (0x8D2DB0)
+        run.ask(OpStartCannibal, doctor, { static_cast<double>(raider) });
+        EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, raider));
+        run.ask(OpStartMisterSandMan, doctor, { static_cast<double>(raider) });
+        EXPECT_TRUE(run.mStatus.feeding(ActorStatus::Feeding::Sandman, raider));
     }
 
     TEST(FalloutScriptActorStatusTest, advance_pc_level_gives_the_player_the_next_level)
@@ -798,6 +822,8 @@ namespace
         EXPECT_EQ(run.mProgress.level(), 2);
         run.ask(OpAdvancePCLevel, player);
         EXPECT_EQ(run.mProgress.level(), 3);
+        // The experience stays (0x5ce9f0)
+        EXPECT_EQ(run.mProgress.experience(), 0);
     }
 
     TEST(FalloutScriptActorStatusTest, mod_pc_attribute_changes_only_the_special_values_of_the_player)
@@ -809,6 +835,10 @@ namespace
         EXPECT_EQ(run.mValues.base(player, AV::strength), strength + 2);
         run.ask(OpModPCAttribute, player, { static_cast<double>(AV::luck), -1 });
         EXPECT_EQ(run.mValues.base(player, AV::luck), run.mValues.startingValue(AV::luck) - 1);
+        // The whole part of the base plus the amount, below 0 too (0x880370, 0x5D1234)
+        run.mValues.setBase(player, AV::endurance, 5.7);
+        run.ask(OpModPCAttribute, player, { static_cast<double>(AV::endurance), -8 });
+        EXPECT_EQ(run.mValues.base(player, AV::endurance), -3);
         // The values that are not attributes are left alone (the check of the executable takes 5 to 11)
         const double barter = run.mValues.base(player, AV::barter);
         run.ask(OpModPCAttribute, player, { static_cast<double>(AV::barter), 10 });

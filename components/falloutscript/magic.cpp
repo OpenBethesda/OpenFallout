@@ -123,7 +123,14 @@ namespace FalloutScript
         std::vector<std::pair<FormId, EffectId>> started;
         {
             const std::lock_guard lock(mMutex);
-            if (!mSpells[actor].insert(spell).second)
+            // One listed already goes on again when it is kept for good and none of its effects but the usage
+            // monitor's runs, enabled or not (0x8C3334-0x8C33E6)
+            if (!mSpells[actor].insert(spell).second
+                && (!appliedWhenAdded(info.mType)
+                    || std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
+                           return running.mActor == actor && running.mSource == spell
+                               && running.mEffect != usageMonitorEffect;
+                       })))
                 return false;
             if (!appliedWhenAdded(info.mType))
                 return true;
@@ -139,6 +146,7 @@ namespace FalloutScript
                 running.mMagnitude = effect.mMagnitude;
                 running.mConditions = effect.mConditions;
                 running.mEnabled = enabled[i];
+                running.mHolds = running.mEnabled;
                 running.mScript = mRecords.effectScript(effect.mEffect);
                 running.mId = ++mLastId;
                 if (effect.mArchetype == 0 && ActorValues::isValid(effect.mActorValue))
@@ -331,24 +339,53 @@ namespace FalloutScript
             scripts(actor, running.mScript, ScriptStage::Start, running.mId, 0.0);
     }
 
-    bool Magic::hasEffect(FormId actor, FormId effect)
+    bool Magic::hasEffect(FormId actor, FormId effect, bool onlyActive)
     {
         const std::lock_guard lock(mMutex);
         return std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
-            return running.mActor == actor && running.mEffect == effect && running.mEnabled;
+            // FalloutNV.exe 0x822DD5 and 0x822BD6 look at every active effect, whether it is on or not; the search by
+            // archetype (0x822CF0) asks for one that is on (0x822D4D)
+            return running.mActor == actor && running.mEffect == effect && (!onlyActive || running.mEnabled);
         });
     }
 
     bool Magic::isSpellTarget(FormId actor, FormId spell)
     {
         const std::lock_guard lock(mMutex);
-        return std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
-            return running.mActor == actor && running.mSource == spell && running.mEnabled;
-        });
+        return std::any_of(mRunning.begin(), mRunning.end(),
+            [&](const Running& running) { return running.mActor == actor && running.mSource == spell; });
     }
 
     void Magic::update(double seconds)
     {
+        // FalloutNV.exe 0x804560, for each active effect: the conditions are asked first (0x804590; here once each
+        // interval), then an effect whose conditions hold starts, only in a step that takes time (0x804595-0x8045A3),
+        // and one whose conditions stopped holding finishes in any step (0x804AC6)
+        std::vector<EffectId> due;
+        {
+            const std::lock_guard lock(mMutex);
+            for (Running& running : mRunning)
+            {
+                if (running.mConditions.empty())
+                    continue;
+                running.mSinceAsked += seconds;
+                if (running.mSinceAsked >= mConditionInterval)
+                {
+                    running.mSinceAsked = std::fmod(running.mSinceAsked, mConditionInterval);
+                    due.push_back(running.mId);
+                }
+            }
+        }
+        askAgain(due);
+        // What the Start of a script casts in this step is new: the step's time has passed before it (the host has
+        // already counted it for ItemUse), so it is not aged or updated until the next step
+        std::set<EffectId> before;
+        {
+            const std::lock_guard lock(mMutex);
+            for (const Running& running : mRunning)
+                before.insert(running.mId);
+        }
+        settle(seconds > 0);
         ScriptRunner scripts;
         struct Scripted
         {
@@ -365,6 +402,11 @@ namespace FalloutScript
             scripts = mScripts;
             for (auto it = mRunning.begin(); it != mRunning.end();)
             {
+                if (!before.contains(it->mId))
+                {
+                    ++it;
+                    continue;
+                }
                 // An effect that lasts until its spell is removed has no seconds left to count
                 const double left = it->mRemaining;
                 // The script of an effect whose conditions do not hold is not running: it has not begun, or it has
@@ -400,23 +442,6 @@ namespace FalloutScript
                 scripts(one.mActor, one.mScript, ScriptStage::Finish, one.mId, 0.0);
             }
         }
-        // The conditions of the effects that an ability or a disease keeps are asked again once each interval
-        std::vector<EffectId> due;
-        {
-            const std::lock_guard lock(mMutex);
-            for (Running& running : mRunning)
-            {
-                if (running.mConditions.empty())
-                    continue;
-                running.mSinceAsked += seconds;
-                if (running.mSinceAsked >= mConditionInterval)
-                {
-                    running.mSinceAsked = std::fmod(running.mSinceAsked, mConditionInterval);
-                    due.push_back(running.mId);
-                }
-            }
-        }
-        askAgain(due);
     }
 
     void Magic::askAgain(const std::vector<EffectId>& ids)
@@ -436,8 +461,24 @@ namespace FalloutScript
             for (const EffectId id : ids)
                 for (const Running& running : mRunning)
                     if (running.mId == id)
-                        checks.push_back({ id, running.mActor, running.mConditions, running.mEnabled });
+                        checks.push_back({ id, running.mActor, running.mConditions, running.mHolds });
         }
+        for (const Check& one : checks)
+        {
+            ConditionContext context;
+            context.mSubject = one.mActor;
+            const bool now = check && check(one.mConditions, context);
+            if (now == one.mWas)
+                continue;
+            const std::lock_guard lock(mMutex);
+            for (Running& running : mRunning)
+                if (running.mId == one.mId)
+                    running.mHolds = now;
+        }
+    }
+
+    void Magic::settle(bool mayStart)
+    {
         struct Change
         {
             FormId mActor;
@@ -448,20 +489,14 @@ namespace FalloutScript
             bool mNowEnabled;
         };
         std::vector<Change> changed;
-        for (const Check& one : checks)
         {
-            ConditionContext context;
-            context.mSubject = one.mActor;
-            const bool now = check && check(one.mConditions, context);
-            if (now == one.mWas)
-                continue;
             const std::lock_guard lock(mMutex);
             for (Running& running : mRunning)
-                if (running.mId == one.mId && running.mEnabled != now)
+                if (running.mHolds != running.mEnabled && (mayStart || !running.mHolds))
                 {
-                    running.mEnabled = now;
-                    changed.push_back(
-                        { running.mActor, running.mScript, running.mId, running.mActorValue, running.mDelta, now });
+                    running.mEnabled = running.mHolds;
+                    changed.push_back({ running.mActor, running.mScript, running.mId, running.mActorValue,
+                        running.mDelta, running.mEnabled });
                 }
         }
         Modifier modifier;
@@ -583,10 +618,16 @@ namespace FalloutScript
     {
         const std::lock_guard lock(mMutex);
         double sum = 0;
+        bool other = false;
         for (const Running& running : mRunning)
-            if (running.mActor == actor && running.mSource == source && running.mEnabled)
-                sum += running.mMagnitude;
-        return sum;
+            if (running.mActor == actor && running.mSource == source)
+            {
+                if (running.mEffect == usageMonitorEffect)
+                    sum += running.mMagnitude;
+                else
+                    other = true;
+            }
+        return other ? sum : 0.0;
     }
 
     void Magic::selectSpell(FormId spell)
@@ -676,6 +717,7 @@ namespace FalloutScript
                 {
                     entry.mMagnitude = in.f64();
                     entry.mEnabled = in.boolean();
+                    entry.mHolds = entry.mEnabled;
                 }
                 // What comes from a plugin that is gone is left out
                 if (actor && effect && source)
@@ -738,14 +780,17 @@ namespace FalloutScript
     void addMagicCommands(Interpreter& interpreter, Magic& magic, MagicRecords& records)
     {
         interpreter.setHandler("AddSpell", [&magic, &records](CallContext& call) {
-            if (call.mReference != 0 && records.isActor(call.mReference))
-                magic.addSpell(call.mReference, formArgument(call, 0));
-            return 0.0;
+            // 1 when the spell was added (0x5C1DF5), 1 when removed (0x5C1F8E)
+            return call.mReference != 0 && records.isActor(call.mReference)
+                    && magic.addSpell(call.mReference, formArgument(call, 0))
+                ? 1.0
+                : 0.0;
         });
         interpreter.setHandler("RemoveSpell", [&magic, &records](CallContext& call) {
-            if (call.mReference != 0 && records.isActor(call.mReference))
-                magic.removeSpell(call.mReference, formArgument(call, 0));
-            return 0.0;
+            return call.mReference != 0 && records.isActor(call.mReference)
+                    && magic.removeSpell(call.mReference, formArgument(call, 0))
+                ? 1.0
+                : 0.0;
         });
         interpreter.setHandler("CastImmediateOnSelf", [&magic, &records](CallContext& call) {
             if (call.mReference != 0 && records.isActor(call.mReference))
@@ -756,9 +801,20 @@ namespace FalloutScript
         interpreter.setHandler("Cast", [](CallContext&) { return 1.0; });
         // The effects the magic item (a spell, an aid item) has running on the character end (0x5C20E0)
         interpreter.setHandler("Dispel", [&magic, &records](CallContext& call) {
-            if (call.mReference != 0 && records.isActor(call.mReference))
-                magic.dispel(call.mReference, formArgument(call, 0));
-            return 1.0;
+            if (call.mReference == 0 || !records.isActor(call.mReference))
+                return 0.0;
+            const FormId source = formArgument(call, 0);
+            magic.dispel(call.mReference, source);
+            // A script that dispels the spell whose script effect it is stops, unless the magic effect has flag
+            // 0x400000 (0x5C216A-0x5C2182, 0x405E80)
+            SpellInfo info;
+            const FormId script = call.mInstance.script().form();
+            if (script != 0 && records.spell(source, info))
+                for (const SpellEffect& effect : info.mEffects)
+                    if (effect.mEffectFlags && (*effect.mEffectFlags & 0x400000) == 0
+                        && records.effectScript(effect.mEffect) == script)
+                        call.mFailed = true;
+            return 0.0;
         });
         interpreter.setHandler("DispelAllSpells", [&magic, &records](CallContext& call) {
             if (call.mReference != 0 && records.isActor(call.mReference))
@@ -775,9 +831,15 @@ namespace FalloutScript
                 ? magic.usage(call.mReference, formArgument(call, 0))
                 : 0.0;
         });
-        interpreter.setHandler("SelectPlayerSpell", [&magic](CallContext& call) {
-            magic.selectSpell(formArgument(call, 0));
-            return 1.0;
+        // No form does nothing; a form that is no spell and no book clears the choice (0x5CD793, 0x5CD7DD). A book
+        // (0x94C950, its list at +0x74) is a missing feature: the records cannot tell one, so it clears the choice too
+        interpreter.setHandler("SelectPlayerSpell", [&magic, &records](CallContext& call) {
+            const FormId form = formArgument(call, 0);
+            if (form == 0)
+                return 0.0;
+            SpellInfo info;
+            magic.selectSpell(records.spell(form, info) ? form : 0);
+            return 0.0;
         });
         interpreter.setHandler("HasMagicEffect", [&magic, &records](CallContext& call) {
             const FormId effect = formArgument(call, 0);
@@ -786,9 +848,14 @@ namespace FalloutScript
                 ? 1.0
                 : 0.0;
         });
-        interpreter.setHandler("IsSpellTarget", [&magic](CallContext& call) {
+        // An actor only (0x5A2468); the usage monitor effect of addictions (0x822BFA, made at 0x409051) is no running
+        // effect here
+        interpreter.setHandler("IsSpellTarget", [&magic, &records](CallContext& call) {
             const FormId spell = formArgument(call, 0);
-            return call.mReference != 0 && spell != 0 && magic.isSpellTarget(call.mReference, spell) ? 1.0 : 0.0;
+            return call.mReference != 0 && spell != 0 && records.isActor(call.mReference)
+                    && magic.isSpellTarget(call.mReference, spell)
+                ? 1.0
+                : 0.0;
         });
     }
 }

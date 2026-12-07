@@ -30,7 +30,10 @@ namespace FalloutScript
                 return;
             found = mLists.emplace(list, std::move(entries)).first;
         }
-        found->second.push_back(form);
+        // A form already there is left; a new one goes first (0x590010: 0x590035, then 0x5AE3D0 at the head)
+        std::vector<FormId>& entries = found->second;
+        if (std::find(entries.begin(), entries.end(), form) == entries.end())
+            entries.insert(entries.begin(), form);
     }
 
     bool FormLists::contains(FormId list, FormId form)
@@ -44,6 +47,20 @@ namespace FalloutScript
         std::vector<FormId> entries;
         return mRecords.formListEntries(list, entries)
             && std::find(entries.begin(), entries.end(), form) != entries.end();
+    }
+
+    bool FormLists::members(FormId list, std::vector<FormId>& members)
+    {
+        members.clear();
+        if (list == 0)
+            return false;
+        const std::lock_guard lock(mMutex);
+        if (const auto found = mLists.find(list); found != mLists.end())
+        {
+            members = found->second;
+            return true;
+        }
+        return mRecords.formListEntries(list, members);
     }
 
     bool FormLists::containsBaseOf(FormId list, FormId reference)

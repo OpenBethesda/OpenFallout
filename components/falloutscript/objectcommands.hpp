@@ -20,6 +20,9 @@ namespace FalloutScript
         virtual bool isDisabled(FormId reference) = 0;
         /// Enables or disables the reference. A reference that is not in a loaded cell keeps the state until it is.
         virtual void setDisabled(FormId reference, bool disabled) = 0;
+        /// Whether the reference has an enable parent (extra data 0x37, FalloutNV.exe 0x56A9F0), which Enable and
+        /// Disable refuse
+        virtual bool hasEnableParent(FormId /*reference*/) { return false; }
         /// The distance in game units between two references, false when it can not be told (one of them is not in a
         /// loaded cell, or they are in different spaces)
         virtual bool distance(FormId first, FormId second, double& result) = 0;

@@ -3,8 +3,11 @@
 #include <components/esm4/loadachr.hpp>
 #include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadcrea.hpp>
+#include <components/esm4/loadeczn.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadrefr.hpp>
+#include <components/esm4/loadwrld.hpp>
+#include <components/misc/strings/algorithm.hpp>
 
 #include "../mwworld/esmstore.hpp"
 
@@ -83,7 +86,23 @@ namespace OFScript
     {
         const ESM::FormId id = ESM::FormId::fromUint32(cell);
         const ESM4::Cell* record = id.isZeroOrUnset() ? nullptr : mStore.get<ESM4::Cell>().search(id);
-        return record != nullptr ? numberOf(record->mOwner) : 0;
+        if (record == nullptr)
+            return 0;
+        // 0x546A40: the cell's own owner, else that of its encounter zone (0x546C20: the cell's, else the worldspace's
+        // for a cell that is not inside), unless that is the default zone "NoZoneZone" (0x546A72-0x546A7A)
+        if (const FalloutScript::FormId owner = numberOf(record->mOwner); owner != 0)
+            return owner;
+        ESM::FormId zone = record->mEncounterZone;
+        if (zone.isZeroOrUnset() && (record->mCellFlags & ESM4::CELL_Interior) == 0)
+            if (const ESM::FormId* worldId = record->mParent.getIf<ESM::FormId>())
+                if (const ESM4::World* world = mStore.get<ESM4::World>().search(*worldId))
+                    zone = world->mEncounterZone;
+        if (zone.isZeroOrUnset())
+            return 0;
+        const ESM4::EncounterZone* found = mStore.get<ESM4::EncounterZone>().search(zone);
+        if (found == nullptr || Misc::StringUtils::ciEqual(found->mEditorId, "NoZoneZone"))
+            return 0;
+        return numberOf(ESM::FormId::fromUint32(found->mData.mOwner));
     }
 
     bool FalloutScripts::recordCellPublic(FalloutScript::FormId cell)

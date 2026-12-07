@@ -64,8 +64,16 @@ namespace FalloutScript
         // The games format the text of a warning and show it nowhere: the retail executables have no visible effect
         interpreter.setHandler("ShowWarning", [](CallContext&) { return 1.0; });
         // A script treats 0 as the first button, and -1 as no button pressed
-        interpreter.setHandler(
-            "GetButtonPressed", [&world](CallContext& call) { return world.takeButtonPressed(ownerOf(call)); });
+        interpreter.setHandler("GetButtonPressed", [&world](CallContext& call) {
+            // Without a reference or a script owner the exec returns false (0x5B4AC2)
+            const FormId owner = ownerOf(call);
+            if (owner == 0)
+            {
+                call.mFailed = true;
+                return 0.0;
+            }
+            return static_cast<double>(world.takeButtonPressed(owner));
+        });
         interpreter.setHandler("MenuMode",
             [&world](CallContext& call) { return world.menuOpen(call.mArguments.empty() ? 0 : intArgument(call, 0)); });
     }

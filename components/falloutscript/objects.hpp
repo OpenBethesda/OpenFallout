@@ -98,6 +98,9 @@ namespace FalloutScript
         double effectSeconds() const { return mEffectSeconds; }
         /// The object that caused the event that runs now, 0 outside of one
         FormId actionReference() const { return mActionReference; }
+        /// The action reference the object keeps (GetActionRef, FalloutNV.exe 0x572E30: extra data 0x0E at +0x10): the
+        /// one that activated it last or went into it as a trigger, kept after the event; 0 for none
+        FormId actionRefOf(FormId object) const;
 
         /// Forgets all the instances, as for a new game
         void clear();
@@ -171,6 +174,9 @@ namespace FalloutScript
         float mSeconds = 0;
         double mEffectSeconds = 0;
         FormId mActionReference = 0;
+        /// What each object keeps as its action reference (activation and going into a trigger write it: 0x573541,
+        /// 0x5D8D8B)
+        std::map<FormId, FormId> mActionRefs;
     };
 }
 

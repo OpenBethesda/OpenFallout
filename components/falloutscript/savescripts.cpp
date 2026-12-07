@@ -173,7 +173,11 @@ namespace FalloutScript
                 quest.mFailed = state.mFailed;
                 quest.mStage = state.mStage;
                 quest.mStagesDone = std::move(state.mStagesDone);
-                quest.mObjectives = std::move(state.mObjectives);
+                // Only the objectives the quest has, which are the ones scripts can change (0x5D7D30)
+                quest.mObjectives.clear();
+                for (const auto& [index, objective] : state.mObjectives)
+                    if (QuestManager::hasObjective(quest, index))
+                        quest.mObjectives.emplace(index, objective);
                 // The display told the player of a quest that showed anything before the game was saved
                 quest.mAnnounced = quest.mCompleted || quest.mFailed
                     || std::any_of(quest.mObjectives.begin(), quest.mObjectives.end(), [](const auto& objective) {
@@ -245,6 +249,13 @@ namespace FalloutScript
                     writeSaved(saved.mKinds, saved.mVariables, out);
                 }
             }
+            // The action references the objects keep (version 3; the exe saves them with the reference's extra data)
+            out.count(objects.mActionRefs.size());
+            for (const auto& [object, action] : objects.mActionRefs)
+            {
+                out.form(object);
+                out.form(action);
+            }
         }
 
         static void read(ObjectScripts& objects, SaveReader& in, std::uint32_t version)
@@ -292,6 +303,16 @@ namespace FalloutScript
                 saved.mScript = *script;
                 saved.mKinds = std::move(variables.mKinds);
                 saved.mVariables = std::move(variables.mValues);
+            }
+            if (version < 3)
+                return;
+            const std::size_t actions = in.count(8);
+            for (std::size_t i = 0; i < actions; ++i)
+            {
+                const std::optional<FormId> object = in.form();
+                const std::optional<FormId> action = in.form();
+                if (object && action && *action != 0)
+                    objects.mActionRefs[*object] = *action;
             }
         }
     };

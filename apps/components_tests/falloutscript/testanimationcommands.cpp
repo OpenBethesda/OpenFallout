@@ -85,7 +85,11 @@ namespace
             return true;
         }
 
+        bool hasOpenState(FormId reference) override { return mNoOpenState.count(reference) == 0; }
+
         void finish(FormId reference, const std::string& group) { mPlaying.erase({ reference, group }); }
+
+        std::set<FormId> mNoOpenState;
     };
 
     struct Runner
@@ -138,7 +142,8 @@ namespace
         return arguments(1).add(intArg(value));
     }
 
-    TEST(FalloutScriptAnimationCommandsTest, an_idle_is_played_by_its_name_or_its_form)
+    // The idle is named by its editor id, a string; a form does nothing (FalloutNV.exe 0x5CB35A)
+    TEST(FalloutScriptAnimationCommandsTest, an_idle_is_played_by_its_name_and_not_by_a_form)
     {
         Runner run;
         FalloutScript::Value named;
@@ -151,9 +156,8 @@ namespace
         // On no one, or with nothing to play, it does nothing
         run.mInterpreter.call(0x1190, 0, false, { named });
         run.mInterpreter.call(0x1190, gate, true, {});
-        ASSERT_EQ(run.mAnimations.mIdles.size(), 2u);
+        ASSERT_EQ(run.mAnimations.mIdles.size(), 1u);
         EXPECT_EQ(run.mAnimations.mIdles[0], std::make_tuple(gate, std::string("SitDown"), FormId(0)));
-        EXPECT_EQ(run.mAnimations.mIdles[1], std::make_tuple(gate, std::string(), FormId(0x3BCC)));
     }
 
     TEST(FalloutScriptAnimationCommandsTest, a_texture_name_without_an_extension_is_a_dds_file)
@@ -501,6 +505,23 @@ namespace
 
         EXPECT_EQ(setup.variable(1), OpenState::open);
         EXPECT_EQ(setup.variable(2), OpenState::closing);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_base_that_is_no_activator_terminal_container_or_door_has_state_0)
+    {
+        // 0x47A490 from 0x47B250
+        Runner setup;
+        setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+        setup.mAnimations.mNoOpenState.insert(gate);
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + setTo(var('s', 1), callToken(OpGetOpenState, arguments(0))) + end());
+        builder.variable(1, integerVariable, "state");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), OpenState::none);
+        EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
     }
 
     // The switches of the reactor room (CG04) have no Open and no Close, and their script tests for a closed state

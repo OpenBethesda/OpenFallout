@@ -81,6 +81,7 @@ namespace ESM4
                     break;
                 case ESM::fourCC("DEST"):
                     in.value(mDestruction);
+                    mHasDestruction = true;
                     break;
                 case ESM::fourCC("DSTD"):
                     in.value(mStages.emplace_back(), &DestructionStage::mExplosion, &DestructionStage::mDebris);

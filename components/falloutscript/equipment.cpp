@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "actors.hpp"
 #include "arguments.hpp"
@@ -526,6 +527,18 @@ namespace FalloutScript
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mRating; });
     }
 
+    double Equipment::cappedArmorRating(FormId actor)
+    {
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const double cap = provider ? provider().mMaxRating : Wear::Settings().mMaxRating;
+        const double rating = armorRating(actor);
+        return cap > 0 ? std::min(rating, cap) : rating;
+    }
+
     double Equipment::damageThreshold(FormId actor)
     {
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mThreshold; });
@@ -580,16 +593,50 @@ namespace FalloutScript
             equipment.unequip(call.mReference, formArgument(call, 0));
             return 0.0;
         });
+        // AddItem of a weapon itself (not out of a list) of a type below 10 gives copies at 0.999 of their health
+        // (FalloutNV.exe 0x5B4CC6 marks the weapon, 0x5B4DCD-0x5B4DE4: the type byte of 0x446390 below 10, the float
+        // 0.999 at 0x10231E0); everything else is the actor command
+        if (Handler adding = interpreter.handlerOf("AddItem"))
+            interpreter.setHandler("AddItem", [&equipment, adding](CallContext& call) {
+                ItemInfo info;
+                const FormId item = formArgument(call, 0);
+                if (call.mReference != 0 && equipment.records().itemInfo(item, info) && info.mKind == ItemKind::Weapon
+                    && info.mAnimationType < 10)
+                {
+                    equipment.addWithHealth(call.mReference, item, intArgument(call, 1), 0.999);
+                    return 0.0;
+                }
+                return adding(call);
+            });
+        // RemoveItem takes the worn mark off the item before it takes any away, even when some copies stay (0x5B50F2 to
+        // 0x5B5122: when the count left after the clamp to what is held is above 0). What 0x5B50E8 drops before the
+        // test of the count is the extra 0x3E (0x41AB70 with 0 removes it, 0x41AC0E), not the worn mark: 0x575400 still
+        // finds the item worn after it (0x5B5103).
+        if (Handler removing = interpreter.handlerOf("RemoveItem"))
+            interpreter.setHandler("RemoveItem", [&equipment, removing](CallContext& call) {
+                const FormId item = formArgument(call, 0);
+                if (call.mReference != 0 && item != 0 && intArgument(call, 1) > 0
+                    && equipment.state().itemCount(call.mReference, item) > 0
+                    && equipment.isEquipped(call.mReference, item))
+                    equipment.unequip(call.mReference, item);
+                return removing(call);
+            });
         // The health that a command gives an item is a fraction of the most it has (the name says percent; the executable
         // reads 0 to 1, Mac round 12AW S12). A copy that is not whole is a copy of its own.
         interpreter.setHandler("AddItemHealthPercent", [&equipment](CallContext& call) {
             const FormId item = formArgument(call, 0);
+            // only an inventory object is added (vfunc 0xE4, 0x5D8F65-0x5D8F82); a key is one too
+            if (item == 0 || !equipment.state().isBoundObject(item))
+                return 0.0;
             const double health = call.mArguments.size() > 2 ? argument(call, 2) : 1.0;
             equipment.addWithHealth(call.mReference, item, intArgument(call, 1), std::isnan(health) ? 1.0 : health);
             return 0.0;
         });
+        // No actor or no high process: 0 (0x5A5276-0x5A52A1); no weapon or fists: 100 (0x5A52EA)
         interpreter.setHandler("GetWeaponHealthPerc", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.weaponPercent(call.mReference) : 0.0;
+            return call.mReference != 0 && equipment.records().hasHighProcess(call.mReference)
+                ? equipment.weaponPercent(call.mReference)
+                : 0.0;
         });
         interpreter.setHandler("SetWeaponHealthPerc", [&equipment](CallContext& call) {
             const double percent = call.mArguments.empty() ? 1.0 : argument(call, 0);
@@ -609,11 +656,19 @@ namespace FalloutScript
         interpreter.setHandler("IsWeaponOut", [&equipment](CallContext& call) {
             return call.mReference != 0 && equipment.weaponDrawn(call.mReference) ? 1.0 : 0.0;
         });
+        // The weapon's animation type goes through the table 0x118A838 (0x5A0A61). No actor or no high process: 0
+        // (0x5A09C4-0x5A09F9); an actor with one and no weapon: 1 (0x5A0A6F)
         interpreter.setHandler("GetWeaponAnimType", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? static_cast<double>(equipment.weaponAnimationType(call.mReference)) : 0.0;
+            static constexpr int numbers[] = { 1, 2, 3, 4, 4, 5, 6, 5, 7, 8, 9, 10, 11, 9 };
+            if (call.mReference == 0 || !equipment.records().hasHighProcess(call.mReference))
+                return 0.0;
+            if (equipment.weapon(call.mReference) == 0)
+                return 1.0;
+            const std::uint32_t type = equipment.weaponAnimationType(call.mReference);
+            return type < std::size(numbers) ? static_cast<double>(numbers[type]) : 0.0;
         });
         interpreter.setHandler("GetArmorRating", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.armorRating(call.mReference) : 0.0;
+            return call.mReference != 0 ? equipment.cappedArmorRating(call.mReference) : 0.0;
         });
         interpreter.setHandler("GetArmorRatingUpperBody", [&equipment](CallContext& call) {
             return call.mReference != 0 ? equipment.upperBodyRating(call.mReference) : 0.0;

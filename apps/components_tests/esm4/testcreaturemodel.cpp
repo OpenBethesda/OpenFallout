@@ -108,9 +108,10 @@ namespace
         follower.mBaseConfig.fo3.calcMinlevel = 2;
         EXPECT_EQ(ESM4::creatureLevel(follower, playerLevel), 2);
 
-        // a level is at least 1, and a record of another game has the level of the player
+        // a level is an unsigned word with no floor (0x47DFD7), and a record of another game has the level of the
+        // player
         fixed.mBaseConfig.fo3.levelOrMult = -3;
-        EXPECT_EQ(ESM4::creatureLevel(fixed, playerLevel), 1);
+        EXPECT_EQ(ESM4::creatureLevel(fixed, playerLevel), 65533);
         fixed.mIsFONV = false;
         EXPECT_EQ(ESM4::creatureLevel(fixed, playerLevel), playerLevel);
     }

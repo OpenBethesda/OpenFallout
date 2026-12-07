@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <utility>
 
 #include "arguments.hpp"
 
@@ -113,7 +114,8 @@ namespace FalloutScript
 
     bool spineYAboveGround(float value)
     {
-        return value > 0.f;
+        // No spine bone (NaN) answers 1: the eval sets 1 when the node is not found (0x5A078B -> 0x5A07A2)
+        return !(value <= 0.f);
     }
 
     int procedureStageCount(int packageType)
@@ -139,6 +141,21 @@ namespace FalloutScript
         mCannibal.clear();
         mSandman.clear();
         mNoAvoidance = false;
+        mDisableQueue.clear();
+    }
+
+    void ActorStatus::queueDisable(FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        // 0x5AA6D0: one that is queued already is not added again
+        if (actor != 0 && std::find(mDisableQueue.begin(), mDisableQueue.end(), actor) == mDisableQueue.end())
+            mDisableQueue.push_back(actor);
+    }
+
+    std::vector<FormId> ActorStatus::takeDisableQueue()
+    {
+        const std::lock_guard lock(mMutex);
+        return std::exchange(mDisableQueue, {});
     }
 
     ActorOverride ActorStatus::overrideOf(FormId actor) const
@@ -487,19 +504,24 @@ namespace FalloutScript
 
         // The two flags that make the actor run or sneak whatever its AI would have it do (the bytes at +0x124 and
         // +0x125 of the actor, FalloutNV.exe 0x5CE7B0 and 0x5CE910; the getters read them back)
+        // Both answer 1 for an actor (0x5CE7E0, 0x5CE940)
         interpreter.setHandler("SetForceRun", [&status, &world](CallContext& call) {
-            if (const FormId actor = actorOf(call, world); actor != 0)
-                status.setForceRun(actor, intArgument(call, 0) != 0);
-            return 0.0;
+            const FormId actor = actorOf(call, world);
+            if (actor == 0)
+                return 0.0;
+            status.setForceRun(actor, intArgument(call, 0) != 0);
+            return 1.0;
         });
         interpreter.setHandler("GetForceRun", [&status, &world](CallContext& call) {
             const FormId actor = actorOf(call, world);
             return actor != 0 && status.overrideOf(actor).mForceRun ? 1.0 : 0.0;
         });
         interpreter.setHandler("SetForceSneak", [&status, &world](CallContext& call) {
-            if (const FormId actor = actorOf(call, world); actor != 0)
-                status.setForceSneak(actor, intArgument(call, 0) != 0);
-            return 0.0;
+            const FormId actor = actorOf(call, world);
+            if (actor == 0)
+                return 0.0;
+            status.setForceSneak(actor, intArgument(call, 0) != 0);
+            return 1.0;
         });
         interpreter.setHandler("GetForceSneak", [&status, &world](CallContext& call) {
             const FormId actor = actorOf(call, world);
@@ -562,12 +584,15 @@ namespace FalloutScript
             return permanent != 0 ? current / permanent : 1.0;
         });
 
-        // Feeding on a corpse, and putting someone to sleep: the command is called on the one that is fed on and names the
-        // actor that does it (the player, in every plugin line), which GetCannibal and GetSandman tell for the player
-        // (FalloutNV.exe 0x5CFEF0, 0x5CFDF0, 0x5A2890, 0x5A2810)
+        // Feeding on a corpse, and putting someone to sleep: the command is called on the one that is fed on and names
+        // the actor that does it (the player, in every plugin line), which GetCannibal and GetSandman tell for the
+        // player (FalloutNV.exe 0x5CFEF0, 0x5CFDF0, 0x5A2890, 0x5A2810) A character that is not the player has an empty
+        // StartCannibal (its vfunc 0x378 is the stub 0x4534F0); the player's is 0x9694D0
         const auto startFeeding = [&status, &world](ActorStatus::Feeding kind) {
             return [&status, &world, kind](CallContext& call) {
                 const FormId feeder = formArgument(call, 0);
+                if (kind == ActorStatus::Feeding::Cannibal && feeder != call.mHost.player())
+                    return 0.0;
                 if (call.mReference != 0 && world.isActor(call.mReference) && feeder != 0 && world.isActor(feeder))
                     status.setFeeding(kind, feeder, true);
                 return 0.0;
@@ -586,17 +611,22 @@ namespace FalloutScript
                 : 0.0;
         });
 
-        // The player: AdvancePCLevel gives it the next level (FalloutNV.exe 0x5CE9F0 adds one to the level number of the
-        // player); ModPCAttribute changes one of its SPECIAL values, and only those (the check of 0x5D1260: the numbers 5
-        // to 11), by a whole number (0x5D11B0)
+        // The player: AdvancePCLevel gives it the next level (FalloutNV.exe 0x5CE9F0 adds one to the level number of
+        // the player and leaves the experience; 0x706270 then refreshes an open menu); ModPCAttribute changes one of
+        // its SPECIAL values, and only those (the check of 0x5D1260: the numbers 5 to 11), by a whole number (0x5D11B0)
         interpreter.setHandler("AdvancePCLevel", [&progress](CallContext&) {
-            progress.setLevel(progress.level() + 1);
+            progress.advanceLevel();
             return 0.0;
         });
+        // The new base is the whole part of the base plus the amount, as an integer and with no floor (0x880370 floors
+        // the base, 0x5D1234 adds, 0x93A7C0 stores it)
         interpreter.setHandler("ModPCAttribute", [&values](CallContext& call) {
             const int value = intArgument(call, 0);
+            const FormId player = call.mHost.player();
             if (value >= ActorValue::strength && value <= ActorValue::luck)
-                values.addBase(call.mHost.player(), value, intArgument(call, 1), 0.0);
+                values.setBase(player, value,
+                    static_cast<double>(
+                        static_cast<int>(std::floor(values.base(player, value))) + intArgument(call, 1)));
             return 0.0;
         });
         // The race of the character is one that the player can be (the flag of its record, 0x59F610, for a character: a

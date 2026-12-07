@@ -62,9 +62,10 @@ namespace
         PlayerProgress progress;
         progress.setRules(rulesOf(Game::NewVegas, { { "iMaxCharacterLevel", 30 } }));
         EXPECT_FALSE(progress.atHighestLevel());
-        progress.setLevel(29);
-        EXPECT_FALSE(progress.atHighestLevel());
+        // SetLevel gives the experience of the level below the one asked for (0x8d535c)
         progress.setLevel(30);
+        EXPECT_FALSE(progress.atHighestLevel());
+        progress.setLevel(31);
         EXPECT_TRUE(progress.atHighestLevel());
         // Rules with no highest level never are
         progress.setRules(rulesOf(Game::NewVegas, { { "iMaxCharacterLevel", 0 } }));
@@ -295,12 +296,16 @@ namespace
         progress.setRules(rulesOf(Game::NewVegas, { { "iMaxCharacterLevel", 30 } }));
         progress.setLevel(6);
         EXPECT_EQ(progress.level(), 6);
-        EXPECT_EQ(progress.experience(), 2500);
+        // The experience that level 5 starts at (0x8d535c)
+        EXPECT_EQ(progress.experience(), 1700);
         EXPECT_FALSE(progress.awardNextLevel(5).has_value());
+        // ResetXP leaves the level (0x5dea4b)
         progress.resetExperience();
-        EXPECT_EQ(progress.level(), 1);
+        EXPECT_EQ(progress.level(), 6);
+        EXPECT_EQ(progress.experience(), 0);
+        // No limit on the level (0x8d53d3)
         progress.setLevel(99);
-        EXPECT_EQ(progress.level(), 30);
+        EXPECT_EQ(progress.level(), 99);
     }
 
     TEST(FalloutScriptPlayerProgressLevellingTest, countsTheStatsOfThePipBoy)
@@ -310,8 +315,11 @@ namespace
         progress.modifyMiscStat(6, 2);
         progress.modifyMiscStat(6, 1);
         progress.modifyMiscStat(7, -4);
+        progress.modifyMiscStat(43, 5);
         EXPECT_EQ(progress.miscStat(6), 3);
-        EXPECT_EQ(progress.miscStat(7), 0);
+        // No floor at 0 (0x4d5e3f), and nothing past the table (0x4d5e23)
+        EXPECT_EQ(progress.miscStat(7), -4);
+        EXPECT_EQ(progress.miscStat(43), 0);
     }
 
     TEST(FalloutScriptPlayerProgressLevellingTest, listsThePerksOfACharacter)

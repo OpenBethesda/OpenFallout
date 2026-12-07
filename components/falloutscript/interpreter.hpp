@@ -90,6 +90,10 @@ namespace FalloutScript
         std::vector<Value> mArguments; // as many as the call has (the last optional ones can be missing)
         /// What a message is given for the tokens of its text, after its arguments (ShowMessage)
         std::vector<Value> mValues;
+        /// A handler sets it where the executable's execute function returns false: the script that made the call
+        /// stops its run, and when the call is part of an expression the script never runs again (FalloutNV.exe
+        /// 0x5ACBB5)
+        bool mFailed = false;
     };
 
     /// A command of the engine. Its result is the value of the command when a script uses it in an expression.
@@ -118,7 +122,9 @@ namespace FalloutScript
         };
 
         /// How many scripts may be running inside each other (a result script that sets a quest stage whose result
-        /// script sets another stage ...) and how many statements one run may take.
+        /// script sets another stage ...) and how many statements one run may take. The executables have no such limit
+        /// (FalloutNV.exe 0x5E2590 makes a new runner for each nested run, 0x5E0D20 runs to the end of the script):
+        /// past these a game would run out of stack or never end, and the engine stops the script instead.
         static constexpr std::size_t maxDepth = 300;
         static constexpr std::size_t maxStatements = 100000;
 
@@ -129,6 +135,8 @@ namespace FalloutScript
         bool setHandler(std::string_view name, Handler handler);
         void setHandler(std::uint16_t opcode, Handler handler);
         bool hasHandler(std::uint16_t opcode) const { return mHandlers.count(opcode) != 0; }
+        /// The handler of the command of that name so far (empty for none), for one that a later part runs first
+        Handler handlerOf(std::string_view name) const;
 
         const CommandTable& commands() const { return mCommands; }
         Host& host() { return mHost; }
@@ -158,6 +166,7 @@ namespace FalloutScript
         double readVariable(Frame& frame, const ESM4::ScriptCode::VariableRef& ref);
         bool writeVariable(Frame& frame, const ESM4::ScriptCode::VariableRef& ref, double value);
         FormId resolveReference(Frame& frame, std::uint16_t slot);
+        static bool isVariableSlot(Frame& frame, std::uint16_t slot);
         void reportOnce(std::uint32_t key, std::string_view message);
         /// Runs the handler of a command. One that throws (the world refused something) is reported once and has the
         /// value 0, so that the rest of the script, and the scripts that run after it in the frame, still run.

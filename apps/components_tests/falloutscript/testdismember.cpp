@@ -520,6 +520,8 @@ namespace
         state.markGone(0, leftArm, false);
         EXPECT_FALSE(state.isGone(raider, 15));
         EXPECT_FALSE(state.isGone(raider, -1));
+        // the shift takes the low five bits of the number (0x4303F6): 32 more is the same limb
+        EXPECT_TRUE(state.isGone(raider, leftArm + 32));
         EXPECT_EQ(state.mask(raider), (1 << leftArm) | (1 << head));
         EXPECT_THAT(state.actors(), ElementsAre(raider));
         state.forget(raider);
@@ -630,7 +632,10 @@ namespace
         run.mState.markGone(raider, leftArm, false);
         EXPECT_EQ(run.call(OpIsLimbGone, raider, { double(leftArm) }), 1.0);
         EXPECT_EQ(run.call(OpIsLimbGone, raider, { double(rightArm) }), 0.0);
-        EXPECT_EQ(run.call(OpIsLimbGone, raider, { 99 }), 0.0);
+        // no range check: the shift takes the low five bits (0x4303F6), so 96 more is the same limb and the bits above
+        // the 15 limbs are clear
+        EXPECT_EQ(run.call(OpIsLimbGone, raider, { double(leftArm + 96) }), 1.0);
+        EXPECT_EQ(run.call(OpIsLimbGone, raider, { 31 }), 0.0);
         EXPECT_EQ(run.call(OpIsLimbGone, raider, { -3 }), 0.0);
         run.mState.markGone(crate, leftArm, false);
         EXPECT_EQ(run.call(OpIsLimbGone, crate, { double(leftArm) }), 0.0);

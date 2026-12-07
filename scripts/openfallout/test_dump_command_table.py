@@ -36,13 +36,14 @@ def build_executable(stride=0x28, entries=3, broken=()):
     params = [0, one_param, two_params]
     counts = [0, 1, 2]
     parsers = [IMAGE_BASE + SECTION_VA, IMAGE_BASE + SECTION_VA, IMAGE_BASE + SECTION_VA + 4]
+    evaluators = [0, IMAGE_BASE + SECTION_VA + 8, 0]  # only GetStage can be a condition
     table = bytearray()
     for i in range(entries):
         kind = i % 3  # the names, parameters and parse functions are used over again for a longer table
         # a command whose name pointer leads nowhere is not taken for a command
         name = 0 if i in broken else pointers[kind][0]
         entry = struct.pack("<IIIIHHIIIII", name, pointers[kind][1], 0x1000 + i, help_text, 0, counts[kind],
-                            params[kind], IMAGE_BASE + SECTION_VA, parsers[kind], 0, 0)
+                            params[kind], IMAGE_BASE + SECTION_VA, parsers[kind], evaluators[kind], 0)
         table.extend(entry[:stride])
     add(table)
     # Something that is not a table, to be skipped
@@ -81,9 +82,9 @@ class DumpCommandTableTest(unittest.TestCase):
         result, rows = self.dump(build_executable())
         self.assertEqual(result, 0)
         self.assertEqual(rows, [
-            ["0", "0x1000", "Activate", "act", "0", "", "0x0", "0x401000"],
-            ["0", "0x1001", "GetStage", "", "0", "14", "0x0", "0x401000"],
-            ["0", "0x1002", "SetStage", "", "0", "14 23?", "0x0", "0x401004"],
+            ["0", "0x1000", "Activate", "act", "0", "", "0x0", "0x401000", "0x0"],
+            ["0", "0x1001", "GetStage", "", "0", "14", "0x0", "0x401000", "0x401008"],
+            ["0", "0x1002", "SetStage", "", "0", "14 23?", "0x0", "0x401004", "0x0"],
         ])
 
     def test_finds_a_table_with_shorter_entries(self):

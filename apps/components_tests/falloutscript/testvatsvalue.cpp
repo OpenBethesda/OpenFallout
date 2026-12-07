@@ -217,8 +217,31 @@ namespace
     {
         const std::set<std::uint32_t> attacks{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 0x10, 0x11, 0x13, 0x14, 0x15 };
         for (std::uint32_t kind = 0; kind < 0x20; ++kind)
-            EXPECT_EQ(VV::isAttackKind(kind), attacks.count(kind) != 0) << kind;
+        {
+            EXPECT_EQ(VV::isAttackKind(kind, FalloutScript::Game::NewVegas), attacks.count(kind) != 0) << kind;
+            EXPECT_EQ(VV::isAttackKind(kind, FalloutScript::Game::Fallout3), kind <= 8) << kind;
+        }
     }
+    TEST(FalloutScriptVatsValueTest, theMenuAttackKindIsTheWeaponTypes)
+    {
+        // FalloutNV.exe 0x66DBA0 and Fallout3.exe 0x5A1900
+        const std::uint32_t kinds[12] = { 0, 1, 2, 3, 3, 4, 4, 4, 5, 6, 7, 8 };
+        for (std::int32_t type = 0; type < 12; ++type)
+        {
+            EXPECT_EQ(VV::attackKindForWeaponType(type, FalloutScript::Game::NewVegas), kinds[type]) << type;
+            EXPECT_EQ(VV::attackKindForWeaponType(type, FalloutScript::Game::Fallout3), kinds[type]) << type;
+        }
+        EXPECT_EQ(VV::attackKindForWeaponType(12, FalloutScript::Game::NewVegas), 0x16u);
+        EXPECT_EQ(VV::attackKindForWeaponType(13, FalloutScript::Game::NewVegas), 0x13u);
+        EXPECT_EQ(VV::attackKindForWeaponType(14, FalloutScript::Game::NewVegas), 0x16u);
+        EXPECT_EQ(VV::attackKindForWeaponType(-1, FalloutScript::Game::NewVegas), 0x16u);
+        EXPECT_EQ(VV::attackKindForWeaponType(12, FalloutScript::Game::Fallout3), 0x10u);
+        EXPECT_EQ(VV::attackKindForWeaponType(13, FalloutScript::Game::Fallout3), 0x10u);
+        EXPECT_EQ(VV::attackKindForWeaponType(-1, FalloutScript::Game::Fallout3), 0x10u);
+        EXPECT_EQ(VV::noAttackKind(FalloutScript::Game::NewVegas), 0x16u);
+        EXPECT_EQ(VV::noAttackKind(FalloutScript::Game::Fallout3), 0x10u);
+    }
+
     TEST(FalloutScriptVatsValueTest, theMarksAreSetClearedAndSaved)
     {
         VV::TargetMarks marks;
@@ -256,7 +279,8 @@ namespace
         EXPECT_EQ(VV::threat(0, 100, 0), 0.0);
         EXPECT_EQ(VV::threat(5, 0, 0), 0.0);
         EXPECT_EQ(VV::threat(5, -3, 0), 0.0);
-        EXPECT_DOUBLE_EQ(VV::threatRatio(500, 1000), 2.0);
+        EXPECT_DOUBLE_EQ(VV::threatRatio(1000, 500), 2.0);
         EXPECT_EQ(VV::threatRatio(0, 1000), 0.0);
+        EXPECT_TRUE(std::isinf(VV::threatRatio(1000, 0)));
     }
 }

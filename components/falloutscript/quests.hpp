@@ -135,8 +135,9 @@ namespace FalloutScript
 
         // The commands of scripts, which do nothing for a quest that is not known (and tell 0)
 
-        /// Sets the stage: marks it done, runs the scripts of its log entries and starts the quest when it is not
-        /// running. Returns false when the quest has no such stage, or has it done already and does not allow it twice.
+        /// Sets the stage (FalloutNV.exe 0x60D510): starts the quest unless it is over and does not repeat its stages,
+        /// raises the stage, and marks the stage done and runs its log entries when it was not done or the quest
+        /// repeats its stages. Returns false only when the quest has no such stage.
         bool setStage(FormId quest, int stage);
         int stage(FormId quest) const;
         bool stageDone(FormId quest, int stage) const;
@@ -204,6 +205,7 @@ namespace FalloutScript
         void log(const std::string& message);
         /// The text of the objective by the record (empty when it has none)
         static std::string objectiveText(const QuestState& quest, int objective);
+        static bool hasObjective(const QuestState& quest, int objective);
         void tell(FormId quest, QuestEvent::Kind kind, std::string text = {});
         /// A quest that was not over is, and tells the player so
         void finish(FormId id, QuestState& quest, bool completes, bool fails);
@@ -224,7 +226,8 @@ namespace FalloutScript
 
     /// Gives the commands of quests to the interpreter: GetStage, GetStageDone, SetStage, GetQuestRunning,
     /// StartQuest, StopQuest, GetQuestCompleted, CompleteQuest, SetQuestDelay, CompleteAllObjectives, the commands of
-    /// objectives, ForceActiveQuest, ResetQuest, SetShowQuestItems and KillQuestUpdates. Those that the command table does not have are left out.
+    /// objectives, ForceActiveQuest, ResetQuest, SetShowQuestItems and KillQuestUpdates. Those that the command table
+    /// does not have are left out.
     void addQuestCommands(Interpreter& interpreter, QuestManager& quests);
 }
 

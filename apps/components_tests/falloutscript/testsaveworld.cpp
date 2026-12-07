@@ -118,6 +118,8 @@ namespace
             ESM4::Quest& running = mRecords.mQuests.emplace_back();
             running.mId = id(quest);
             running.mData.flags = ESM4::Quest::Flag_StartGameEnabled;
+            running.mObjectives.resize(1);
+            running.mObjectives[0].mIndex = 30;
             mRecords.addTopic(topicA, "A");
             mRecords.addTopic(topicB, "B");
             mRecords.addInfo(0x3001, topicA, "once").mInfoFlags = ESM4::INFO_SayOnce;
@@ -287,7 +289,9 @@ namespace
         EXPECT_THAT(loaded.occupants(trigger), ElementsAre(player, guard));
         std::vector<Raised> events;
         loaded.update({ standingAt(player, 0, 0, 0), standingAt(guard, 10, 0, 0) }, active,
-            [&](FormId which, std::uint16_t block, FormId actor) { events.push_back({ which, block, actor }); });
+            [&](FormId which, std::uint16_t block, FormId actor) {
+                events.push_back({ which, block, actor });
+            });
         EXPECT_THAT(events,
             ElementsAre(Raised{ trigger, FalloutScript::BlockType::OnTrigger, player },
                 Raised{ trigger, FalloutScript::BlockType::OnTrigger, guard },
@@ -298,8 +302,9 @@ namespace
     {
         const auto active = [](FormId) { return true; };
         std::vector<Raised> events;
-        const TriggerVolumes::Raise record
-            = [&](FormId which, std::uint16_t block, FormId actor) { events.push_back({ which, block, actor }); };
+        const TriggerVolumes::Raise record = [&](FormId which, std::uint16_t block, FormId actor) {
+            events.push_back({ which, block, actor });
+        };
         TriggerVolumes triggers;
         triggers.set(trigger, box(0, 0, 50, 100));
         // Three actors enter on one pass: the player's Enter is raised and the other two wait
@@ -326,8 +331,9 @@ namespace
         loaded.set(trigger, box(0, 0, 50, 100));
         FalloutScript::restoreTrigger(loaded, trigger, read.at(trigger));
         std::vector<Raised> after;
-        const TriggerVolumes::Raise again
-            = [&](FormId which, std::uint16_t block, FormId actor) { after.push_back({ which, block, actor }); };
+        const TriggerVolumes::Raise again = [&](FormId which, std::uint16_t block, FormId actor) {
+            after.push_back({ which, block, actor });
+        };
         events.clear();
         for (int pass = 0; pass < 5; ++pass)
         {
@@ -347,7 +353,9 @@ namespace
         std::vector<Raised> events;
         loaded.update(
             { standingAt(player, 0, 0, 0) }, [](FormId) { return true; },
-            [&](FormId which, std::uint16_t block, FormId actor) { events.push_back({ which, block, actor }); });
+            [&](FormId which, std::uint16_t block, FormId actor) {
+                events.push_back({ which, block, actor });
+            });
         EXPECT_THAT(events,
             ElementsAre(Raised{ trigger, FalloutScript::BlockType::OnTrigger, player },
                 Raised{ trigger, FalloutScript::BlockType::OnTriggerLeave, guard }));
@@ -428,7 +436,8 @@ namespace
         EXPECT_TRUE(drop.mDropped);
         EXPECT_EQ(drop.mCondition, 640);
         EXPECT_EQ(drop.mMods, 5);
-        const FalloutScript::SavedDrop plain = FalloutScript::readSavedDrop(in, FalloutScript::referencesSectionVersion);
+        const FalloutScript::SavedDrop plain
+            = FalloutScript::readSavedDrop(in, FalloutScript::referencesSectionVersion);
         EXPECT_FALSE(plain.mDropped);
         EXPECT_EQ(plain.mCondition, 1000);
         EXPECT_EQ(plain.mMods, 0);
@@ -458,7 +467,8 @@ namespace
         std::string bytes = out.bytes();
         bytes.pop_back();
         SaveReader in(bytes);
-        EXPECT_THROW(FalloutScript::readSavedDrop(in, FalloutScript::referencesSectionVersion), FalloutScript::SaveError);
+        EXPECT_THROW(
+            FalloutScript::readSavedDrop(in, FalloutScript::referencesSectionVersion), FalloutScript::SaveError);
     }
 
     TEST(FalloutScriptSaveWorldTest, aTruncatedSectionIsAnError)

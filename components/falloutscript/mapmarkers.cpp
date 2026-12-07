@@ -167,7 +167,8 @@ namespace FalloutScript
             const FormId marker = formArgument(call, 0);
             if (markers.show(marker, intArgument(call, 1) != 0) && message)
                 message(marker);
-            return 0.0;
+            // 1 whatever the marker was (0x5C8728)
+            return 1.0;
         });
         // The marker is the reference the command is called on
         interpreter.setHandler("GetMapMarkerVisible", [&markers](CallContext& call) {

@@ -77,11 +77,11 @@ namespace OFScript
 
     int FalloutScripts::furnitureMarker(FalloutScript::FormId actor)
     {
-        // The kind of the entry of the marker that it uses (its place is not the executable's marker number, which is
-        // the first field of the marker's record: see the notes), 0 when it uses none
+        // The byte +0xE of the entry of the marker that it uses (0x921080; mKind is that byte when an entry is in use),
+        // 0 when it uses none: the fallbacks of mKind (10, and 1 for the bed) are not marker bytes
         const std::lock_guard lock(mFurnitureMutex);
         const auto found = mFurniture.find(actor);
-        return found != mFurniture.end() ? found->second.mKind : 0;
+        return found != mFurniture.end() && found->second.mEntry >= 0 ? found->second.mKind : 0;
     }
 
     FalloutScript::FormId FalloutScripts::ownerOf(FalloutScript::FormId reference)
@@ -107,11 +107,12 @@ namespace OFScript
 
     void FalloutScripts::disableAllActors(FalloutScript::FormId except)
     {
-        // Every actor that is looked after, but the one the command is called on, the player and those that are
-        // disabled already
+        // Every actor that is looked after, but the one the command is called on and those that are disabled already
+        // (0x5C4880-0x5C4895), is queued; the frame disables them (updateDamage). The player is queued too and the
+        // disable refuses it (0x57441F).
         for (const FalloutScript::FormId actor : mActorStatus.active())
-            if (actor != mPlayer && actor != except && !isDisabled(actor))
-                setDisabled(actor, true);
+            if (actor != except && !isDisabled(actor))
+                mActorStatus.queueDisable(actor);
     }
 
     bool FalloutScripts::isPlayableRace(FalloutScript::FormId race)

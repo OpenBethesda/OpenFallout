@@ -76,11 +76,18 @@ namespace OFScript
         std::vector<FalloutScript::FormId> factionsOf(FalloutScript::FormId actor) override;
         FalloutScript::FormId ownerForm(FalloutScript::FormId form) override;
         FalloutScript::FormId cellOf(FalloutScript::FormId reference) override;
+        bool isActor(FalloutScript::FormId reference) override;
+        bool isReference(FalloutScript::FormId form) override;
+        bool isCreature(FalloutScript::FormId actor) override;
         bool isGuard(FalloutScript::FormId actor) override;
         int detectionLevel(FalloutScript::FormId watcher, FalloutScript::FormId target) override;
         bool alarmed(FalloutScript::FormId actor) override;
         bool detected(FalloutScript::FormId actor) override;
-        bool trespassingNow(FalloutScript::FormId actor) override;
+        int recordFactionRank(FalloutScript::FormId actor, FalloutScript::FormId faction) override;
+        bool isFaction(FalloutScript::FormId form) override;
+        int cellRequiredRank(FalloutScript::FormId cell) override;
+        bool cellOwnedThroughGlobal(FalloutScript::FormId cell) override;
+        bool loaded(FalloutScript::FormId actor) override;
         std::vector<FalloutScript::Witness> responders(FalloutScript::FormId caller, FalloutScript::FormId subject) override;
         std::vector<FalloutScript::Witness> watchers(FalloutScript::FormId victim) override;
         void carryOut(const FalloutScript::Outcome& outcome, FalloutScript::FormId victim) override;
@@ -92,6 +99,7 @@ namespace OFScript
         double adjustDisposition(FalloutScript::FormId self, FalloutScript::FormId other, double value) override;
         double karmaOf(FalloutScript::FormId actor) override;
         bool isEvil(FalloutScript::FormId actor) override;
+        bool playerExpelled(FalloutScript::FormId faction) override;
 
     private:
         /// The characters near the player, as the witnesses of something done to `victim` (0 for none): those that can

@@ -23,6 +23,8 @@ namespace FalloutScript
 
     int OpenStates::stateOf(FormId reference, AnimationWorld& world) const
     {
+        if (!world.hasOpenState(reference))
+            return OpenState::none;
         // An object that does not animate being opened and closed only has the state it rests in
         if (world.hasGroup(reference, openGroup) && world.hasGroup(reference, closeGroup))
         {
@@ -37,8 +39,9 @@ namespace FalloutScript
     bool OpenStates::request(FormId reference, bool open, AnimationWorld& world)
     {
         const int state = stateOf(reference, world);
-        if (open ? (state == OpenState::open || state == OpenState::opening)
-                 : (state == OpenState::closed || state == OpenState::closing))
+        // 0x5CED86 activates for Open above 2, 0x5CEDB6 for Close below 3, so Close activates a reference of state 0
+        // too: that activation (0x573170 with no activator) is not done here
+        if (state == OpenState::none || (open ? state <= OpenState::opening : state >= OpenState::closed))
             return false;
         rest(reference, open);
         world.playGroup(reference, open ? openGroup : closeGroup, true);
@@ -103,22 +106,21 @@ namespace FalloutScript
             return world.isGroupPlaying(call.mReference, group) ? 1.0 : 0.0;
         });
         // The compiled call holds the editor id of the idle as a string, which the executable looks up when the command
-        // runs (a form is accepted too). It gives no value to scripts.
+        // runs (0x483A00 at 0x5CB35A); it takes no form. It gives no value to scripts.
         interpreter.setHandler("PlayIdle", [&world](CallContext& call) {
-            if (call.mReference == 0 || call.mArguments.empty())
-                return 0.0;
-            const Value& idle = call.mArguments[0];
-            if (idle.mIsText)
-                world.playIdle(call.mReference, idle.mText, 0);
-            else if (const FormId form = formArgument(call, 0); form != 0)
-                world.playIdle(call.mReference, {}, form);
+            if (call.mReference != 0 && !call.mArguments.empty() && call.mArguments[0].mIsText)
+                world.playIdle(call.mReference, call.mArguments[0].mText, 0);
             return 0.0;
         });
         // SwapTexture reference "shape" "texture": the reference is the first argument, not the one the command is
-        // called on, and both names are strings
+        // called on, and both names are strings; an empty name stops the script (0x5CF96B returns false)
         interpreter.setHandler("SwapTextureOnRef", [&world](CallContext& call) {
-            if (call.mArguments.size() < 3 || !call.mArguments[1].mIsText || !call.mArguments[2].mIsText)
+            if (call.mArguments.size() < 3 || !call.mArguments[1].mIsText || !call.mArguments[2].mIsText
+                || call.mArguments[1].mText.empty() || call.mArguments[2].mText.empty())
+            {
+                call.mFailed = true;
                 return 0.0;
+            }
             if (const FormId target = formArgument(call, 0); target != 0)
                 world.swapTexture(target, call.mArguments[1].mText, call.mArguments[2].mText);
             return 0.0;
@@ -126,6 +128,10 @@ namespace FalloutScript
         interpreter.setHandler("GetOpenState", [&states, &world](CallContext& call) {
             return call.mReference != 0 ? static_cast<double>(states.stateOf(call.mReference, world)) : 0.0;
         });
+        // FalloutNV.exe 0x5CED30: Open activates the object when its state is above 2 (0x5CED86), Close when below 3
+        // (0x5CEDB6), and with no argument it closes; the activation turns it and plays the group. The name it stores
+        // after (0x578A30: 0x47C850 is a stub, so only extra 0x41) is read when the 3D is built (0x55F970), so an
+        // object at rest is not played again
         interpreter.setHandler("SetOpenState", [&states, &world](CallContext& call) {
             if (call.mReference != 0)
                 states.request(call.mReference, intArgument(call, 0) != 0, world);

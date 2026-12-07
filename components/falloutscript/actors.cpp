@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "arguments.hpp"
+#include "formlists.hpp"
 
 namespace FalloutScript
 {
@@ -46,6 +47,8 @@ namespace FalloutScript
         mStartKnown.clear();
         mKillers.clear();
         mKillingLimbs.clear();
+        mDeadCounts.clear();
+        mDeadToCount.clear();
         mDeaths.clear();
         mChanges.clear();
     }
@@ -80,14 +83,15 @@ namespace FalloutScript
         if (!mRecords.initialItems(id, items))
             return;
         entry.mItemsKnown = true;
+        // The entries of the record are summed with their signs for each form, and the sum counts by its size
+        // (FalloutNV.exe 0x4C8F30: 0x482A90 sums, 0x4C8F6F-0x4C8F7B takes the absolute value)
+        std::map<FormId, std::int64_t> sums;
         for (const auto& [item, count] : items)
-        {
-            if (item != 0 && count > 0)
-            {
-                int& held = entry.mItems[item];
-                held = static_cast<int>(std::min<std::int64_t>(std::int64_t(held) + count, mostItems));
-            }
-        }
+            if (item != 0)
+                sums[item] += count;
+        for (const auto& [item, sum] : sums)
+            if (sum != 0)
+                entry.mItems[item] = static_cast<int>(std::min<std::int64_t>(sum < 0 ? -sum : sum, mostItems));
         // What scripts did before the records could be asked is done to what the records say
         for (const auto& [item, edit] : entry.mItemEdits)
         {
@@ -115,12 +119,23 @@ namespace FalloutScript
         // What scripts did before the records could be asked is the later word, a removal as much as a rank
         for (const auto& [faction, rank] : entry.mFactionEdits)
         {
-            if (rank < 0)
+            if (rank == recordDecides)
+            {
+                const bool listed = std::any_of(
+                    factions.begin(), factions.end(), [faction](const auto& f) { return f.first == faction; });
+                if (listed)
+                    entry.mFactions.try_emplace(faction, 0);
+                else
+                    entry.mFactions.erase(faction);
+            }
+            else if (rank < 0)
                 entry.mFactions.erase(faction);
             else
                 entry.mFactions[faction] = rank;
         }
-        entry.mFactionEdits.clear();
+        // (the removals stay, as the marks of what scripts took away)
+        std::erase_if(
+            entry.mFactionEdits, [](const auto& edit) { return edit.second >= 0 || edit.second == recordDecides; });
     }
 
     int ActorState::heldLocked(FormId id, FormId item)
@@ -187,8 +202,8 @@ namespace FalloutScript
         const auto found = entry.mWorn.find(item);
         if (found == entry.mWorn.end())
             return {};
-        // The worn copies are some of the copies there are: when there are fewer, the best of the worn ones are the ones
-        // that are not there
+        // The worn copies are some of the copies there are: when there are fewer, the best of the worn ones are the
+        // ones that are not there
         std::int64_t excess = -std::int64_t(heldLocked(id, item));
         for (const auto& [key, number] : found->second)
             excess += number;
@@ -298,7 +313,8 @@ namespace FalloutScript
         return setCopy(id, item, from, mods, to, mods, count);
     }
 
-    int ActorState::setCopy(FormId id, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count)
+    int ActorState::setCopy(
+        FormId id, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count)
     {
         const std::lock_guard lock(mMutex);
         const int from = copyKey(fromCondition, fromMods);
@@ -340,8 +356,8 @@ namespace FalloutScript
     {
         if (item == 0 || count <= 0)
             return 0;
-        // Which copies go: those of full condition first, then the worn ones from the best to the worst, and the ones with
-        // mods last
+        // Which copies go: those of full condition first, then the worn ones from the best to the worst, and the ones
+        // with mods last
         const std::map<int, int> worn = wornLocked(id, item);
         int wornTotal = 0;
         for (const auto& [key, number] : worn)
@@ -447,6 +463,13 @@ namespace FalloutScript
                 // One that starts dead is dead already
                 if (deadLocked(actor) || !mDead.insert(actor).second)
                     return false;
+                settleDeadCounts();
+                FormId base = 0;
+                if (mRecords.baseFormOf(actor, base))
+                {
+                    std::int16_t& count = mDeadCounts[base];
+                    count = static_cast<std::int16_t>(count + 1);
+                }
                 constexpr std::size_t mostDeaths = 1024;
                 if (mDeaths.size() < mostDeaths)
                     mDeaths.push_back({ actor, killer, weapon });
@@ -473,7 +496,7 @@ namespace FalloutScript
         return mDead.erase(actor) != 0;
     }
 
-    bool ActorState::kill(FormId actor, FormId killer)
+    bool ActorState::kill(FormId actor, FormId killer, int limb)
     {
         if (actor == 0)
             return false;
@@ -481,7 +504,7 @@ namespace FalloutScript
         const std::lock_guard transition(mTransitionMutex);
         if (isDead(actor) || falls(actor))
             return false;
-        return setDead(actor, true, killer);
+        return setDead(actor, true, killer, limb);
     }
 
     void ActorState::setDeathListener(std::function<void(FormId)> listener)
@@ -551,22 +574,59 @@ namespace FalloutScript
         return true;
     }
 
+    bool ActorState::orderedFactions(FormId actor, std::vector<std::pair<FormId, int>>& result)
+    {
+        std::vector<std::pair<FormId, int>> listed;
+        if (!mRecords.initialFactions(actor, listed))
+            return false;
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(actor);
+        knowFactions(actor, entry);
+        if (!entry.mFactionsKnown)
+            return false;
+        result.clear();
+        std::set<FormId> seen;
+        for (const auto& [faction, rank] : listed)
+            if (const auto now = entry.mFactions.find(faction);
+                now != entry.mFactions.end() && seen.insert(faction).second)
+                result.emplace_back(faction, now->second);
+        for (const auto& [faction, rank] : entry.mFactions)
+            if (!seen.contains(faction))
+                result.emplace_back(faction, rank);
+        return true;
+    }
+
+    bool ActorState::factionsChanged(FormId actor) const
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mHolders.find(actor);
+        return found != mHolders.end() && found->second.mFactionsChanged;
+    }
+
     bool ActorState::baseOf(FormId reference, FormId& base)
     {
         return mRecords.baseFormOf(reference, base);
     }
 
+    void ActorState::settleDeadCounts() const
+    {
+        // One whose base is not known yet (an object made during play, before the references are back) waits
+        std::erase_if(mDeadToCount, [this](FormId actor) {
+            FormId base = 0;
+            if (!mRecords.baseFormOf(actor, base))
+                return false;
+            std::int16_t& count = mDeadCounts[base];
+            count = static_cast<std::int16_t>(count + 1);
+            return true;
+        });
+    }
+
     int ActorState::deadCount(FormId base) const
     {
         const std::lock_guard lock(mMutex);
-        int count = 0;
-        for (const FormId actor : mDead)
-        {
-            FormId actorBase = 0;
-            if (mRecords.baseFormOf(actor, actorBase) && actorBase == base)
-                ++count;
-        }
-        return count;
+        settleDeadCounts();
+        const auto found = mDeadCounts.find(base);
+        return found == mDeadCounts.end() ? 0 : found->second;
     }
 
     int ActorState::factionRank(FormId actor, FormId faction)
@@ -586,16 +646,67 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Holder& entry = holder(actor);
         knowFactions(actor, entry);
-        // A rank below 0 is the way to say that the actor is not in the faction
+        entry.mFactionsChanged = true;
+        // A rank below -1 is kept in the exe's list of changes (0x436F20, 0x436F80) and only -1 there takes away a
+        // faction the record gives: the actor is in the faction exactly when its record lists it (0x8B8E90). Before
+        // the record can be read the edit waits for it (knowFactions).
+        if (rank <= -2 && !entry.mFactionsKnown)
+        {
+            entry.mFactionEdits[faction] = recordDecides;
+            return;
+        }
+        if (rank <= -2)
+        {
+            std::vector<std::pair<FormId, int>> factions;
+            const bool listed = mRecords.initialFactions(actor, factions)
+                && std::any_of(
+                    factions.begin(), factions.end(), [faction](const auto& f) { return f.first == faction; });
+            const auto now = entry.mFactions.find(faction);
+            rank = !listed ? -1 : entry.mFactionsKnown && now != entry.mFactions.end() ? now->second : 0;
+        }
+        // A rank of -1 is the way to say that the actor is not in the faction
         if (entry.mFactionsKnown)
         {
             if (rank < 0)
+            {
                 entry.mFactions.erase(faction);
+                entry.mFactionEdits[faction] = -1;
+            }
             else
+            {
                 entry.mFactions[faction] = rank;
+                entry.mFactionEdits.erase(faction);
+            }
         }
         else
             entry.mFactionEdits[faction] = std::max(rank, -1);
+    }
+
+    bool ActorState::listedInFaction(FormId actor, FormId faction)
+    {
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(actor);
+        knowFactions(actor, entry);
+        if (faction == 0)
+            return false;
+        // Before the record can be read only what a script said counts
+        if (!entry.mFactionsKnown)
+        {
+            const auto edit = entry.mFactionEdits.find(faction);
+            return edit != entry.mFactionEdits.end() && edit->second >= 0;
+        }
+        // A rank of the record below 0 is not a rank the actor has (mFactions leaves it out), but 0x47EBF0 does not
+        // look at the rank
+        if (entry.mFactions.contains(faction))
+            return true;
+        if (entry.mFactionEdits.contains(faction))
+            return false;
+        // Only a rank below 0 is left out of mFactions by the record: one of 0 or more that is not there was taken
+        // away (by a save of before the marks of removal, too)
+        std::vector<std::pair<FormId, int>> factions;
+        return mRecords.initialFactions(actor, factions)
+            && std::any_of(factions.begin(), factions.end(),
+                [faction](const auto& f) { return f.first == faction && f.second < 0; });
     }
 
     void ActorState::removeFromFaction(FormId actor, FormId faction)
@@ -603,24 +714,62 @@ namespace FalloutScript
         setFactionRank(actor, faction, -1);
     }
 
-    void addActorCommands(Interpreter& interpreter, ActorState& state)
+    bool ActorState::removeFromAllFactions(FormId actor)
     {
-        interpreter.setHandler("AddItem", [&state](CallContext& call) {
+        std::vector<std::pair<FormId, int>> listed;
+        if (!mRecords.initialFactions(actor, listed))
+            return false;
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(actor);
+        knowFactions(actor, entry);
+        if (!entry.mFactionsKnown)
+            return false;
+        // 0x4370F0: every faction of the change list and of the record, whatever its rank, gets -1, and the list of
+        // changes is made even when there is nothing in it (0x42E760)
+        entry.mFactionsChanged = true;
+        for (const auto& [faction, rank] : listed)
+            if (faction != 0)
+                entry.mFactionEdits[faction] = -1;
+        for (const auto& [faction, rank] : entry.mFactions)
+            entry.mFactionEdits[faction] = -1;
+        entry.mFactions.clear();
+        return true;
+    }
+
+    void addActorCommands(Interpreter& interpreter, ActorState& state, FormLists* lists)
+    {
+        // An item argument that is no bound object but a form list stands for its members that are bound objects; a
+        // list in the list is not looked into (NV AddItem 0x5B4D13, RemoveItem 0x5B4FAC, GetItemCount 0x59D9B6)
+        const auto itemsOf = [&state, lists](FormId item) {
+            std::vector<FormId> items;
+            if (lists == nullptr || state.isBoundObject(item) || !lists->members(item, items))
+                return std::vector<FormId>{ item };
+            std::erase_if(items, [&state](FormId member) { return member == 0 || !state.isBoundObject(member); });
+            return items;
+        };
+        interpreter.setHandler("AddItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)
-                state.addItem(call.mReference, item, intArgument(call, 1));
+                for (const FormId each : itemsOf(item))
+                    state.addItem(call.mReference, each, intArgument(call, 1));
             return 0.0;
         });
-        interpreter.setHandler("RemoveItem", [&state](CallContext& call) {
+        interpreter.setHandler("RemoveItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)
-                state.removeItem(call.mReference, item, intArgument(call, 1));
+                for (const FormId each : itemsOf(item))
+                    state.removeItem(call.mReference, each, intArgument(call, 1));
             return 0.0;
         });
-        interpreter.setHandler("GetItemCount", [&state](CallContext& call) {
+        interpreter.setHandler("GetItemCount", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
-            return call.mReference != 0 && item != 0 ? static_cast<double>(state.itemCount(call.mReference, item))
-                                                     : 0.0;
+            // Only a container, character or creature holds anything (0x55D310)
+            if (call.mReference == 0 || item == 0 || !state.holdsItems(call.mReference))
+                return 0.0;
+            double count = 0;
+            for (const FormId each : itemsOf(item))
+                count += state.itemCount(call.mReference, each);
+            return count;
         });
         interpreter.setHandler("RemoveAllItems", [&state](CallContext& call) {
             // The items go to the reference that the script names, or are gone
@@ -631,10 +780,13 @@ namespace FalloutScript
             for (const auto& entry : held)
             {
                 const FormId item = entry.first;
+                if (state.keptByRemoveAll(call.mReference, item))
+                    continue;
                 // Each stack of copies goes with the condition it has
                 for (const ActorState::ConditionStack& stack : state.conditions(call.mReference, item))
                 {
-                    const int removed = state.removeItem(call.mReference, item, stack.mCount, stack.mCondition, stack.mMods);
+                    const int removed
+                        = state.removeItem(call.mReference, item, stack.mCount, stack.mCondition, stack.mMods);
                     if (target != 0 && target != call.mReference)
                         state.addItem(target, item, removed, stack.mCondition, stack.mMods);
                 }
@@ -658,14 +810,18 @@ namespace FalloutScript
             return base != 0 ? static_cast<double>(state.deadCount(base)) : 0.0;
         });
         interpreter.setHandler("KillActor", [&state](CallContext& call) {
-            // The first argument, when there is one, is the killer. An essential actor does not die of it.
-            state.kill(call.mReference, formArgument(call, 0));
+            // The killer (default 0) and the limb (default -1) (FalloutNV.exe 0x5BE2AD-0x5BE2B4; the limb goes to
+            // 0x8B51B0 after the death, 0x5BE41A-0x5BE445); the cause has no store here. An essential actor does not
+            // die of it.
+            state.kill(call.mReference, formArgument(call, 0), call.mArguments.size() > 1 ? intArgument(call, 1) : -1);
             return 0.0;
         });
+        // FalloutNV.exe 0x5D5390 -> 0x8B8E20: the rank is kept as a signed byte, and -1 is the mark of one that is not
+        // in the faction (membership is a rank above -1, 0x8B8CCC)
         interpreter.setHandler("AddToFaction", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
             if (call.mReference != 0 && faction != 0)
-                state.setFactionRank(call.mReference, faction, std::max(intArgument(call, 1), 0));
+                state.setFactionRank(call.mReference, faction, static_cast<std::int8_t>(intArgument(call, 1)));
             return 0.0;
         });
         interpreter.setHandler("RemoveFromFaction", [&state](CallContext& call) {
@@ -677,18 +833,19 @@ namespace FalloutScript
         interpreter.setHandler("SetFactionRank", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
             if (call.mReference != 0 && faction != 0)
-                state.setFactionRank(call.mReference, faction, intArgument(call, 1));
+                state.setFactionRank(call.mReference, faction, static_cast<std::int8_t>(intArgument(call, 1)));
             return 0.0;
         });
         interpreter.setHandler("GetInFaction", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
             return call.mReference != 0 && faction != 0 && state.factionRank(call.mReference, faction) >= 0 ? 1.0 : 0.0;
         });
+        // FalloutNV.exe 0x59FC50 -> 0x8B8290 (Fallout3.exe 0x70B480): 1 for an actor in the faction, -1 otherwise;
+        // the rank itself is never the answer (0x8B834E sets 1 when the faction is in the list 0x8B8CA0 builds)
         interpreter.setHandler("GetFactionRank", [&state](CallContext& call) {
             const FormId faction = formArgument(call, 0);
-            return call.mReference != 0 && faction != 0
-                ? static_cast<double>(state.factionRank(call.mReference, faction))
-                : -1.0;
+            return call.mReference != 0 && faction != 0 && state.factionRank(call.mReference, faction) >= 0 ? 1.0
+                                                                                                            : -1.0;
         });
     }
 }
