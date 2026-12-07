@@ -451,7 +451,10 @@ namespace OFScript
         // one)
         const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
         const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(ptr.getCellRef().getRefId());
-        if (record == nullptr || record->mPlacedMissile || projectile == nullptr || !ptr.isInCell())
+        // The cell's attach loop does not queue a disabled or deleted reference for its 3D (0x557340, 0x55734F, and
+        // again at 0x440C17), so it is not laid
+        if (record == nullptr || record->mPlacedMissile || projectile == nullptr || !ptr.isInCell()
+            || !ptr.getRefData().isEnabled())
             return;
         bool lightOn = true;
         {
@@ -461,8 +464,9 @@ namespace OFScript
                 lightOn = known->mLightOn;
             else
             {
-                // The loader of its cell gives a grenade projectile to its 3D set-up (0x451EF0 to 0x9B40D0 and
-                // 0x9BDA10), which puts it with the projectiles that are updated each frame (0x96D450 at 0x9BDCC0)
+                // The attach of its cell (0x5571A0, 0x440BA0) gives a grenade projectile to its 3D set-up (0x451EF0 to
+                // 0x9B40D0 and 0x9BDA10), which puts it with the projectiles that are updated each frame (0x96D450 at
+                // 0x9BDCC0)
                 const ESM4::Projectile::GameData data = projectile->gameData();
                 EX::Placed placed;
                 placed.mProjectile = projectile->mId.toUint32();
