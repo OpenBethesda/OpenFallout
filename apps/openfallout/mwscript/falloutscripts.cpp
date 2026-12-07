@@ -27,6 +27,7 @@
 #include <components/esm4/loadavif.hpp>
 #include <components/esm4/loadbook.hpp>
 #include <components/esm4/loadcell.hpp>
+#include <components/esm4/loadclas.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadcsty.hpp>
@@ -1060,6 +1061,13 @@ namespace OFScript
         }
         mChargen.clear();
         mChargenSeeded = 0;
+        // The four tag places start as the player's class has them (its CLAS DATA; the class is [base+0x130] of the
+        // player's record, 0x7); a loaded game's own tags come over them
+        if (const ESM4::Npc* player = mStore.get<ESM4::Npc>().search(ESM::FormId::fromUint32(masterForm(0x7))))
+            if (const ESM4::Class* playerClass = mStore.get<ESM4::Class>().search(player->mClass))
+                for (int slot = 0; slot < static_cast<int>(playerClass->mTagSkills.size()); ++slot)
+                    if (playerClass->mTagSkills[static_cast<std::size_t>(slot)] >= 0)
+                        mChargen.setTagSlot(slot, playerClass->mTagSkills[static_cast<std::size_t>(slot)]);
         mObjects.clear();
         {
             const std::lock_guard lock(mDeferredMutex);
