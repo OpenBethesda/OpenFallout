@@ -1153,7 +1153,8 @@ namespace OFScript
 
     void FalloutScripts::update(float frametime, bool paused)
     {
-        // NV 0x86E650 ends every frame with 0x86F670, also while a menu is open
+        // NV 0x86E650 ends every frame with 0x86F670, also while a menu is open; FO3's main loop 0x6EDBE0 calls
+        // 0x6E4900 on every pass
         struct FrameEnd
         {
             FalloutScripts& mHost;
@@ -1161,7 +1162,7 @@ namespace OFScript
             {
                 if (mHost.mLaw)
                     mHost.mLaw->frameEnded();
-                // 0x5A38E0 (0x86F68C) forgets GetInCell's kept answer
+                // 0x5A38E0 (0x86F68C) forgets GetInCell's kept answer; FO3 0x512BA0 (from 0x6E4900)
                 const std::lock_guard lock(mHost.mInCellMutex);
                 mHost.mInCellAsked = {};
                 mHost.mInCellAnswer = false;
