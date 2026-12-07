@@ -59,6 +59,7 @@
 #include <components/esm4/loadscol.hpp>
 #include <components/esm4/loadscpt.hpp>
 #include <components/esm4/loadsoun.hpp>
+#include <components/esm4/loadspel.hpp>
 #include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadtact.hpp>
 #include <components/esm4/loadterm.hpp>
@@ -376,6 +377,21 @@ namespace OFScript
         // off does to the needs
         FalloutScript::addHardcoreCommands(mInterpreter, mHardcoreMode, [this] { zeroNeeds(); });
         FalloutScript::addMagicCommands(mInterpreter, mMagic, *this);
+        // NV 0x5C1E1B to 0x5C1EA5: a spell added to the player is told on the HUD, "<its name> <sAddItemtoSpellList>"
+        // with the very happy face, 2.0 s, no sound
+        mInterpreter.setHandler(
+            "AddSpell", [this, done = mInterpreter.handler("AddSpell")](FalloutScript::CallContext& call) {
+                const double result = done ? done(call) : 0.0;
+                if (result != 0.0 && call.mReference == mPlayer)
+                {
+                    const ESM4::Spell* spell = mStore.get<ESM4::Spell>().search(
+                        ESM::FormId::fromUint32(FalloutScript::formArgument(call, 0)));
+                    const std::string name = spell != nullptr ? spell->mFullName : std::string();
+                    mHudMessages.push(name + " " + gameSettingText("sAddItemtoSpellList"),
+                        "Interface\\Icons\\Message Icons\\glow_message_vaultboy_very_happy.dds", 2.f, 0, {});
+                }
+                return result;
+            });
         FalloutScript::addFormListCommands(mInterpreter, mFormLists);
         setupSpawn();
         FalloutScript::addPlayerProgressCommands(mInterpreter, mProgress);

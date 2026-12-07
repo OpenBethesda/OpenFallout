@@ -252,6 +252,12 @@ namespace OFScript
             // The executable makes this effect itself: it restores health
             made.mActorValue = AV::health;
         }
+        else if (entry.mBaseEffect.mIndex == FalloutScript::Magic::usageMonitorEffect)
+        {
+            // The usage monitor (UMON, made by the executable at 0x409051, no record in the files) that chems carry:
+            // it changes no value, it only runs, for GetSpellUsageNum and the addiction (0x822EB0, 0x824E70)
+            made.mArchetype = -1;
+        }
         else
             return false;
         if (!FalloutScript::ActorValues::isValid(made.mActorValue))
@@ -321,6 +327,8 @@ namespace OFScript
             effect.mHostile = made.mHostile;
             effect.mRecover = made.mRecover;
             effect.mConditions = made.mConditions;
+            if (const ESM4::MagicEffect* record = mStore.get<ESM4::MagicEffect>().search(entry.mBaseEffect))
+                effect.mEffectFlags = record->mData.mEffectFlags;
             info.mEffects.push_back(std::move(effect));
         }
         return true;
