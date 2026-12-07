@@ -82,7 +82,8 @@ namespace OFScript
     /// The destruction data (DEST) of a base record, none when it has none. The exe has it for 24 types (0x475400,
     /// names at 0x1187004): ACTI MSTT CONT CREA NPC_ DOOR TACT FURN TERM PROJ CLOT here, and ARMO BOOK INGR LIGH MISC
     /// TREE FLOR WEAP AMMO KEYM ALCH IMOD as soon as their loaders keep DEST (#290's files). COBJ (loader 0x4F96F0,
-    /// DEST at 0x4F9833) has no loader here: a missing feature; no master of Fallout 3, New Vegas or TTW has a COBJ.
+    /// DEST at 0x4F9833) is loaded by ESM4::ConstructibleObject, and looked up here once the store keeps it (#290's
+    /// files); no master of Fallout 3, New Vegas or TTW has a COBJ.
     inline std::optional<ESM4::Destruction> destructionOfBase(const OFWorld::ESMStore& store, const ESM::FormId& base)
     {
         using namespace DestructionLookup;
