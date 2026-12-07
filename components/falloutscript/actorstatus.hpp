@@ -239,9 +239,9 @@ namespace FalloutScript
         virtual bool isTeammate(FormId actor) = 0;
         /// The actor's furniture marker (GetFurnitureMarkerID: slot 0x4C4 of the process), 0 when it is on none
         virtual int furnitureMarker(FormId /*actor*/) { return 0; }
-        /// The reference whose last target GetOwnerLastTarget tells: the actor itself, and for an item the actor that
-        /// holds it
-        virtual FormId ownerOf(FormId reference) { return reference; }
+        /// The reference whose last target GetOwnerLastTarget tells: for an item the actor that holds it (the
+        /// containing object of NV 0x5DEAA0), 0 for anything else
+        virtual FormId ownerOf(FormId /*reference*/) { return 0; }
 
         /// The current and the permanent value of the actor's fatigue (ActorValue 22), for GetFatiguePercentage
         virtual bool fatigue(FormId /*actor*/, double& /*current*/, double& /*permanent*/) { return false; }
