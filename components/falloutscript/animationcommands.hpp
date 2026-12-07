@@ -38,6 +38,10 @@ namespace FalloutScript
         /// textures, no extension. Only the model the reference has now gets it, once: nothing is kept for a model
         /// that is made later (NV 0x5CF860). True for a known reference, also when it has no model or no such shape.
         virtual bool swapTexture(FormId reference, std::string_view shape, std::string_view texture) = 0;
+        /// Whether the reference has an open state at all (0x47A490 from GetOpenState's 0x47B250): its base is an
+        /// activator (form type 0x15), a terminal (0x17), a container (0x1B) or a door (0x1C); any other base has state
+        /// 0. The host answers; the default keeps every reference in the open and closed states.
+        virtual bool hasOpenState(FormId /*reference*/) { return true; }
     };
 
     /// The file of the picture that a script names: a name with no extension (as scripts write them) is a DDS file,

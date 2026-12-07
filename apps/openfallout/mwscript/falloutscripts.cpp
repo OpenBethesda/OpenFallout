@@ -6226,6 +6226,17 @@ namespace OFScript
         return true;
     }
 
+    bool FalloutScripts::hasOpenState(FalloutScript::FormId reference)
+    {
+        // 0x47A490 (table 0x47A4EC): an activator, a terminal, a container or a door; a talking activator is not one
+        const OFWorld::Ptr ptr = findReference(reference);
+        if (ptr.isEmpty())
+            return false;
+        const unsigned int type = ptr.getType();
+        return type == ESM4::Activator::sRecordId || type == ESM4::Terminal::sRecordId
+            || type == ESM4::Container::sRecordId || type == ESM4::Door::sRecordId;
+    }
+
     bool FalloutScripts::swapTexture(FalloutScript::FormId reference, std::string_view shape, std::string_view texture)
     {
         if (reference == 0 || shape.empty() || texture.empty())
