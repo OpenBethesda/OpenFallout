@@ -416,8 +416,11 @@ namespace FalloutScript
             if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value)
                 || aiValueChoices(value))
                 return 0.0;
-            const auto guard = healthGuard(value);
             const int amount = whole(argument(call, 1));
+            // A creature without a collision object on its model takes no loss of fatigue (0x880C79-0x880C9C)
+            if (value == ActorValue::fatigue && amount < 0 && !values.takesFatigueLoss(call.mReference))
+                return 0.0;
+            const auto guard = healthGuard(value);
             values.modify(call.mReference, value, amount);
             // Only a loss of health asks whether the actor dies (0x880D2F)
             if (amount < 0)
@@ -429,8 +432,14 @@ namespace FalloutScript
             if (call.mReference == 0 || !ActorValues::isValid(value) || scriptCannotWrite(value)
                 || aiValueChoices(value))
                 return 0.0;
+            const double target = whole(argument(call, 1));
+            // The change goes on (0x5BE23E: new minus current), and a fall of fatigue stops as in ModActorValue
+            // (0x880E09-0x880E36)
+            if (value == ActorValue::fatigue && target - values.current(call.mReference, value) < 0
+                && !values.takesFatigueLoss(call.mReference))
+                return 0.0;
             const auto guard = healthGuard(value);
-            values.setCurrent(call.mReference, value, whole(argument(call, 1)));
+            values.setCurrent(call.mReference, value, target);
             healthChanged(call, value);
             return 0.0;
         });
@@ -445,6 +454,10 @@ namespace FalloutScript
             // raises them (ActorValues::damage)
             double amount
                 = growsWithDamage(value) ? argument(call, 1) : std::fabs(static_cast<float>(argument(call, 1)));
+            // The damage goes on as a negative change, which a creature without a collision object does not take
+            // (0x881139-0x881166)
+            if (value == ActorValue::fatigue && amount > 0 && !values.takesFatigueLoss(call.mReference))
+                return 0.0;
             if (value == ActorValue::fatigue && amount > 0)
             {
                 // New Vegas stops the fatigue at fMinFatigue (0x8811E0-0x881243): no change once it is there, and no

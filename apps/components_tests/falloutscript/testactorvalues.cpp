@@ -85,12 +85,14 @@ namespace
         bool isChild(FormId actor) override { return mChildren.count(actor) != 0; }
         bool has3D(FormId actor) override { return mNo3D.count(actor) == 0; }
         std::optional<double> minFatigue() override { return mMinFatigue; }
+        bool takesFatigueLoss(FormId actor) override { return mNoFatigueLoss.count(actor) == 0; }
 
         std::set<FormId> mNoProcess;
         std::set<FormId> mDisabled;
         std::set<FormId> mChildren;
         std::set<FormId> mNo3D;
         std::optional<double> mMinFatigue;
+        std::set<FormId> mNoFatigueLoss;
     };
 
     struct Runner
@@ -887,6 +889,25 @@ namespace
         Runner fallout3;
         fallout3.run(guard, builder);
         EXPECT_EQ(fallout3.mValues.current(guard, ActorValue::fatigue), -100);
+    }
+
+    TEST(FalloutScriptActorValueCommandsTest, a_creature_without_a_collision_object_loses_no_fatigue)
+    {
+        // vfunc 0x38C, asked by ModActorValue 0x880C79, ForceActorValue 0x880E09 and DamageActorValue 0x881139
+        Runner setup;
+        setup.mLevels.mNoFatigueLoss.insert(guard);
+        const double full = setup.mValues.current(guard, ActorValue::fatigue);
+        ScriptBuilder loss;
+        loss.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpDamageActorValue, valueAndFloat(ActorValue::fatigue, 50))
+            + command(OpModActorValue, valueAndInteger(ActorValue::fatigue, -10))
+            + command(OpForceActorValue, valueAndInteger(ActorValue::fatigue, static_cast<int>(full) - 20)) + end());
+        setup.run(guard, loss);
+        EXPECT_EQ(setup.mValues.current(guard, ActorValue::fatigue), full);
+        // Everyone else loses it
+        setup.mLevels.mNoFatigueLoss.clear();
+        setup.run(guard, loss);
+        EXPECT_LT(setup.mValues.current(guard, ActorValue::fatigue), full);
     }
 
     TEST(FalloutScriptActorValueCommandsTest, a_child_loses_no_health_and_only_a_loss_of_health_kills)
