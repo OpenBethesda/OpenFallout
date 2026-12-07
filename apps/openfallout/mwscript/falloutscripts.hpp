@@ -2715,6 +2715,7 @@ namespace OFScript
         }
         // vfunc 0x1D0: the 3D of the actor is loaded
         bool has3D(FalloutScript::FormId actor) override;
+        bool takesFatigueLoss(FalloutScript::FormId actor) override;
         std::optional<double> minFatigue() override { return fatigueFloor(); }
         // CombatWorld (#295): GetShouldAttack's target (form types 0x3B and 0x3C) and the Aggression (actor value 0,
         // permanent, 0x8BBE20)
@@ -3428,6 +3429,9 @@ namespace OFScript
         };
         std::map<FalloutScript::FormId, FurnitureUse> mFurniture;
         mutable std::mutex mFurnitureMutex;
+        /// The fatigue byte of each creature whose 3D was loaded since it was made ([+0x1B4], 0x8D4AB0); none before
+        std::map<FalloutScript::FormId, bool> mFatigueLoss;
+        std::mutex mFatigueLossMutex;
         /// The entries of the marker of each furniture, read from its model once (by the number of its record)
         std::map<FalloutScript::FormId, std::vector<FalloutScript::FurnitureEntry>> mFurnitureEntries;
         std::mt19937 mRandom;

@@ -84,6 +84,8 @@
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/nif/extra.hpp>
+#include <components/nif/node.hpp>
+#include <components/nif/physics.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
@@ -1017,6 +1019,10 @@ namespace OFScript
         mWorldState.clear();
         mStartsToTake.clear();
         mStartTaken.clear();
+        {
+            const std::lock_guard lock(mFatigueLossMutex);
+            mFatigueLoss.clear();
+        }
         mMagic.clear();
         // The needs of the hardcore mode count from the game that is loaded or started, not from the one that is left:
         // the days between two saves are not time the player lived through
@@ -5596,6 +5602,55 @@ namespace OFScript
     {
         const OFWorld::Ptr ptr = findReference(actor);
         return !ptr.isEmpty() && ptr.getRefData().getBaseNode() != nullptr;
+    }
+
+    bool FalloutScripts::takesFatigueLoss(FalloutScript::FormId actor)
+    {
+        const OFWorld::Ptr ptr = findReference(actor);
+        if (ptr.isEmpty() || ptr.getType() != ESM4::Creature::sRecordId)
+            return true;
+        {
+            const std::lock_guard lock(mFatigueLossMutex);
+            if (const auto found = mFatigueLoss.find(actor); found != mFatigueLoss.end())
+                return found->second;
+        }
+        // The constructors 0x8D43A0 and 0x8D4500 store 0; only the 3D load sets it (0x56B7FE)
+        if (ptr.getRefData().getBaseNode() == nullptr)
+            return false;
+        bool havok = false;
+        const ESM4::Creature& record = *ptr.get<ESM4::Creature>()->mBase;
+        Resource::ResourceSystem* resources = OFBase::Environment::get().getResourceSystem();
+        if (resources != nullptr && !record.mModel.empty())
+        {
+            try
+            {
+                const Nif::NIFFilePtr file = resources->getNifFileManager()->get(
+                    Misc::ResourceHelpers::correctMeshPath(record.mModel.getNormalized()));
+                // 0x8D4AB0: the node, then its first child (0x45BC00 index 0) while the depth counter is below 4
+                const Nif::Record* node = file->mRoots.empty() ? nullptr : file->mRoots[0];
+                for (int depth = 1; node != nullptr && !havok; ++depth)
+                {
+                    const auto* object = dynamic_cast<const Nif::NiAVObject*>(node);
+                    if (object == nullptr)
+                        break;
+                    // vfunc 0x38 is 0x6815C0 only for bhkCollisionObject, bhkSPCollisionObject, bhkPCollisionObject and
+                    // bhkBlendCollisionObject, which the reader makes as bhkCollisionObject
+                    havok = dynamic_cast<const Nif::bhkCollisionObject*>(object->mCollision.getPtr()) != nullptr;
+                    const auto* parent = dynamic_cast<const Nif::NiNode*>(node);
+                    if (havok || depth >= 4 || parent == nullptr || parent->mChildren.empty()
+                        || parent->mChildren[0].empty())
+                        break;
+                    node = parent->mChildren[0].getPtr();
+                }
+            }
+            catch (const std::exception& e)
+            {
+                Log(Debug::Warning) << "Creature " << record.mEditorId << ": its model cannot be read: " << e.what();
+            }
+        }
+        const std::lock_guard lock(mFatigueLossMutex);
+        mFatigueLoss[actor] = havok;
+        return havok;
     }
 
     bool FalloutScripts::traitsOf(FalloutScript::FormId reference, FalloutScript::ActorTraits& traits)

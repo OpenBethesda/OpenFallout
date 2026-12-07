@@ -119,6 +119,12 @@ namespace FalloutScript
         /// The setting fMinFatigue, below which DamageActorValue takes no fatigue: New Vegas has it (0x8811E0, -30 by
         /// default), Fallout 3 has neither the setting nor the floor
         virtual std::optional<double> minFatigue() { return std::nullopt; }
+        /// Whether a loss of fatigue reaches the actor (vfunc 0x38C, asked by ModActorValue 0x880C79, ForceActorValue
+        /// 0x880E09 and DamageActorValue 0x881139): true for a character; for a creature the byte [+0x1B4] (0x8D44B0)
+        /// that its 3D load sets (0x56B7FE from 0x8D4AB0): whether the root of its model, or the first child down from
+        /// it for up to 4 levels, has a Havok collision object (0x4A8B00: [node+0x1C] answers vfunc 0x38 only for the
+        /// bhkNiCollisionObject classes, 0x6815C0)
+        virtual bool takesFatigueLoss(FormId /*actor*/) { return true; }
     };
 
     /// The actor values of characters and creatures, as far as nothing else in the game keeps them yet. An actor value
