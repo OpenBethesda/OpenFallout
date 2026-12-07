@@ -84,6 +84,9 @@ namespace FalloutScript
         bool mReputations = true;
         /// Whether the murder of someone not evil has the grades of New Vegas (a good or a very good victim costs more)
         bool mKarmaGrades = true;
+        /// Whether a character's update with no parent cell writes "not trespassing" (New Vegas 0x8D2A6B); Fallout 3
+        /// returns without a write (Fallout3.exe 0x728663-0x728668), so IsTrespassing keeps the last answer
+        bool mTrespassClearedWithoutCell = true;
 
         using Lookup = std::function<std::optional<double>(std::string_view)>;
 

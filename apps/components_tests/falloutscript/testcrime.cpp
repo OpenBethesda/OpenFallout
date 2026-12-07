@@ -1171,6 +1171,20 @@ namespace
         EXPECT_EQ(run.mFixture.mLaw.playerMinorCrimes(), 1);
     }
 
+    TEST(FalloutScriptCrimeCommandsTest, a_character_with_no_parent_cell_stops_trespassing_only_in_new_vegas)
+    {
+        for (const FalloutScript::Game game : { FalloutScript::Game::NewVegas, FalloutScript::Game::Fallout3 })
+        {
+            Runner run;
+            run.mFixture.mRecords.mSettings = LawSettings::forGame(game);
+            run.mFixture.mObjects.setCellOwner(cell, town);
+            EXPECT_EQ(run.call(OpIsTrespassing, raider), 1.0);
+            // New Vegas writes 0 (0x8D2A6B); Fallout 3 returns before the write (Fallout3.exe 0x728663-0x728668)
+            run.mFixture.mWorld.mCells.erase(raider);
+            EXPECT_EQ(run.call(OpIsTrespassing, raider), game == FalloutScript::Game::NewVegas ? 0.0 : 1.0);
+        }
+    }
+
     TEST(FalloutScriptCrimeCommandsTest, a_character_trespasses_in_an_owned_cell_where_its_rank_is_too_low)
     {
         // FalloutNV.exe 0x546DA0 (asked by the character's update, 0x8D2A40)

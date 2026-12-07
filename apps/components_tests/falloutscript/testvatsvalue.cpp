@@ -217,7 +217,10 @@ namespace
     {
         const std::set<std::uint32_t> attacks{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 0x10, 0x11, 0x13, 0x14, 0x15 };
         for (std::uint32_t kind = 0; kind < 0x20; ++kind)
-            EXPECT_EQ(VV::isAttackKind(kind), attacks.count(kind) != 0) << kind;
+        {
+            EXPECT_EQ(VV::isAttackKind(kind, FalloutScript::Game::NewVegas), attacks.count(kind) != 0) << kind;
+            EXPECT_EQ(VV::isAttackKind(kind, FalloutScript::Game::Fallout3), kind <= 8) << kind;
+        }
     }
     TEST(FalloutScriptVatsValueTest, theMarksAreSetClearedAndSaved)
     {

@@ -79,6 +79,7 @@ namespace FalloutScript
             // the murder of anyone that is not evil (the settings of its executable)
             settings.mReputations = false;
             settings.mKarmaGrades = false;
+            settings.mTrespassClearedWithoutCell = false;
             settings.mKarmaMurderNonEvilNpc = -100.0;
             settings.mKarmaMurderNonEvilCreature = -25.0;
         }
@@ -1126,10 +1127,11 @@ namespace FalloutScript
             return rankIn(actor, owner) < world.cellRequiredRank(cell);
         };
         // 0x5A1900: the byte that the last update set (vfunc 0x448 = 0x8D1E70 reads +0x1C0)
-        interpreter.setHandler("IsTrespassing", [&law, &world, trespasses](CallContext& call) {
+        interpreter.setHandler("IsTrespassing", [&law, &world, &records, trespasses](CallContext& call) {
             if (!world.isActor(call.mReference))
                 return 0.0;
-            if (world.loaded(call.mReference))
+            if (world.loaded(call.mReference)
+                && (world.cellOf(call.mReference) != 0 || records.lawSettings().mTrespassClearedWithoutCell))
                 law.setTrespasser(call.mReference, trespasses(call.mReference));
             return law.trespasser(call.mReference) ? 1.0 : 0.0;
         });

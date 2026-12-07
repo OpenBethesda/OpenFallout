@@ -6,6 +6,7 @@
 #include <set>
 
 #include "savestate.hpp"
+#include "vanillacommands.hpp"
 
 namespace FalloutScript
 {
@@ -158,8 +159,9 @@ namespace FalloutScript
         /// one).
         double threatRatio(double own, double other);
 
-        /// The kinds of action that are attacks (the table at 0x66DDE0: the kinds 0 to 0x15 that the jump table marks).
-        bool isAttackKind(std::uint32_t kind);
+        /// The kinds of action that are attacks (New Vegas: the table at 0x66DDE0, the kinds 0 to 0x15 that the jump
+        /// table marks; Fallout 3: 0x5A19B0, the kinds 0 to 8 only).
+        bool isAttackKind(std::uint32_t kind, Game game);
     }
 }
 

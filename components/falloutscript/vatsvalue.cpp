@@ -161,9 +161,12 @@ namespace FalloutScript::VatsValue
         return partOrTargetHeight - playerHeight;
     }
 
-    bool isAttackKind(std::uint32_t kind)
+    bool isAttackKind(std::uint32_t kind, Game game)
     {
-        // The table at 0x66DE14 (one byte for each kind from 0 to 0x15): the kinds 0 to 8, 0x10, 0x11 and 0x13 to 0x15
+        // The table at 0x66DE14 (one byte for each kind from 0 to 0x15): the kinds 0 to 8, 0x10, 0x11 and 0x13 to 0x15;
+        // Fallout3.exe 0x5A19B0-0x5A19BD takes 0 to 8
+        if (game == Game::Fallout3)
+            return kind <= 8;
         return kind <= 8 || kind == 0x10 || kind == 0x11 || (kind >= 0x13 && kind <= 0x15);
     }
 }

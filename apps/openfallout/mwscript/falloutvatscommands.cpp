@@ -212,8 +212,10 @@ namespace OFScript
                 point = boundCentre(target);
             if (!point)
                 point = target.getRefData().getPosition().asVec3();
-            return VV::targetHeight(
-                mode, VV::isAttackKind(action.mKind), true, point->z(), player.getRefData().getPosition().pos[2]);
+            return VV::targetHeight(mode,
+                VV::isAttackKind(
+                    action.mKind, isNewVegas() ? FalloutScript::Game::NewVegas : FalloutScript::Game::Fallout3),
+                true, point->z(), player.getRefData().getPosition().pos[2]);
         });
 
         // The areas around an actor (0x8BD830, 0x8BDBD0): a ray from the actor's position raised by
