@@ -359,12 +359,35 @@ namespace
         now.mPosition = { 7, 8, 9 };
         runner.mWorld.mRecorded[door] = old;
         runner.mWorld.mNow[door] = now;
-        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 1.0);
-        runner.call("SetAtStart", door);
+        // The first question makes the start from where the door is (0x572B30)
         EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 7.0);
+        now.mPosition = { 3, 3, 3 };
+        runner.mWorld.mNow[door] = now;
+        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 7.0);
+        runner.call("SetAtStart", door);
+        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 3.0);
         // A reference that is nowhere keeps no start
         runner.call("SetAtStart", guard);
         EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+    }
+
+    // An actor's start is in its own fields (0x87D600, 0x8A8290): asking makes none, and SetAtStart writes an extra
+    // they never read
+    TEST(FalloutScriptWorldCommandsTest, an_actor_has_no_start_until_the_world_gives_it_one)
+    {
+        Runner runner;
+        World::Pose pose;
+        pose.mPosition = { 4, 5, 6 };
+        runner.mWorld.mActors.insert(guard);
+        runner.mWorld.mRecorded[guard] = pose;
+        runner.mWorld.mNow[guard] = pose;
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+        runner.call("SetAtStart", guard);
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+        World::Pose start;
+        start.mPosition = { 1, 2, 3 };
+        runner.mState.starts().setToNow(guard, start);
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('Z') }), 3.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, a_door_is_open_by_default_as_its_record_or_a_script_says)

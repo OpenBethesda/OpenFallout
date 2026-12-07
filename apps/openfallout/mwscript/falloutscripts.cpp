@@ -1334,7 +1334,7 @@ namespace OFScript
             if (savedReferenceLoaded(reference, ptr))
                 return true;
             takeSavedChanges(reference);
-            if (!isCharacterOrCreature(ptr) && !mStartTaken.contains(reference))
+            if (!mStartTaken.contains(reference))
                 mStartsToTake.push_back(reference);
             if (isCharacterOrCreature(ptr))
                 mTriggerActors.insert(reference);
@@ -1538,19 +1538,8 @@ namespace OFScript
         std::vector<FalloutScript::FormId> starts;
         starts.swap(mStartsToTake);
         for (const FalloutScript::FormId reference : starts)
-        {
-            const OFWorld::Ptr ptr = findReference(reference);
-            if (ptr.isEmpty() || !mStartTaken.insert(reference).second || !movableBase(reference))
-                continue;
-            const ESM::Position& position = ptr.getRefData().getPosition();
-            FalloutScript::World::Pose pose;
-            for (std::size_t i = 0; i < 3; ++i)
-            {
-                pose.mPosition[i] = position.pos[i];
-                pose.mAngle[i] = position.rot[i];
-            }
-            mWorldState.starts().setToNow(reference, pose);
-        }
+            if (const OFWorld::Ptr ptr = findReference(reference); !ptr.isEmpty())
+                takeStart(reference, ptr);
         // The objects that were given a scale while their cell was not loaded, whose cell is loaded now
         std::vector<std::pair<FalloutScript::FormId, double>> scales;
         {
@@ -1650,12 +1639,21 @@ namespace OFScript
                 mTriggerActors.erase(reference);
                 // A reference of a file that is not persistent is made again when its cell comes back (R80 §3)
                 if (ptr.getCellRef().hasContentFile())
-                    if (const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
-                        record != nullptr && (record->mFlags & ESM4::Rec_Persistent) == 0)
+                {
+                    const ESM::FormId id = worldIdOf(reference);
+                    std::optional<std::uint32_t> flags;
+                    if (const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(id))
+                        flags = record->mFlags;
+                    else if (const ESM4::ActorCharacter* record = mStore.get<ESM4::ActorCharacter>().search(id))
+                        flags = record->mFlags;
+                    else if (const ESM4::ActorCreature* record = mStore.get<ESM4::ActorCreature>().search(id))
+                        flags = record->mFlags;
+                    if (flags && (*flags & ESM4::Rec_Persistent) == 0)
                     {
                         mStartTaken.erase(reference);
                         mWorldState.starts().forget(reference);
                     }
+                }
             }
             return true;
         });
@@ -3297,6 +3295,11 @@ namespace OFScript
         // A ghost is hit by nothing: the function that deals a blow skips it
         if (victim == 0 || victim == attacker || mActors.isDead(victim) || mObjectState.ghost(victim)
             || cannotStrike(attacker))
+            return result;
+        // 0x89A7F2 to 0x89A812: the player takes nothing of a hit on the weapon it holds (the limb [hit+0x10] is 0xE,
+        // the Weapon part of the names at 0x104523C)
+        constexpr int weaponLimb = 14;
+        if (victim == mPlayer && limb == weaponLimb)
             return result;
         if (weapon == 0 && attacker != 0)
             weapon = mEquipment.weapon(attacker);
@@ -7127,9 +7130,9 @@ namespace OFScript
         move.mWhere.mPosition[axis] = static_cast<float>(value);
         move.mParts = Move::PositionX << axis;
         // NV 0x575830 in play (0x575998 to 0x575A2D): an x or y beyond 4096000 either way puts the whole position at
-        // the start (vf 0x138 = 0x561DF0, which makes none) 10 higher (0x1020758), or at (0, 0, 10) with no start.
-        // Fallout3.exe's store 0x4EEAE0 has no such test.
-        if (isNewVegas() && axis < 2 && std::abs(value) > 4096000.0 && !isActor(reference))
+        // the start (vf 0x138: 0x561DF0, or an actor's 0x87F920; neither makes one) 10 higher (0x1020758), or at
+        // (0, 0, 10) with no start (the player never has one). Fallout3.exe's store 0x4EEAE0 has no such test.
+        if (isNewVegas() && axis < 2 && std::abs(value) > 4096000.0)
         {
             const std::optional<FalloutScript::World::Pose> start = mWorldState.starts().find(reference);
             for (std::size_t i = 0; i < 3; ++i)
@@ -7759,6 +7762,23 @@ namespace OFScript
         }
     }
 
+    void FalloutScripts::takeStart(FalloutScript::FormId reference, const OFWorld::Ptr& ptr)
+    {
+        if (reference == mPlayer || !mStartTaken.insert(reference).second)
+            return;
+        const bool actor = isCharacterOrCreature(ptr);
+        if (actor ? mWorldState.starts().find(reference).has_value() : !movableBase(reference))
+            return;
+        const ESM::Position& position = ptr.getRefData().getPosition();
+        FalloutScript::World::Pose pose;
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            pose.mPosition[i] = position.pos[i];
+            pose.mAngle[i] = actor && i < 2 ? 0.0 : position.rot[i];
+        }
+        mWorldState.starts().setToNow(reference, pose);
+    }
+
     void FalloutScripts::adoptObject(FalloutScript::FormId id, const OFWorld::Ptr& placed, bool run)
     {
         const ESM::FormId number = placed.getCellRef().getRefNum();
@@ -7777,7 +7797,12 @@ namespace OFScript
         // An actor that is made sets triggers off like those of the cells (when its cell is loaded again, the cell
         // tells of it)
         if (isCharacterOrCreature(placed))
+        {
             mTriggerActors.insert(id);
+            // 0x4698A0 at 0x469FA1: a made actor takes its start at once (vf 0x46C); a save's is made again from where
+            // it was, as the load's vf 0x88 does
+            takeStart(id, placed);
+        }
         // It runs its script like any object that is loaded
         const FalloutScript::FormId script = run ? scriptOf(placed, id) : 0;
         if (script != 0 && mObjects.add(id, script) != nullptr)

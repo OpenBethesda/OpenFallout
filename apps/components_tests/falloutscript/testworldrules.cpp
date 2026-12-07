@@ -534,20 +534,22 @@ namespace
 
     // ---- Starting poses
 
-    TEST(FalloutScriptWorldRulesTest, the_start_of_a_reference_is_the_pose_its_record_gives_it)
+    // 0x572B30 / 0x430780: a start the reference does not have yet is made from where it is now; the record's place
+    // stands in only when the world cannot say
+    TEST(FalloutScriptWorldRulesTest, a_new_start_is_where_the_reference_is_now_or_else_its_record)
     {
         World::StartingPoses poses;
         World::Pose recorded;
         recorded.mPosition = { 1, 2, 3 };
-        bool asked = false;
-        const auto now = [&asked]() -> std::optional<World::Pose> {
-            asked = true;
-            return World::Pose();
-        };
-        const std::optional<World::Pose> pose = poses.poseOf(7, recorded, now);
+        World::Pose here;
+        here.mPosition = { 4, 5, 6 };
+        const std::optional<World::Pose> pose
+            = poses.poseOf(7, recorded, [&here] { return std::optional<World::Pose>(here); });
         ASSERT_TRUE(pose);
-        EXPECT_EQ(pose->mPosition[2], 3.0);
-        EXPECT_FALSE(asked);
+        EXPECT_EQ(pose->mPosition[2], 6.0);
+        const std::optional<World::Pose> fallback = poses.poseOf(10, recorded, [] { return std::nullopt; });
+        ASSERT_TRUE(fallback);
+        EXPECT_EQ(fallback->mPosition[2], 3.0);
     }
 
     TEST(FalloutScriptWorldRulesTest, a_reference_with_no_record_starts_where_it_was_when_first_asked)

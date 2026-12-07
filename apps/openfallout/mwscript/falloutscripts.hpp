@@ -3350,6 +3350,10 @@ namespace OFScript
         /// cells loaded since the last frame wait here for the moves of the frame; the set is the init flag (0x484AB0)
         std::vector<FalloutScript::FormId> mStartsToTake;
         std::set<FalloutScript::FormId> mStartTaken;
+        /// vf 0x88's start for the object: an actor's when it has none (vf 0x290, then vf 0x46C = 0x87F800: its place
+        /// and only the Z of its rotation; never the player's, 0x8A82E0), else the pose of a non-actor that passes
+        /// 0x572C80, once in the life of the object
+        void takeStart(FalloutScript::FormId reference, const OFWorld::Ptr& ptr);
         /// The objects that are loaded and disabled: their OnLoad blocks wait until they are enabled (their GameMode
         /// blocks do not wait), and those enabled since, whose OnLoad blocks run at the start of the next frame
         std::set<FalloutScript::FormId> mLoadWhenEnabled;

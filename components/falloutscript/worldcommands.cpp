@@ -300,28 +300,34 @@ namespace FalloutScript
         interpreter.setHandler("GetParentRef", [&world](CallContext& call) {
             return call.mReference == 0 ? 0.0 : static_cast<double>(world.enableParentOf(call.mReference));
         });
-        // The pose of a reference when it was loaded; positions in units, angles in degrees
-        interpreter.setHandler("GetStartingPos", [&state, &world](CallContext& call) {
+        // The pose of a reference when it was loaded; positions in units, angles in degrees (57.2957763671875 at
+        // 0x102F248). The getters vf 0x170 and 0x16C of a reference make its start from where it is when it has none
+        // (0x572B30, 0x572B00); those of an actor read its own fields (0x87D600, 0x8A8290), which are 0 until it has
+        // one
+        const auto startOf = [&state, &world](FormId reference) {
+            if (world.isActor(reference))
+                return state.starts().find(reference);
+            return state.starts().poseOf(
+                reference, world.recordedPose(reference), [&world, reference] { return world.currentPose(reference); });
+        };
+        interpreter.setHandler("GetStartingPos", [startOf](CallContext& call) {
             const int axis = axisOf(call, 0);
             if (call.mReference == 0 || axis < 0)
                 return 0.0;
-            const FormId reference = call.mReference;
-            const std::optional<World::Pose> pose = state.starts().poseOf(
-                reference, world.recordedPose(reference), [&world, reference] { return world.currentPose(reference); });
+            const std::optional<World::Pose> pose = startOf(call.mReference);
             return pose ? pose->mPosition[static_cast<std::size_t>(axis)] : 0.0;
         });
-        interpreter.setHandler("GetStartingAngle", [&state, &world](CallContext& call) {
+        interpreter.setHandler("GetStartingAngle", [startOf](CallContext& call) {
             const int axis = axisOf(call, 0);
             if (call.mReference == 0 || axis < 0)
                 return 0.0;
-            const FormId reference = call.mReference;
-            const std::optional<World::Pose> pose = state.starts().poseOf(
-                reference, world.recordedPose(reference), [&world, reference] { return world.currentPose(reference); });
+            const std::optional<World::Pose> pose = startOf(call.mReference);
             return pose ? World::degreesOf(pose->mAngle[static_cast<std::size_t>(axis)]) : 0.0;
         });
-        // The start of the executable's own SetAtStart is the pose the reference has now
+        // The start of the executable's own SetAtStart is the pose the reference has now (0x5C0BF0, vf 0x174). An actor
+        // keeps that in an extra its own getters never read (vf 0x174 is not overridden), so nothing changes for it.
         interpreter.setHandler("SetAtStart", [&state, &world](CallContext& call) {
-            if (call.mReference != 0)
+            if (call.mReference != 0 && !world.isActor(call.mReference))
                 if (const std::optional<World::Pose> now = world.currentPose(call.mReference))
                     state.starts().setToNow(call.mReference, *now);
             return 0.0;
