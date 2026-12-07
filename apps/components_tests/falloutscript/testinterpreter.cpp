@@ -60,8 +60,8 @@ namespace
     TEST(FalloutScriptInterpreterTest, aHandlerCanBeTakenToBeWrapped)
     {
         Runner setup;
-        EXPECT_FALSE(static_cast<bool>(setup.mInterpreter.handler("NoSuchCommand")));
-        const FalloutScript::Handler twice = setup.mInterpreter.handler("Twice");
+        EXPECT_FALSE(static_cast<bool>(setup.mInterpreter.handlerOf("NoSuchCommand")));
+        const FalloutScript::Handler twice = setup.mInterpreter.handlerOf("Twice");
         ASSERT_TRUE(static_cast<bool>(twice));
         setup.mInterpreter.setHandler("Twice", [twice](FalloutScript::CallContext& call) { return twice(call) + 100; });
         ScriptBuilder builder = block(setTo(var('f', 1), callToken(OpTwice, arguments(1).add(intArg(4)))));

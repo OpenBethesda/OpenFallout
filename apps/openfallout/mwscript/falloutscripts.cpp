@@ -378,7 +378,7 @@ namespace OFScript
         {
             const char* name = opens ? "UnLock" : "Lock";
             mInterpreter.setHandler(
-                name, [this, opens, done = mInterpreter.handler(name)](FalloutScript::CallContext& call) {
+                name, [this, opens, done = mInterpreter.handlerOf(name)](FalloutScript::CallContext& call) {
                     const double result = done ? done(call) : 0.0;
                     if (call.mReference != 0 && call.mArguments.size() > 1 && FalloutScript::intArgument(call, 1) > 0)
                         setOpenedByOwner(call.mReference, opens);
@@ -403,7 +403,7 @@ namespace OFScript
         // NV 0x5C1E1B to 0x5C1EA5: a spell added to the player is told on the HUD, "<its name> <sAddItemtoSpellList>"
         // with the very happy face, 2.0 s, no sound
         mInterpreter.setHandler(
-            "AddSpell", [this, done = mInterpreter.handler("AddSpell")](FalloutScript::CallContext& call) {
+            "AddSpell", [this, done = mInterpreter.handlerOf("AddSpell")](FalloutScript::CallContext& call) {
                 const double result = done ? done(call) : 0.0;
                 if (result != 0.0 && call.mReference == mPlayer)
                 {

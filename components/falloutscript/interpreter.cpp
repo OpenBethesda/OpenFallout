@@ -139,18 +139,18 @@ namespace FalloutScript
         return true;
     }
 
-    void Interpreter::setHandler(std::uint16_t opcode, Handler handler)
-    {
-        mHandlers[opcode] = std::move(handler);
-    }
-
-    Handler Interpreter::handler(std::string_view name) const
+    Handler Interpreter::handlerOf(std::string_view name) const
     {
         const CommandInfo* command = mCommands.find(name);
         if (command == nullptr)
             return {};
         const auto found = mHandlers.find(command->mOpcode);
         return found != mHandlers.end() ? found->second : Handler();
+    }
+
+    void Interpreter::setHandler(std::uint16_t opcode, Handler handler)
+    {
+        mHandlers[opcode] = std::move(handler);
     }
 
     std::string Interpreter::takeMissingSummary()
