@@ -63,8 +63,8 @@ namespace OFScript
         ESM::FormId base;
         if (!baseOf(reference, base) || base.isZeroOrUnset())
             return false;
-        const ESM4::Destruction* source = destructionOfBase(mStore, base);
-        if (source == nullptr)
+        const std::optional<ESM4::Destruction> source = destructionOfBase(mStore, base);
+        if (!source)
             return false;
         data = FalloutScript::DestructionData();
         data.mHealth = source->mHeader.mHealth;

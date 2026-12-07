@@ -111,6 +111,7 @@ namespace ESM4
         std::vector<AlternateTexture> mModelAlternateTextures; // MODS
         std::uint8_t mModelFlags = 0; // MODD, FaceGen model flags
         Destruction mDestruction; // DEST
+        bool mHasDestruction = false; // DEST was read
         std::vector<DestructionStage> mStages; // DSTD
         std::vector<StageModel> mStageModels; // DMDL, DMDT and DMDS, one for each of mStages, empty when it has none
         std::vector<std::uint8_t> mData; // DATA, type, speed, range, lights, sounds; not decoded

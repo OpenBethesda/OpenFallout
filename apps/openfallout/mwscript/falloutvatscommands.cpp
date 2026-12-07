@@ -180,8 +180,8 @@ namespace OFScript
             ESM::FormId base;
             if (call.mReference == 0 || !baseOf(call.mReference, base) || base.isZeroOrUnset())
                 return 0.0;
-            const ESM4::Destruction* destruction = destructionOfBase(mStore, base);
-            if (destruction == nullptr || !hasEffectStage(*destruction))
+            const std::optional<ESM4::Destruction> destruction = destructionOfBase(mStore, base);
+            if (!destruction || !hasEffectStage(*destruction))
                 return 0.0;
             const bool wanted = FalloutScript::intArgument(call, 0) != 0;
             const std::lock_guard lock(mVatsValueMutex);

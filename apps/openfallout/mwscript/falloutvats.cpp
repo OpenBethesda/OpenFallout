@@ -202,8 +202,8 @@ namespace OFScript
         // (0x7F539A-0x7F545E): a stage V.A.T.S. can show, and the record's flag turned round by the mark of
         // SetVATSTarget. A character with no destruction data is a target whatever marks it has.
         ESM::FormId base;
-        if (const ESM4::Destruction* destruction
-            = baseOf(victim, base) && !base.isZeroOrUnset() ? destructionOfBase(mStore, base) : nullptr)
+        if (const std::optional<ESM4::Destruction> destruction
+            = baseOf(victim, base) && !base.isZeroOrUnset() ? destructionOfBase(mStore, base) : std::nullopt)
         {
             const std::lock_guard lock(mVatsValueMutex);
             if (!hasEffectStage(*destruction)

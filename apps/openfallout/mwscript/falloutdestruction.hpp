@@ -1,18 +1,34 @@
 #ifndef OPENFALLOUT_MWSCRIPT_FALLOUTDESTRUCTION_H
 #define OPENFALLOUT_MWSCRIPT_FALLOUTDESTRUCTION_H
 
+#include <cstring>
+#include <optional>
+#include <type_traits>
 #include <vector>
 
 #include <components/esm4/destruction.hpp>
 #include <components/esm4/loadacti.hpp>
+#include <components/esm4/loadalch.hpp>
+#include <components/esm4/loadammo.hpp>
+#include <components/esm4/loadarmo.hpp>
+#include <components/esm4/loadbook.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loaddoor.hpp>
+#include <components/esm4/loadflor.hpp>
 #include <components/esm4/loadfurn.hpp>
+#include <components/esm4/loadimod.hpp>
+#include <components/esm4/loadingr.hpp>
+#include <components/esm4/loadkeym.hpp>
+#include <components/esm4/loadligh.hpp>
+#include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadmstt.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadproj.hpp>
 #include <components/esm4/loadtact.hpp>
 #include <components/esm4/loadterm.hpp>
+#include <components/esm4/loadtree.hpp>
+#include <components/esm4/loadweap.hpp>
 
 #include "../mwworld/esmstore.hpp"
 
@@ -20,37 +36,63 @@ namespace OFScript
 {
     namespace DestructionLookup
     {
+        /// A loader that keeps DEST has the member for it
         template <class Record>
-        const ESM4::Destruction* of(const OFWorld::ESMStore& store, const ESM::FormId& base)
+        concept KeepsDestruction = requires(const Record& r)
         {
-            const Record* record = store.get<Record>().search(base);
-            return record != nullptr && record->mDestruction.mPresent ? &record->mDestruction : nullptr;
+            requires std::is_same_v<std::remove_cvref_t<decltype(r.mDestruction)>, ESM4::Destruction>;
+        };
+        static_assert(
+            KeepsDestruction<ESM4::
+                    Activator> && KeepsDestruction<ESM4::Npc> && KeepsDestruction<ESM4::Terminal> && !KeepsDestruction<ESM4::Projectile>);
+
+        template <class Record>
+        std::optional<ESM4::Destruction> of(const OFWorld::ESMStore& store, const ESM::FormId& base)
+        {
+            // A type whose loader does not keep DEST yet answers none until it does
+            if constexpr (KeepsDestruction<Record>)
+            {
+                const Record* record = store.get<Record>().search(base);
+                if (record != nullptr && record->mDestruction.mPresent)
+                    return record->mDestruction;
+            }
+            return std::nullopt;
+        }
+
+        /// The projectile keeps the same sub-records in structs of its own
+        inline std::optional<ESM4::Destruction> ofProjectile(const OFWorld::ESMStore& store, const ESM::FormId& base)
+        {
+            const ESM4::Projectile* record = store.get<ESM4::Projectile>().search(base);
+            if (record == nullptr || !record->mHasDestruction)
+                return std::nullopt;
+            ESM4::Destruction made;
+            made.mPresent = true;
+            static_assert(sizeof(ESM4::Projectile::Destruction) == sizeof(ESM4::DestructionHeader));
+            static_assert(sizeof(ESM4::Projectile::DestructionStage) == sizeof(ESM4::DestructionStage));
+            std::memcpy(&made.mHeader, &record->mDestruction, sizeof(made.mHeader));
+            for (const ESM4::Projectile::DestructionStage& stage : record->mStages)
+                std::memcpy(&made.mStages.emplace_back(), &stage, sizeof(stage));
+            for (const ESM4::Projectile::StageModel& model : record->mStageModels)
+                made.mStageModels.push_back({ model.mModel, model.mTextures, model.mAlternateTextures });
+            return made;
         }
     }
 
-    /// The destruction data (DEST) of a base record, null when it has none. Only the loaders of these types keep it;
-    /// the exe has it for 24 types (0x475400), the others are a missing feature of components/esm4.
-    inline const ESM4::Destruction* destructionOfBase(const OFWorld::ESMStore& store, const ESM::FormId& base)
+    /// The destruction data (DEST) of a base record, none when it has none. The exe has it for 24 types (0x475400,
+    /// names at 0x101C660): ACTI MSTT CONT CREA NPC_ DOOR TACT FURN TERM PROJ here, and ARMO BOOK INGR LIGH MISC TREE
+    /// FLOR WEAP AMMO KEYM ALCH IMOD as soon as their loaders keep DEST (#290's files). CLOT is not a record of these
+    /// games, and COBJ has no loader: both are missing features.
+    inline std::optional<ESM4::Destruction> destructionOfBase(const OFWorld::ESMStore& store, const ESM::FormId& base)
     {
         using namespace DestructionLookup;
-        const ESM4::Destruction* found = of<ESM4::Activator>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::MovableStatic>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::Container>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::Creature>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::Npc>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::Door>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::TalkingActivator>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::Furniture>(store, base);
-        if (found == nullptr)
-            found = of<ESM4::Terminal>(store, base);
-        return found;
+        for (const auto& lookup : { of<ESM4::Activator>, of<ESM4::MovableStatic>, of<ESM4::Container>,
+                 of<ESM4::Creature>, of<ESM4::Npc>, of<ESM4::Door>, of<ESM4::TalkingActivator>, of<ESM4::Furniture>,
+                 of<ESM4::Terminal>, ofProjectile, of<ESM4::Armor>, of<ESM4::Book>, of<ESM4::Ingredient>,
+                 of<ESM4::Light>, of<ESM4::MiscItem>, of<ESM4::Tree>, of<ESM4::Flora>, of<ESM4::Weapon>,
+                 of<ESM4::Ammunition>, of<ESM4::Key>, of<ESM4::Potion>, of<ESM4::ItemMod> })
+            if (std::optional<ESM4::Destruction> found = lookup(store, base))
+                return found;
+        return std::nullopt;
     }
 
     /// Whether the destruction data has a stage that does something V.A.T.S. can show: an alternate model (DMDL), an
