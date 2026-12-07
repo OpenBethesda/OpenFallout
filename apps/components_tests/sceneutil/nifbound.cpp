@@ -1,10 +1,12 @@
 #include <components/sceneutil/nifbound.hpp>
+#include <components/sceneutil/optimizer.hpp>
 #include <components/sceneutil/riggeometry.hpp>
 #include <components/sceneutil/skeleton.hpp>
 
 #include <osg/Geometry>
 #include <osg/Group>
 #include <osg/MatrixTransform>
+#include <osg/NodeVisitor>
 
 #include <gtest/gtest.h>
 
@@ -25,6 +27,112 @@ namespace
         osg::ref_ptr<osg::Geometry> geometry(new osg::Geometry);
         setNifBound(*geometry, sphere);
         return geometry;
+    }
+
+    /// A shape with a triangle, which the optimizer can flatten and merge with others
+    osg::ref_ptr<osg::Geometry> mesh(const osg::BoundingSpheref& sphere)
+    {
+        osg::ref_ptr<osg::Geometry> geometry = shape(sphere);
+        osg::ref_ptr<osg::Vec3Array> vertices(new osg::Vec3Array);
+        vertices->push_back(osg::Vec3f(0, 0, 0));
+        vertices->push_back(osg::Vec3f(1, 0, 0));
+        vertices->push_back(osg::Vec3f(0, 1, 0));
+        geometry->setVertexArray(vertices);
+        geometry->addPrimitiveSet(new osg::DrawArrays(GL_TRIANGLES, 0, 3));
+        return geometry;
+    }
+
+    osg::ref_ptr<osg::MatrixTransform> moved(const osg::Matrix& matrix, osg::Node* child)
+    {
+        osg::ref_ptr<osg::MatrixTransform> transform(new osg::MatrixTransform(matrix));
+        transform->addChild(child);
+        return transform;
+    }
+
+    /// Shapes between nodes, where the merge order of the exe gives another sphere than merging the shapes first
+    osg::ref_ptr<osg::Group> modelWithShapesApart()
+    {
+        osg::ref_ptr<osg::Group> root(new osg::Group);
+        root->addChild(moved(osg::Matrix::translate(100, 0, 0), mesh(osg::BoundingSpheref(osg::Vec3f(), 1.f))));
+        root->addChild(moved(osg::Matrix::translate(0, 40, 0),
+            moved(osg::Matrix::scale(2, 2, 2), mesh(osg::BoundingSpheref(osg::Vec3f(0, 0, 3), 5.f)))));
+        root->addChild(mesh(osg::BoundingSpheref(osg::Vec3f(0, 0, 50), 2.f)));
+        root->addChild(moved(osg::Matrix::translate(-30, 0, 0), mesh(osg::BoundingSpheref(osg::Vec3f(), 3.f))));
+        return root;
+    }
+
+    unsigned int countShapes(osg::Node& node)
+    {
+        struct Counter : osg::NodeVisitor
+        {
+            Counter()
+                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+            {
+            }
+            void apply(osg::Drawable&) override { ++mCount; }
+            unsigned int mCount = 0;
+        } counter;
+        node.accept(counter);
+        return counter.mCount;
+    }
+
+    TEST(SceneUtilNifBound, the_recorded_tree_gives_the_bound_of_the_file_after_the_optimizer_merged_its_shapes)
+    {
+        const osg::BoundingSpheref expected = nifWorldBound(*modelWithShapesApart());
+
+        osg::ref_ptr<osg::Group> optimized = modelWithShapesApart();
+        NifBoundRecording recording(*optimized);
+        SceneUtil::Optimizer optimizer;
+        optimizer.optimize(optimized,
+            SceneUtil::Optimizer::FLATTEN_STATIC_TRANSFORMS | SceneUtil::Optimizer::REMOVE_REDUNDANT_NODES
+                | SceneUtil::Optimizer::MERGE_GEOMETRY);
+        ASSERT_LT(countShapes(*optimized), 4u);
+        // Without the record the walk merges the optimizer's shapes, which is another sphere
+        EXPECT_NE(nifWorldBound(*optimized).center(), expected.center());
+        recording.store(*optimized);
+
+        expectSphere(nifWorldBound(*optimized), expected.center(), expected.radius());
+
+        // A copy of the model (an instance) has the same, and a shape attached to it later merges after the file's
+        osg::ref_ptr<osg::Group> instance = static_cast<osg::Group*>(
+            optimized->clone(osg::CopyOp::DEEP_COPY_NODES | osg::CopyOp::DEEP_COPY_DRAWABLES));
+        expectSphere(nifWorldBound(*instance), expected.center(), expected.radius());
+        instance->addChild(moved(osg::Matrix::translate(0, 0, -500), shape(osg::BoundingSpheref(osg::Vec3f(), 4.f))));
+        const osg::BoundingSpheref attached
+            = mergeNifBound(expected, osg::BoundingSpheref(osg::Vec3f(0, 0, -500), 4.f));
+        expectSphere(nifWorldBound(*instance), attached.center(), attached.radius());
+    }
+
+    TEST(SceneUtilNifBound, a_node_the_optimizer_keeps_is_read_live)
+    {
+        osg::ref_ptr<osg::Group> model = modelWithShapesApart();
+        osg::ref_ptr<osg::MatrixTransform> bone
+            = moved(osg::Matrix::translate(0, 0, 200), mesh(osg::BoundingSpheref(osg::Vec3f(), 6.f)));
+        bone->setDataVariance(osg::Object::DYNAMIC);
+        model->addChild(bone);
+        NifBoundRecording recording(*model);
+        // As the scene manager's callback, the optimizer leaves dynamic (animated) nodes alone
+        struct KeepDynamic : SceneUtil::Optimizer::IsOperationPermissibleForObjectCallback
+        {
+            bool isOperationPermissibleForObjectImplementation(
+                const SceneUtil::Optimizer* optimizer, const osg::Node* node, unsigned int option) const override
+            {
+                return node->getDataVariance() != osg::Object::DYNAMIC
+                    && optimizer->isOperationPermissibleForObjectImplementation(node, option);
+            }
+        };
+        SceneUtil::Optimizer optimizer;
+        optimizer.setIsOperationPermissibleForObjectCallback(new KeepDynamic);
+        optimizer.optimize(model,
+            SceneUtil::Optimizer::FLATTEN_STATIC_TRANSFORMS | SceneUtil::Optimizer::REMOVE_REDUNDANT_NODES
+                | SceneUtil::Optimizer::MERGE_GEOMETRY);
+        recording.store(*model);
+
+        // The bone moves (an animation), and the bound with it
+        bone->setMatrix(osg::Matrix::translate(0, 0, -200));
+        const osg::BoundingSpheref expected
+            = mergeNifBound(nifWorldBound(*modelWithShapesApart()), osg::BoundingSpheref(osg::Vec3f(0, 0, -200), 6.f));
+        expectSphere(nifWorldBound(*model), expected.center(), expected.radius());
     }
 
     TEST(SceneUtilNifBound, merge_keeps_a_sphere_that_holds_the_other)

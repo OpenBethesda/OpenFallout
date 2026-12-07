@@ -3,13 +3,16 @@
 
 #include <osg/BoundingSphere>
 #include <osg/Matrix>
+#include <osg/ref_ptr>
 
 #include <optional>
+#include <vector>
 
 namespace osg
 {
     class Drawable;
     class Node;
+    class Object;
 }
 
 namespace SceneUtil
@@ -33,6 +36,23 @@ namespace SceneUtil
     /// sphere through its world transform, a skinned one the spheres of its bones (0xA86530). A radius of 0 when
     /// nothing under the root has a bound
     osg::BoundingSpheref nifWorldBound(const osg::Node& root);
+
+    /// The tree of a model as the file has it, kept for nifWorldBound before the optimizer flattens transforms and
+    /// merges shapes (which would change what the exe merges and in which order). Taken before the optimizer and
+    /// stored on the root after it: nodes the optimizer kept (an animated bone, a skinned shape) are then read live,
+    /// the rest from the record, and children attached to the model later are merged after the file's own
+    class NifBoundRecording
+    {
+    public:
+        explicit NifBoundRecording(const osg::Node& root);
+        ~NifBoundRecording();
+
+        void store(osg::Node& root);
+
+    private:
+        osg::ref_ptr<osg::Object> mLayout;
+        std::vector<const osg::Node*> mOriginals;
+    };
 }
 
 #endif

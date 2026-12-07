@@ -770,8 +770,11 @@ namespace
                 + zString("MOD2", "Meshes\\ShirtMW.nif") + zString("MOD3", "Meshes\\ShirtF.nif")
                 + zString("MOD4", "Meshes\\ShirtFW.nif") + zString("ICON", "icons/shirt.dds")
                 + zString("ICO2", "icons/shirtf.dds") + subRecord("MODT", "abcd") + subRecord("MO2B", "abcd")
-                + subRecord("MO3T", "abcd"));
+                + subRecord("MO3T", "abcd") + subRecord("DEST", std::string("\x96\x00\x00\x00\x00\x00\x00\x00", 8)));
         EXPECT_EQ(clothing.mFullName, "Shirt");
+        // FalloutNV.exe reads the destruction data of clothing too (0x5159CD)
+        EXPECT_TRUE(clothing.mDestruction.mPresent);
+        EXPECT_EQ(clothing.mDestruction.mHeader.mHealth, 150);
         EXPECT_EQ(clothing.mData.value, 55u);
         EXPECT_EQ(clothing.mData.weight, 1.5f);
         EXPECT_EQ(clothing.mClothingFlags, 3u);

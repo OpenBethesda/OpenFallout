@@ -12,6 +12,7 @@
 #include <components/esm4/loadammo.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadbook.hpp>
+#include <components/esm4/loadclot.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loaddoor.hpp>
@@ -79,17 +80,17 @@ namespace OFScript
     }
 
     /// The destruction data (DEST) of a base record, none when it has none. The exe has it for 24 types (0x475400,
-    /// names at 0x101C660): ACTI MSTT CONT CREA NPC_ DOOR TACT FURN TERM PROJ here, and ARMO BOOK INGR LIGH MISC TREE
-    /// FLOR WEAP AMMO KEYM ALCH IMOD as soon as their loaders keep DEST (#290's files). CLOT is not a record of these
-    /// games, and COBJ has no loader: both are missing features.
+    /// names at 0x1187004): ACTI MSTT CONT CREA NPC_ DOOR TACT FURN TERM PROJ CLOT here, and ARMO BOOK INGR LIGH MISC
+    /// TREE FLOR WEAP AMMO KEYM ALCH IMOD as soon as their loaders keep DEST (#290's files). COBJ (loader 0x4F96F0,
+    /// DEST at 0x4F9833) has no loader here: a missing feature; no master of Fallout 3, New Vegas or TTW has a COBJ.
     inline std::optional<ESM4::Destruction> destructionOfBase(const OFWorld::ESMStore& store, const ESM::FormId& base)
     {
         using namespace DestructionLookup;
         for (const auto& lookup : { of<ESM4::Activator>, of<ESM4::MovableStatic>, of<ESM4::Container>,
                  of<ESM4::Creature>, of<ESM4::Npc>, of<ESM4::Door>, of<ESM4::TalkingActivator>, of<ESM4::Furniture>,
-                 of<ESM4::Terminal>, ofProjectile, of<ESM4::Armor>, of<ESM4::Book>, of<ESM4::Ingredient>,
-                 of<ESM4::Light>, of<ESM4::MiscItem>, of<ESM4::Tree>, of<ESM4::Flora>, of<ESM4::Weapon>,
-                 of<ESM4::Ammunition>, of<ESM4::Key>, of<ESM4::Potion>, of<ESM4::ItemMod> })
+                 of<ESM4::Terminal>, ofProjectile, of<ESM4::Armor>, of<ESM4::Book>, of<ESM4::Clothing>,
+                 of<ESM4::Ingredient>, of<ESM4::Light>, of<ESM4::MiscItem>, of<ESM4::Tree>, of<ESM4::Flora>,
+                 of<ESM4::Weapon>, of<ESM4::Ammunition>, of<ESM4::Key>, of<ESM4::Potion>, of<ESM4::ItemMod> })
             if (std::optional<ESM4::Destruction> found = lookup(store, base))
                 return found;
         return std::nullopt;

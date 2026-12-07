@@ -41,7 +41,6 @@
 #include <cassert>
 
 #include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/nifbound.hpp>
 
 // NOLINTBEGIN(readability-identifier-naming)
 
@@ -397,10 +396,6 @@ void CollectLowestTransformsVisitor::doTransform(osg::Object* obj,osg::Matrix& m
                 itr = osg::Vec4f(vec3.x(), vec3.y(), vec3.z(), itr.w());
             }
         }
-
-        // The file sphere moves with the vertices it holds
-        if (const std::optional<osg::BoundingSpheref> bound = SceneUtil::getNifBound(*drawable))
-            SceneUtil::setNifBound(*drawable, SceneUtil::transformNifBound(*bound, matrix));
 
         drawable->dirtyBound();
         drawable->dirtyDisplayList();
@@ -1745,16 +1740,6 @@ class MergeArrayVisitor : public osg::ArrayVisitor
 
 bool Optimizer::MergeGeometryVisitor::mergeGeometry(osg::Geometry& lhs, osg::Geometry& rhs, const GeometryArraySizes& sizes)
 {
-    // The file spheres merged in the order of the shapes, the way the exe merges siblings (0xA5E2D0); a sphere with
-    // no radius is passed over there
-    // shortcut: shapes merged from apart in the child list change the merge order a little; keep such models out of
-    // MERGE_GEOMETRY if a bound has to match bit for bit
-    const std::optional<osg::BoundingSpheref> lhsBound = SceneUtil::getNifBound(lhs);
-    const std::optional<osg::BoundingSpheref> rhsBound = SceneUtil::getNifBound(rhs);
-    if (rhsBound && rhsBound->radius() != 0.f)
-        SceneUtil::setNifBound(lhs,
-            lhsBound && lhsBound->radius() != 0.f ? SceneUtil::mergeNifBound(*lhsBound, *rhsBound) : *rhsBound);
-
     MergeArrayVisitor merger;
     osg::VertexBufferObject* vbo = nullptr;
     unsigned int base = 0;

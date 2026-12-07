@@ -34,6 +34,8 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "destruction.hpp"
+
 namespace ESM4
 {
     class Reader;
@@ -71,6 +73,9 @@ namespace ESM4
         ESM::FormId mEnchantment;
 
         Data mData;
+
+        /// FalloutNV.exe reads it for clothing (0x5159CD in the loader 0x515760) and 0x475400 gives it out (type 0x1A)
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;
