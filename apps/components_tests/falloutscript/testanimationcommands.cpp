@@ -85,7 +85,11 @@ namespace
             return true;
         }
 
+        bool hasOpenState(FormId reference) override { return mNoOpenState.count(reference) == 0; }
+
         void finish(FormId reference, const std::string& group) { mPlaying.erase({ reference, group }); }
+
+        std::set<FormId> mNoOpenState;
     };
 
     struct Runner
@@ -501,6 +505,23 @@ namespace
 
         EXPECT_EQ(setup.variable(1), OpenState::open);
         EXPECT_EQ(setup.variable(2), OpenState::closing);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_base_that_is_no_activator_terminal_container_or_door_has_state_0)
+    {
+        // 0x47A490 from 0x47B250
+        Runner setup;
+        setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+        setup.mAnimations.mNoOpenState.insert(gate);
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + setTo(var('s', 1), callToken(OpGetOpenState, arguments(0))) + end());
+        builder.variable(1, integerVariable, "state");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), OpenState::none);
+        EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
     }
 
     // The switches of the reactor room (CG04) have no Open and no Close, and their script tests for a closed state

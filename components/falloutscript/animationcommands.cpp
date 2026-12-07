@@ -23,6 +23,8 @@ namespace FalloutScript
 
     int OpenStates::stateOf(FormId reference, AnimationWorld& world) const
     {
+        if (!world.hasOpenState(reference))
+            return OpenState::none;
         // An object that does not animate being opened and closed only has the state it rests in
         if (world.hasGroup(reference, openGroup) && world.hasGroup(reference, closeGroup))
         {
@@ -37,8 +39,9 @@ namespace FalloutScript
     bool OpenStates::request(FormId reference, bool open, AnimationWorld& world)
     {
         const int state = stateOf(reference, world);
-        if (open ? (state == OpenState::open || state == OpenState::opening)
-                 : (state == OpenState::closed || state == OpenState::closing))
+        // 0x5CED86 activates for Open above 2, 0x5CEDB6 for Close below 3, so Close activates a reference of state 0
+        // too: that activation (0x573170 with no activator) is not done here
+        if (state == OpenState::none || (open ? state <= OpenState::opening : state >= OpenState::closed))
             return false;
         rest(reference, open);
         world.playGroup(reference, open ? openGroup : closeGroup, true);
