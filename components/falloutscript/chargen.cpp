@@ -115,8 +115,8 @@ namespace FalloutScript
         return mInChargen;
     }
 
-    void Chargen::open(
-        const std::vector<ChargenPage>& pages, const std::vector<double>& values, int menu, int count, bool add)
+    void Chargen::open(const std::vector<ChargenPage>& pages, const std::vector<double>& values, int menu, int count,
+        bool add, bool countsTagged)
     {
         const std::lock_guard lock(mMutex);
         const bool wasOpen = !mScreens.empty();
@@ -125,7 +125,7 @@ namespace FalloutScript
             // A game without traits has no screen for them
             if (page == ChargenPage::Traits && mGame != Game::NewVegas)
                 continue;
-            mScreens.push_back({ page, menu, count, add, values });
+            mScreens.push_back({ page, menu, count, add, countsTagged, values });
         }
         if (!wasOpen && !mScreens.empty())
         {
@@ -152,11 +152,10 @@ namespace FalloutScript
         else if (screen.mPage == ChargenPage::Skills)
         {
             // SetTagSkills with a second number other than 1 does not count the tags the player has against the
-            // number (0x5D73A1-0x5D73B4 flag k == 1; 0x753CD9-0x753CED)
-            const bool countsTagged = screen.mValues.size() < 2 || screen.mValues[1] == 1.0;
-            const int allowed = screen.mCount <= 0 ? tagLimit
-                : screen.mAdd || !countsTagged     ? taggedCount() + screen.mCount
-                                                   : screen.mCount;
+            // number (0x5D73A1-0x5D73B4 flag k == 1; 0x753CD9-0x753CED); the menu commands always count them
+            const int allowed = screen.mCount <= 0     ? tagLimit
+                : screen.mAdd || !screen.mCountsTagged ? taggedCount() + screen.mCount
+                                                       : screen.mCount;
             mTagsAllowed = std::clamp(allowed, 0, static_cast<int>(mSkills.size()));
             mTagsAtStart = tagsLocked();
         }
@@ -694,7 +693,9 @@ namespace FalloutScript
                 const int count = menu.mCounted && !values.empty() ? countOf(values[0]) : 0;
                 if (menu.mNeedsCount && count <= 0)
                     return 0.0;
-                chargen.open(menu.mPages, values, menu.mNumber, count, menu.mAdd);
+                // The flag k is an integer parameter (0x5D73A1): 1.5 is 1
+                const bool countsTagged = values.size() < 2 || intArgument(call, 1) == 1;
+                chargen.open(menu.mPages, values, menu.mNumber, count, menu.mAdd, countsTagged);
                 if (opened)
                     opened();
                 return 0.0;

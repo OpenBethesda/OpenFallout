@@ -625,9 +625,8 @@ namespace FalloutScript
         // reads 0 to 1, Mac round 12AW S12). A copy that is not whole is a copy of its own.
         interpreter.setHandler("AddItemHealthPercent", [&equipment](CallContext& call) {
             const FormId item = formArgument(call, 0);
-            // only an inventory object is added (vfunc 0xE4, 0x5D8F65-0x5D8F82; the records know it as an item)
-            ItemInfo info;
-            if (!equipment.records().itemInfo(item, info))
+            // only an inventory object is added (vfunc 0xE4, 0x5D8F65-0x5D8F82); a key is one too
+            if (item == 0 || !equipment.records().isInventoryObject(item))
                 return 0.0;
             const double health = call.mArguments.size() > 2 ? argument(call, 2) : 1.0;
             equipment.addWithHealth(call.mReference, item, intArgument(call, 1), std::isnan(health) ? 1.0 : health);

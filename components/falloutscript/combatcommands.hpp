@@ -51,7 +51,8 @@ namespace FalloutScript
     /// How the actor stands to the target by the factions they are in, in what scripts said or else what the records
     /// say about each faction of the one toward each faction of the other (FalloutNV.exe 0x8B87A0): an ally when any
     /// pair says so; otherwise the pairs fold in order, where a friend gives way only to an ally and an enemy to
-    /// anything said. A faction that counts the player as its enemy, toward the player, counts as an enemy pair.
+    /// anything said. A faction that counts the player as its enemy, toward the player, sets the answer to an enemy
+    /// whatever came before, friend included, and the walk goes on with the next faction (0x8B8858-0x8B887E).
     /// `flagged`, when given, is the flag 0x8B87A0 writes: a faction that counts the player as its enemy was met before
     /// the walk ended, and the two do not both carry faction changes (GetActorFactionPlayerEnemy)
     CombatState::Relation relationOfActors(CombatState& combat, ActorState& actors, CombatWorld& world, FormId actor,

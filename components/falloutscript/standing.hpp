@@ -157,6 +157,9 @@ namespace FalloutScript
         virtual ~StandingWorld() = default;
 
         virtual FormId player() = 0;
+        /// Whether the reference is a character or a creature (vfunc 0x100): IsActorEvil of anything else is 0
+        /// (eval 0x5A3390)
+        virtual bool isActor(FormId /*reference*/) { return true; }
         /// What the formula is given about the two characters. False when either is not known.
         virtual bool dispositionInput(FormId self, FormId other, DispositionInput& input) = 0;
         /// The entry of the perks that adjusts the disposition (14 of the entry points), which the host runs when it has

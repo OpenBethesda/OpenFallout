@@ -124,6 +124,8 @@ namespace
             return found == mKarma.end() ? 0 : found->second;
         }
         bool isEvil(FormId actor) override { return mEvil.count(actor) != 0; }
+        std::set<FormId> mNotActors;
+        bool isActor(FormId reference) override { return mNotActors.count(reference) == 0; }
         std::set<FormId> mExpelled;
         bool playerExpelled(FormId faction) override { return mExpelled.count(faction) != 0; }
     };
@@ -586,5 +588,8 @@ namespace
         EXPECT_EQ(run.call(OpIsActorEvil, raider), 1.0);
         EXPECT_EQ(run.call(OpIsActorEvil, doc), 0.0);
         EXPECT_EQ(run.call(OpIsActorEvil, 0), 0.0);
+        // An owned container of an evil faction is no actor (eval 0x5A3390)
+        run.mWorld.mNotActors.insert(raider);
+        EXPECT_EQ(run.call(OpIsActorEvil, raider), 0.0);
     }
 }

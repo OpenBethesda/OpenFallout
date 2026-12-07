@@ -60,6 +60,8 @@ namespace
         std::set<FormId> mNoProcess;
 
         bool hasHighProcess(FormId reference) override { return mNoProcess.count(reference) == 0; }
+        std::set<FormId> mKeys;
+        bool isInventoryObject(FormId form) override { return mInfo.count(form) != 0 || mKeys.count(form) != 0; }
 
         bool startingArmor(FormId actor, std::vector<FormId>& armor) override
         {
@@ -810,6 +812,12 @@ namespace
             { FalloutScript::Value{ static_cast<double>(stimpak) }, FalloutScript::Value{ 2 },
                 FalloutScript::Value{ 0.5 } });
         EXPECT_EQ(setup.mSetup.mState.itemCount(guard, stimpak), 3);
+        // A key is an inventory object that itemInfo does not describe
+        constexpr FormId key = 0x0100F00E;
+        setup.mSetup.mRecords.mKeys.insert(key);
+        setup.mInterpreter.call(0x11BC, guard, true,
+            { FalloutScript::Value{ static_cast<double>(key) }, FalloutScript::Value{ 1 }, FalloutScript::Value{ 1 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, key), 1);
     }
 
     TEST(FalloutScriptEquipmentCommandsTest, remove_item_takes_off_what_is_worn_even_when_copies_stay)

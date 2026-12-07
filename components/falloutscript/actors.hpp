@@ -220,6 +220,9 @@ namespace FalloutScript
         /// Puts the actor in the faction at that rank, or changes its rank
         void setFactionRank(FormId actor, FormId faction, int rank);
         void removeFromFaction(FormId actor, FormId faction);
+        /// RemoveFromAllFactions: out of every faction, the record's at any rank too. False when the record can not be
+        /// read yet.
+        bool removeFromAllFactions(FormId actor);
         /// Whether the actor counts as in the faction by the rule of GetPCInFaction (FalloutNV.exe 0x8B8E90): its
         /// record lists the faction at any rank and no script took it out, or a script put it in
         bool listedInFaction(FormId actor, FormId faction);
@@ -289,6 +292,8 @@ namespace FalloutScript
         ActorRecords& mRecords;
         /// Scripts run on more than one thread (the frame and Lua); one at a time touches this, but the characters ask
         /// whether they are dead from the thread of the frame
+        /// A rank of an edit made before the record could be read: the record decides (see setFactionRank)
+        static constexpr int recordDecides = -2;
         mutable std::mutex mMutex;
         /// One death or revival at a time, from the change of the state to the end of the listener
         std::recursive_mutex mTransitionMutex;

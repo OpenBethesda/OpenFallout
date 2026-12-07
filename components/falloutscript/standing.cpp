@@ -396,11 +396,10 @@ namespace FalloutScript
             }
             return 0.0;
         });
-        interpreter.setHandler("RemoveFromAllFactions", [&actors](CallContext& call) {
-            std::vector<std::pair<FormId, int>> mine;
-            if (call.mReference != 0 && actors.factions(call.mReference, mine))
-                for (const auto& [faction, rank] : mine)
-                    actors.removeFromFaction(call.mReference, faction);
+        // Only an actor (0x5C8354)
+        interpreter.setHandler("RemoveFromAllFactions", [&actors, &world](CallContext& call) {
+            if (call.mReference != 0 && world.isActor(call.mReference))
+                actors.removeFromAllFactions(call.mReference);
             return 0.0;
         });
         // 0x59D400: any faction of the first one's record that the second one's record lists with a rank other than
@@ -456,7 +455,7 @@ namespace FalloutScript
                 : 0.0;
         });
         interpreter.setHandler("IsActorEvil", [&world](CallContext& call) {
-            return call.mReference != 0 && world.isEvil(call.mReference) ? 1.0 : 0.0;
+            return call.mReference != 0 && world.isActor(call.mReference) && world.isEvil(call.mReference) ? 1.0 : 0.0;
         });
     }
 }

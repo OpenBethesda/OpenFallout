@@ -77,6 +77,10 @@ namespace FalloutScript
         /// Whether the reference is an actor with a high process (FalloutNV.exe vfunc 0x100 and 0x8D8520 non-null: in
         /// a loaded cell). GetWeaponAnimType and GetWeaponHealthPerc answer 0 without one.
         virtual bool hasHighProcess(FormId /*reference*/) { return true; }
+        /// Whether the form is an inventory object (form vfunc 0xE4: weapons, armor, ammunition, aid, misc items, keys,
+        /// notes, books, ingredients, item mods and the rest). itemInfo does not know every such type (keys, notes).
+        /// Default true: anything is taken.
+        virtual bool isInventoryObject(FormId /*form*/) { return true; }
     };
 
     /// What characters hold and wear: one weapon and its ammunition, and any armor whose body parts do not overlap. An

@@ -828,6 +828,33 @@ namespace
         EXPECT_EQ(setup.mState.itemCount(crate, outfit), 1);
     }
 
+    TEST(FalloutScriptActorCommandsTest, faction_edits_made_before_the_record_is_read_wait_for_it)
+    {
+        Runner setup;
+        setup.mRecords.mFactions[guard] = { { ncr, 2 }, { legion, -1 } };
+        setup.mRecords.mUnknown.insert(guard);
+        // -2: the record decides; 0: a script puts the guard in
+        setup.mState.setFactionRank(guard, ncr, -2);
+        setup.mState.setFactionRank(guard, legion, 0);
+        EXPECT_TRUE(setup.mState.listedInFaction(guard, legion));
+        EXPECT_FALSE(setup.mState.listedInFaction(guard, ncr));
+        setup.mRecords.mUnknown.clear();
+        EXPECT_EQ(setup.mState.factionRank(guard, ncr), 2);
+        EXPECT_EQ(setup.mState.factionRank(guard, legion), 0);
+    }
+
+    TEST(FalloutScriptActorCommandsTest, removal_from_all_factions_takes_the_record_ones_at_any_rank)
+    {
+        Runner setup;
+        setup.mRecords.mFactions[guard] = { { ncr, 2 }, { legion, -1 } };
+        ASSERT_TRUE(setup.mState.listedInFaction(guard, legion));
+        EXPECT_TRUE(setup.mState.removeFromAllFactions(guard));
+        EXPECT_FALSE(setup.mState.listedInFaction(guard, legion));
+        EXPECT_FALSE(setup.mState.listedInFaction(guard, ncr));
+        EXPECT_EQ(setup.mState.factionRank(guard, ncr), -1);
+        EXPECT_TRUE(setup.mState.factionsChanged(guard));
+    }
+
     TEST(FalloutScriptActorCommandsTest, a_reference_that_holds_nothing_counts_no_items)
     {
         Runner setup;

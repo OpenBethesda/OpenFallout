@@ -118,13 +118,23 @@ namespace FalloutScript
         // What scripts did before the records could be asked is the later word, a removal as much as a rank
         for (const auto& [faction, rank] : entry.mFactionEdits)
         {
-            if (rank < 0)
+            if (rank == recordDecides)
+            {
+                const bool listed = std::any_of(
+                    factions.begin(), factions.end(), [faction](const auto& f) { return f.first == faction; });
+                if (listed)
+                    entry.mFactions.try_emplace(faction, 0);
+                else
+                    entry.mFactions.erase(faction);
+            }
+            else if (rank < 0)
                 entry.mFactions.erase(faction);
             else
                 entry.mFactions[faction] = rank;
         }
         // (the removals stay, as the marks of what scripts took away)
-        std::erase_if(entry.mFactionEdits, [](const auto& edit) { return edit.second >= 0; });
+        std::erase_if(
+            entry.mFactionEdits, [](const auto& edit) { return edit.second >= 0 || edit.second == recordDecides; });
     }
 
     int ActorState::heldLocked(FormId id, FormId item)
@@ -637,7 +647,13 @@ namespace FalloutScript
         knowFactions(actor, entry);
         entry.mFactionsChanged = true;
         // A rank below -1 is kept in the exe's list of changes (0x436F20, 0x436F80) and only -1 there takes away a
-        // faction the record gives: the actor is in the faction exactly when its record lists it (0x8B8E90)
+        // faction the record gives: the actor is in the faction exactly when its record lists it (0x8B8E90). Before
+        // the record can be read the edit waits for it (knowFactions).
+        if (rank <= -2 && !entry.mFactionsKnown)
+        {
+            entry.mFactionEdits[faction] = recordDecides;
+            return;
+        }
         if (rank <= -2)
         {
             std::vector<std::pair<FormId, int>> factions;
@@ -670,8 +686,14 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Holder& entry = holder(actor);
         knowFactions(actor, entry);
-        if (!entry.mFactionsKnown || faction == 0)
+        if (faction == 0)
             return false;
+        // Before the record can be read only what a script said counts
+        if (!entry.mFactionsKnown)
+        {
+            const auto edit = entry.mFactionEdits.find(faction);
+            return edit != entry.mFactionEdits.end() && edit->second >= 0;
+        }
         // A rank of the record below 0 is not a rank the actor has (mFactions leaves it out), but 0x47EBF0 does not
         // look at the rank
         if (entry.mFactions.contains(faction))
@@ -689,6 +711,28 @@ namespace FalloutScript
     void ActorState::removeFromFaction(FormId actor, FormId faction)
     {
         setFactionRank(actor, faction, -1);
+    }
+
+    bool ActorState::removeFromAllFactions(FormId actor)
+    {
+        std::vector<std::pair<FormId, int>> listed;
+        if (!mRecords.initialFactions(actor, listed))
+            return false;
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(actor);
+        knowFactions(actor, entry);
+        if (!entry.mFactionsKnown)
+            return false;
+        // 0x4370F0: every faction of the change list and of the record, whatever its rank, gets -1, and the list of
+        // changes is made even when there is nothing in it (0x42E760)
+        entry.mFactionsChanged = true;
+        for (const auto& [faction, rank] : listed)
+            if (faction != 0)
+                entry.mFactionEdits[faction] = -1;
+        for (const auto& [faction, rank] : entry.mFactions)
+            entry.mFactionEdits[faction] = -1;
+        entry.mFactions.clear();
+        return true;
     }
 
     void addActorCommands(Interpreter& interpreter, ActorState& state)

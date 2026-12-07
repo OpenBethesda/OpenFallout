@@ -639,6 +639,20 @@ namespace
         EXPECT_TRUE(setup.mChargen.toggleTag(41));
     }
 
+    TEST(FalloutScriptChargenCommandsTest, the_menu_with_numbers_counts_the_tags_held_whatever_its_second_number)
+    {
+        // ShowChargenMenuParams opens the skills with the flag 1 (0x5D71B5); its second number is not read
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSetTagSkills, arguments(2).add(intArg(1)).add(intArg(1)))
+            + command(OpShowChargenMenuParams, arguments(3).add(intArg(0)).add(intArg(0)).add(intArg(2))) + end());
+        setup.run(builder);
+        EXPECT_TRUE(setup.mChargen.toggleTag(32));
+        setup.mChargen.finishPage();
+        EXPECT_EQ(setup.mChargen.tagsAllowed(), 2);
+    }
+
     TEST(FalloutScriptChargenCommandsTest, the_menu_with_numbers_opens_the_screen_of_the_first_number_or_else_the_third)
     {
         {
