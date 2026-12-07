@@ -427,8 +427,12 @@ namespace OFScript
         });
         // The things a companion carries: the result of the wheel's trade topic calls this on the companion, and the
         // screen of the containers shows them (what the player puts into the pack of a companion is not made yet)
+        // NV 0x5D9430: an actor, and only a teammate (+0x18D) unless the argument is not 0 (0x5D948B to 0x5D949B)
         mInterpreter.setHandler("OpenTeammateContainer", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId teammate = call.mReference;
+            if (teammate == 0 || !isActor(teammate)
+                || (!isTeammate(teammate) && FalloutScript::intArgument(call, 0) == 0))
+                return 0.0;
             runOnMainThread([this, teammate] { openTeammateContainer(teammate); });
             return 0.0;
         });
@@ -573,7 +577,8 @@ namespace OFScript
         });
         // SetRadioToDialogueOnlyMode: the radio says what is said and plays no songs (0x5E0020)
         mInterpreter.setHandler("SetRadioToDialogueOnlyMode", [this](FalloutScript::CallContext& call) {
-            const bool on = FalloutScript::intArgument(call, 0) != 0;
+            // Only 1 turns it on; any other number off (0x5E0020)
+            const bool on = FalloutScript::intArgument(call, 0) == 1;
             runOnMainThread([this, on] {
                 mRadioPlayback.mDialogueOnly = on;
                 if (on)
@@ -589,13 +594,17 @@ namespace OFScript
             runOnMainThread([this, station, topic] { startRadioConversationNow(station, topic); });
             return 0.0;
         });
-        // A character has a station on, or turns it off (0x5D8100: the first argument is on or off, the second the station)
+        // A character has a station on, or turns it off (0x5D8100: the first argument is on or off, the second the
+        // station) A reference that is no actor, or no station, does nothing (0x5D8175 returns false: the stop of the
+        // script is #295's CallContext::mFailed); 1 is on, 0 off, any other number nothing
         mInterpreter.setHandler("SetNPCRadio", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId actor = call.mReference;
-            const bool on = FalloutScript::intArgument(call, 0) != 0;
+            const int value = FalloutScript::intArgument(call, 0);
             const FalloutScript::FormId station = FalloutScript::formArgument(call, 1);
-            if (actor != 0 && station != 0)
-                runOnMainThread([this, actor, station, on] { setNpcRadioNow(actor, station, on); });
+            if (actor == 0 || !isActor(actor) || station == 0)
+                return 0.0;
+            if (value == 0 || value == 1)
+                runOnMainThread([this, actor, station, on = value == 1] { setNpcRadioNow(actor, station, on); });
             return 0.0;
         });
         mInterpreter.setHandler("ForceRadioStationUpdate", [this](FalloutScript::CallContext&) {
@@ -610,10 +619,12 @@ namespace OFScript
         // A talking activator (an intercom) speaks for the character it is set to, which is who conditions about it are
         // about: the lines of the intercom are those of that character, and the one that talks to it is talking to that
         // character. Without an argument the activator speaks for nobody.
+        // NV 0x5D4CC0: the speaker is kept on the BASE form (+0x90, 0x4FF0E0), only of a talking activator (type 0x16,
+        // 0x5D4D0A), and only an actor or none is kept: every reference of that base speaks for it
         mInterpreter.setHandler("SetTalkingActivatorActor", [this](FalloutScript::CallContext& call) {
-            const FalloutScript::FormId activator = call.mReference;
+            const FalloutScript::FormId activator = talkingActivatorBaseOf(call.mReference);
             const FalloutScript::FormId actor = FalloutScript::formArgument(call, 0);
-            if (activator == 0)
+            if (activator == 0 || (actor != 0 && !isActor(actor)))
                 return 0.0;
             {
                 const std::lock_guard lock(mTalkingActorMutex);
@@ -625,6 +636,7 @@ namespace OFScript
             Log(Debug::Info) << "Talking activator " << std::hex << activator << " speaks for " << actor << std::dec;
             return 0.0;
         });
+        // NV 0x5A3B90: the base's speaker is the argument (0x5A3BD0)
         mInterpreter.setHandler("IsTalkingActivatorActor", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId actor = FalloutScript::formArgument(call, 0);
             return actor != 0 && talkingActorOf(call.mReference) == actor ? 1.0 : 0.0;
@@ -5764,11 +5776,22 @@ namespace OFScript
         return base != 0;
     }
 
+    FalloutScript::FormId FalloutScripts::talkingActivatorBaseOf(FalloutScript::FormId reference)
+    {
+        ESM::FormId base;
+        if (reference == 0 || !baseOf(reference, base) || base.isZeroOrUnset()
+            || mStore.get<ESM4::TalkingActivator>().search(base) == nullptr)
+            return 0;
+        return base.toUint32();
+    }
+
     FalloutScript::FormId FalloutScripts::talkingActorOf(FalloutScript::FormId activator)
     {
+        // The getter 0x516BF0 reads the base form's +0x90
+        const FalloutScript::FormId base = talkingActivatorBaseOf(activator);
         const std::lock_guard lock(mTalkingActorMutex);
-        const auto found = mTalkingActors.find(activator);
-        return found != mTalkingActors.end() ? found->second : 0;
+        const auto found = mTalkingActors.find(base);
+        return base != 0 && found != mTalkingActors.end() ? found->second : 0;
     }
 
     bool FalloutScripts::holdsItems(FalloutScript::FormId holder)

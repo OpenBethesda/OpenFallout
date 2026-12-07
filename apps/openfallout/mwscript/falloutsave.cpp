@@ -116,14 +116,21 @@ namespace FalloutScript
         static void readTalking(OFScript::FalloutScripts& host, SaveReader& in, std::uint32_t)
         {
             const std::size_t count = in.count(8);
-            const std::lock_guard lock(host.mTalkingActorMutex);
+            std::vector<std::pair<FormId, FormId>> read;
             for (std::size_t i = 0; i < count; ++i)
             {
                 const std::optional<FormId> activator = in.form();
                 const std::optional<FormId> actor = in.form();
                 if (activator && actor)
-                    host.mTalkingActors[*activator] = *actor;
+                    read.emplace_back(*activator, *actor);
             }
+            // The speaker belongs to the base form; a game saved before kept it by the reference
+            for (auto& [activator, actor] : read)
+                if (const FormId base = host.talkingActivatorBaseOf(activator); base != 0)
+                    activator = base;
+            const std::lock_guard lock(host.mTalkingActorMutex);
+            for (const auto& [activator, actor] : read)
+                host.mTalkingActors[activator] = actor;
         }
 
         /// The containers that scripts gave to vendors to sell from, or took away from them

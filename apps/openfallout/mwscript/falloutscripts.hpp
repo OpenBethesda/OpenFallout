@@ -2865,6 +2865,8 @@ namespace OFScript
         /// for (SetTalkingActivatorActor), and the record of the reference otherwise
         bool conditionBaseOf(FalloutScript::FormId reference, ESM::FormId& base);
         FalloutScript::FormId talkingActorOf(FalloutScript::FormId activator);
+        /// The base form of a reference of a talking activator (form type 0x16), 0 for any other reference
+        FalloutScript::FormId talkingActivatorBaseOf(FalloutScript::FormId reference);
         /// The object of the reference when it is in a cell that is loaded, else an empty one
         OFWorld::Ptr findReference(FalloutScript::FormId reference);
         void runPending();
