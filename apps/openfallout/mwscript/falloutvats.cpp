@@ -356,6 +356,16 @@ namespace OFScript
             return result;
         }
         const WeaponStats stats = weaponStats(mPlayer);
+        namespace VV = FalloutScript::VatsValue;
+        VV::Action played = vatsActionFor(target, stats.mWeapon, aimed->mGroup, apart);
+        // After the points, the menu queues nothing for a weapon type with no attack kind (0x7EDC7D, Fallout3.exe
+        // 0x696106)
+        if (played.mKind
+            == VV::noAttackKind(isNewVegas() ? FalloutScript::Game::NewVegas : FalloutScript::Game::Fallout3))
+        {
+            result.mRefused = "none";
+            return result;
+        }
         if (stats.mAmmoUse > 0 && stats.mRounds < stats.mAmmoUse)
         {
             result.mRefused = "ammo";
@@ -367,13 +377,6 @@ namespace OFScript
         // the next attack, and the perks that the blow asks about (their conditions read it) must see this attack, not
         // the one before. The record is made with the hit set; what the blow turned out to be is written into it
         // afterwards.
-        namespace VV = FalloutScript::VatsValue;
-        VV::Action played = vatsActionFor(target, stats.mWeapon, aimed->mGroup, apart);
-        // The kind of the attack by the weapon's animation type: the hands and guns keep theirs (0 to 8), a launcher is
-        // 0x10, a grenade 0x11 and a mine 0x13 (a choice of the port; the executable's numbering is in its table at
-        // 0x66DE14 and is not tied to the weapon records)
-        const std::uint32_t type = played.mWeaponKind;
-        played.mKind = type <= 8 ? type : type == 9 ? 0x10 : type == 10 ? 0x11 : 0x13;
         setVatsValue(VV::Playback, played);
         // The blow tells the part by its type
         const FireResult fired = fire(mPlayer, target, aimed->mType, aimed->mChance / 100.0, true);

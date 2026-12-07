@@ -123,8 +123,6 @@ namespace OFScript
         const OFWorld::Ptr& target, FalloutScript::FormId weapon, int group, double distance)
     {
         VV::Action action;
-        // The kind of an attack the player queued on a target (FalloutNV.exe 0x9CA2C0 writes it)
-        action.mKind = 0x12;
         action.mHasTarget = !target.isEmpty();
         action.mPart = group;
         action.mWeapon = weapon;
@@ -141,6 +139,9 @@ namespace OFScript
             if (const ESM4::Weapon* record = mStore.get<ESM4::Weapon>().search(refId(weapon));
                 record != nullptr && record->mHasGameData)
                 action.mWeaponKind = record->mGame.mAnimationType;
+        // The menu reads the type as a signed byte (0x446390, Fallout3.exe 0x696016)
+        action.mKind = VV::attackKindForWeaponType(static_cast<std::int8_t>(action.mWeaponKind & 0xFF),
+            isNewVegas() ? FalloutScript::Game::NewVegas : FalloutScript::Game::Fallout3);
         action.mAmmo = weaponStats(mPlayer).mAmmo;
         return action;
     }

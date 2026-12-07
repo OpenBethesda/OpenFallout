@@ -169,4 +169,21 @@ namespace FalloutScript::VatsValue
             return kind <= 8;
         return kind <= 8 || kind == 0x10 || kind == 0x11 || (kind >= 0x13 && kind <= 0x15);
     }
+
+    std::uint32_t noAttackKind(Game game)
+    {
+        return game == Game::Fallout3 ? 0x10 : 0x16;
+    }
+
+    std::uint32_t attackKindForWeaponType(std::int32_t type, Game game)
+    {
+        // Both jump tables (NV 0x66DC30, FO3 0x5A1950) send the types 0 to 11 to the same kinds; NV adds 13 -> 0x13
+        // (0x66DC20), its 12 and anything outside 0..13 are none (0x66DBA6)
+        static constexpr std::uint8_t kinds[12] = { 0, 1, 2, 3, 3, 4, 4, 4, 5, 6, 7, 8 };
+        if (type >= 0 && type < 12)
+            return kinds[type];
+        if (game == Game::NewVegas && type == 13)
+            return 0x13;
+        return noAttackKind(game);
+    }
 }

@@ -31,9 +31,9 @@ namespace FalloutScript
         /// the weapon at +0x30, what it shoots at +0x50 and the flags at +0x58).
         struct Action
         {
-            /// The kind of the action (+0). 0x16 is the executable's value for none, 0x12 an attack that the player queued
-            /// on a target (written by the function at 0x9CA2C0 with the target and the body part), 0xF the action of the
-            /// player itself.
+            /// The kind of the action (+0). 0x16 is the executable's value for none; an attack that the player queues
+            /// in V.A.T.S. has the kind of its weapon (attackKindForWeaponType); 0x12 is written only by 0x9CA2C0 (one
+            /// caller, 0x93E6C7, not the menu), 0xF by 0x9CA241.
             std::uint32_t mKind = 0x16;
             /// +4: that the attack hits (the record is made with it set; a missed shot clears it)
             bool mHits = true;
@@ -162,6 +162,15 @@ namespace FalloutScript
         /// The kinds of action that are attacks (New Vegas: the table at 0x66DDE0, the kinds 0 to 0x15 that the jump
         /// table marks; Fallout 3: 0x5A19B0, the kinds 0 to 8 only).
         bool isAttackKind(std::uint32_t kind, Game game);
+
+        /// The kind of the attack that the V.A.T.S. menu queues (New Vegas 0x7EDAD6, Fallout 3 0x696022) for the
+        /// animation type of the player's weapon (the signed byte at +0xF4, 0 with no weapon): FalloutNV.exe 0x66DBA0 /
+        /// Fallout3.exe 0x5A1900. A type with no attack kind gives the game's none (New Vegas 0x16, Fallout 3 0x10),
+        /// and the menu queues nothing for it (0x7EDC7D, 0x696106).
+        std::uint32_t attackKindForWeaponType(std::int32_t type, Game game);
+
+        /// The game's none of attackKindForWeaponType
+        std::uint32_t noAttackKind(Game game);
     }
 }
 
