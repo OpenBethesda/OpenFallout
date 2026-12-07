@@ -626,7 +626,7 @@ namespace FalloutScript
         interpreter.setHandler("AddItemHealthPercent", [&equipment](CallContext& call) {
             const FormId item = formArgument(call, 0);
             // only an inventory object is added (vfunc 0xE4, 0x5D8F65-0x5D8F82); a key is one too
-            if (item == 0 || !equipment.records().isInventoryObject(item))
+            if (item == 0 || !equipment.state().isBoundObject(item))
                 return 0.0;
             const double health = call.mArguments.size() > 2 ? argument(call, 2) : 1.0;
             equipment.addWithHealth(call.mReference, item, intArgument(call, 1), std::isnan(health) ? 1.0 : health);

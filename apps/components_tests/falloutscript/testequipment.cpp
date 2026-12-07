@@ -61,7 +61,7 @@ namespace
 
         bool hasHighProcess(FormId reference) override { return mNoProcess.count(reference) == 0; }
         std::set<FormId> mKeys;
-        bool isInventoryObject(FormId form) override { return mInfo.count(form) != 0 || mKeys.count(form) != 0; }
+        bool isBoundObject(FormId form) override { return mInfo.count(form) != 0 || mKeys.count(form) != 0; }
 
         bool startingArmor(FormId actor, std::vector<FormId>& armor) override
         {

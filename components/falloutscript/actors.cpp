@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "arguments.hpp"
+#include "formlists.hpp"
 
 namespace FalloutScript
 {
@@ -735,27 +736,40 @@ namespace FalloutScript
         return true;
     }
 
-    void addActorCommands(Interpreter& interpreter, ActorState& state)
+    void addActorCommands(Interpreter& interpreter, ActorState& state, FormLists* lists)
     {
-        interpreter.setHandler("AddItem", [&state](CallContext& call) {
+        // An item argument that is no bound object but a form list stands for its members that are bound objects; a
+        // list in the list is not looked into (NV AddItem 0x5B4D13, RemoveItem 0x5B4FAC, GetItemCount 0x59D9B6)
+        const auto itemsOf = [&state, lists](FormId item) {
+            std::vector<FormId> items;
+            if (lists == nullptr || state.isBoundObject(item) || !lists->members(item, items))
+                return std::vector<FormId>{ item };
+            std::erase_if(items, [&state](FormId member) { return member == 0 || !state.isBoundObject(member); });
+            return items;
+        };
+        interpreter.setHandler("AddItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)
-                state.addItem(call.mReference, item, intArgument(call, 1));
+                for (const FormId each : itemsOf(item))
+                    state.addItem(call.mReference, each, intArgument(call, 1));
             return 0.0;
         });
-        interpreter.setHandler("RemoveItem", [&state](CallContext& call) {
+        interpreter.setHandler("RemoveItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)
-                state.removeItem(call.mReference, item, intArgument(call, 1));
+                for (const FormId each : itemsOf(item))
+                    state.removeItem(call.mReference, each, intArgument(call, 1));
             return 0.0;
         });
-        interpreter.setHandler("GetItemCount", [&state](CallContext& call) {
+        interpreter.setHandler("GetItemCount", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
-            // shortcut: a form list as the item and the inventory-object test (0x59D9C3, vfunc 0xE4) are not
-            // here, they need FormLists and an inventory-object query from the host (report-290)
-            return call.mReference != 0 && item != 0 && state.holdsItems(call.mReference)
-                ? static_cast<double>(state.itemCount(call.mReference, item))
-                : 0.0;
+            // Only a container, character or creature holds anything (0x55D310)
+            if (call.mReference == 0 || item == 0 || !state.holdsItems(call.mReference))
+                return 0.0;
+            double count = 0;
+            for (const FormId each : itemsOf(item))
+                count += state.itemCount(call.mReference, each);
+            return count;
         });
         interpreter.setHandler("RemoveAllItems", [&state](CallContext& call) {
             // The items go to the reference that the script names, or are gone

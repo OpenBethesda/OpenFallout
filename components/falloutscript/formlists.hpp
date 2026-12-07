@@ -42,6 +42,8 @@ namespace FalloutScript
         /// no record has.
         void add(FormId list, FormId form);
         bool contains(FormId list, FormId form);
+        /// The forms in the list, what scripts added included. False when no record is the list.
+        bool members(FormId list, std::vector<FormId>& members);
         /// Whether the form that the reference stands for is in the list
         bool containsBaseOf(FormId list, FormId reference);
 

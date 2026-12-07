@@ -2,6 +2,8 @@
 
 #include <components/falloutscript/actors.hpp>
 #include <components/falloutscript/actorvalues.hpp>
+#include <components/falloutscript/equipment.hpp>
+#include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/playerprogress.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
@@ -67,12 +69,14 @@ namespace
         std::set<FormId> mNonHolders;
         std::set<FormId> mQuestItems;
         std::set<FormId> mNonPlayable;
+        std::set<FormId> mNotBound;
         int mItemQuestions = 0;
 
         bool holdsItems(FormId holder) override { return mNonHolders.count(holder) == 0; }
         bool hasQuestItemFlag(FormId item) override { return mQuestItems.count(item) != 0; }
         bool isNonPlayable(FormId item) override { return mNonPlayable.count(item) != 0; }
         bool isPlayer(FormId reference) override { return reference == player; }
+        bool isBoundObject(FormId form) override { return mNotBound.count(form) == 0; }
 
         bool initiallyDead(FormId actor, bool& dead) override
         {
@@ -772,6 +776,49 @@ namespace
         EXPECT_EQ(setup.variable(1), 7);
         EXPECT_EQ(setup.variable(2), 5);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
+    }
+
+    struct FakeFormLists : FalloutScript::FormListRecords
+    {
+        std::map<FormId, std::vector<FormId>> mLists;
+
+        bool formListEntries(FormId list, std::vector<FormId>& entries) override
+        {
+            const auto found = mLists.find(list);
+            if (found == mLists.end())
+                return false;
+            entries = found->second;
+            return true;
+        }
+        bool baseFormOf(FormId, FormId&) override { return false; }
+    };
+
+    TEST(FalloutScriptActorCommandsTest, a_form_list_argument_stands_for_its_members_that_are_bound_objects)
+    {
+        constexpr FormId list = 0x00050000;
+        constexpr FormId nested = 0x00050001;
+        Runner setup;
+        setup.mRecords.mNotBound = { list, nested };
+        FakeFormLists records;
+        records.mLists[list] = { caps, stimpak, nested };
+        records.mLists[nested] = { caps };
+        FalloutScript::FormLists lists(records);
+        FalloutScript::addActorCommands(setup.mInterpreter, setup.mState, &lists);
+        ScriptBuilder builder;
+        const std::uint16_t items = builder.form(list);
+        const std::uint16_t money = builder.form(caps);
+        // AddItem gives each member the whole count (0x5B4D6A), the list in the list nothing; RemoveItem takes the
+        // count of each (0x5B4FAC); GetItemCount adds the members up (0x59D9B6)
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpAddItem, itemArgs(items, 4))
+            + command(OpRemoveItem, itemArgs(items, 1))
+            + setTo(var('s', 1), callToken(OpGetItemCount, arguments(1).add(refArg(items))))
+            + setTo(var('s', 2), callToken(OpGetItemCount, arguments(1).add(refArg(money)))) + end());
+        builder.variable(1, integerVariable, "all").variable(2, integerVariable, "money");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), 6);
+        EXPECT_EQ(setup.variable(2), 3);
     }
 
     TEST(FalloutScriptActorCommandsTest, a_script_moves_and_copies_all_items_to_another_holder)
