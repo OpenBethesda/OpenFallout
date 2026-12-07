@@ -5,6 +5,7 @@
 #include <components/esm4/loadaspc.hpp>
 #include <components/esm4/loadbptd.hpp>
 #include <components/esm4/loadclot.hpp>
+#include <components/esm4/loadcobj.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loaddoor.hpp>
 #include <components/esm4/loadflor.hpp>
@@ -789,6 +790,27 @@ namespace
         EXPECT_EQ(clothing.mIconMale, "icons/shirt.dds");
         EXPECT_EQ(clothing.mIconFemale, "icons/shirtf.dds");
         expectUnknownSubrecordRefused<ESM4::Clothing>("CLOT");
+
+        // FalloutNV.exe 0x4F96F0 reads these sub-records of a constructible object and passes over others (YNAM)
+        const ESM4::ConstructibleObject made = load<ESM4::ConstructibleObject>("COBJ",
+            zString("EDID", "Made") + zString("FULL", "Made thing") + zString("MODL", "Meshes\\Made.nif")
+                + zString("ICON", "icons/made.dds") + zString("MICO", "icons/made_s.dds")
+                + valueSubRecord<std::uint32_t>("SCRI", 0x841) + subRecord("DATA", data)
+                + valueSubRecord<std::uint32_t>("RNAM", 0x842) + valueSubRecord<std::uint32_t>("CNAM", 0x843)
+                + valueSubRecord<std::uint32_t>("YNAM", 0x844)
+                + subRecord("DEST", std::string("\x96\x00\x00\x00\x00\x00\x00\x00", 8)));
+        EXPECT_EQ(made.mEditorId, "Made");
+        EXPECT_EQ(made.mFullName, "Made thing");
+        EXPECT_EQ(made.mModel.getOriginal(), "Meshes\\Made.nif");
+        EXPECT_EQ(made.mIcon, "icons/made.dds");
+        EXPECT_EQ(made.mSmallIcon, "icons/made_s.dds");
+        EXPECT_EQ(made.mScriptId.toUint32(), 0x841u);
+        EXPECT_EQ(made.mData.value, 55);
+        EXPECT_EQ(made.mData.weight, 1.5f);
+        EXPECT_EQ(made.mRandomSound.toUint32(), 0x842u);
+        EXPECT_EQ(made.mCnam.toUint32(), 0x843u);
+        EXPECT_TRUE(made.mDestruction.mPresent);
+        EXPECT_EQ(made.mDestruction.mHeader.mHealth, 150);
 
         const ESM4::Scroll scroll = load<ESM4::Scroll>("SCRL",
             zString("EDID", "Scroll") + zString("FULL", "Scroll") + zString("DESC", "Reads") + subRecord("DATA", data)

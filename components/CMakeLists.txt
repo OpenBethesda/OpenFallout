@@ -233,6 +233,7 @@ add_component_dir (esm4
     loadclmt
     loadclot
     loadcmny
+    loadcobj
     loadcont
     loadcpth
     loadcrea
