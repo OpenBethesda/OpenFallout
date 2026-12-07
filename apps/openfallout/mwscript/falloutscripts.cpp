@@ -6944,10 +6944,12 @@ namespace OFScript
         bool movable = true;
         if (mStore.get<ESM4::Static>().search(base) != nullptr)
         {
+            // Fallout3.exe 0x4B2510 compares 12 of them: not 0x23 and 0x24 (its globals 0x1071644 to 0x1071688, filled
+            // by 0x43EDE0)
             static constexpr std::array<FalloutScript::FormId, 14> markers{ 0x01, 0x02, 0x03, 0x05, 0x06, 0x10, 0x12,
                 0x15, 0x23, 0x24, 0x32, 0x33, 0x34, 0x3B };
             movable = std::any_of(markers.begin(), markers.end(), [&](FalloutScript::FormId id) {
-                return base == ESM::FormId::fromUint32(masterForm(id));
+                return (isNewVegas() || (id != 0x23 && id != 0x24)) && base == ESM::FormId::fromUint32(masterForm(id));
             }) || (base.toUint32() >= masterForm(0x64) && base.toUint32() <= masterForm(0x77));
         }
         else
