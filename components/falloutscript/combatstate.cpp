@@ -29,21 +29,26 @@ namespace FalloutScript
         mLastHits.clear();
         mHitEvents.clear();
         mChanges.clear();
-        mLastTargets.clear();
+        mLastStruck.clear();
     }
 
     FormId CombatState::lastTarget(FormId actor) const
     {
         const std::lock_guard lock(mMutex);
-        const auto found = mLastTargets.find(actor);
-        return found == mLastTargets.end() ? 0 : found->second;
+        const auto found = mLastStruck.find(actor);
+        return found == mLastStruck.end() ? 0 : found->second;
+    }
+
+    void CombatState::noteStruck(FormId attacker, FormId victim)
+    {
+        if (attacker == 0 || victim == 0)
+            return;
+        const std::lock_guard lock(mMutex);
+        mLastStruck[attacker] = victim;
     }
 
     void CombatState::noteChange(FormId actor, FormId target, FormId was)
     {
-        // The target of the last fight outlives it (GetOwnerLastTarget)
-        if (target != 0)
-            mLastTargets[actor] = target;
         if (mChanges.size() < mostChanges)
             mChanges.push_back({ actor, target, was });
     }

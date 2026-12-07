@@ -104,8 +104,9 @@ namespace
         }
         FormId ownerOf(FormId reference) override
         {
+            // As the host: the holder of an item's script, none for any other
             const auto found = mOwners.find(reference);
-            return found == mOwners.end() ? reference : found->second;
+            return found == mOwners.end() ? 0 : found->second;
         }
         bool fatigue(FormId actor, double& current, double& permanent) override
         {
@@ -702,20 +703,23 @@ namespace
         EXPECT_EQ(run.ask(OpGetPlayerTeammateCount, 0), 2.0);
     }
 
-    TEST(FalloutScriptActorStatusTest, get_owner_last_target_outlives_the_fight)
+    // NV 0x5DEAA0: the actor that holds the item tells the victim of the last hit it struck (0x89A9DB), kept until the
+    // next hit and not by a fight
+    TEST(FalloutScriptActorStatusTest, get_owner_last_target_is_the_last_actor_the_holder_struck)
     {
         Runner run;
-        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, raider), 0.0);
-        run.mCombat.start(raider, doctor);
-        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, raider), static_cast<double>(doctor));
-        run.mCombat.stop(raider);
-        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, raider), static_cast<double>(doctor));
-        run.mCombat.start(raider, player);
-        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, raider), static_cast<double>(player));
-        // An item that the actor carries tells the actor's last target
         run.mWorld.mOwners[crate] = raider;
+        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, crate), 0.0);
+        run.mCombat.start(raider, doctor);
+        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, crate), 0.0);
+        run.mCombat.noteStruck(raider, doctor);
+        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, crate), static_cast<double>(doctor));
+        run.mCombat.stop(raider);
+        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, crate), static_cast<double>(doctor));
+        run.mCombat.noteStruck(raider, player);
         EXPECT_EQ(run.ask(OpGetOwnerLastTarget, crate), static_cast<double>(player));
-        // Something that is held by nobody has none
+        // The script of the actor itself has no containing item: none
+        EXPECT_EQ(run.ask(OpGetOwnerLastTarget, raider), 0.0);
         EXPECT_EQ(run.ask(OpGetOwnerLastTarget, 0), 0.0);
     }
 

@@ -3361,6 +3361,7 @@ namespace OFScript
         const bool tolerated = toleratesBlow(attacker, victim);
         const bool wasFighting = mCombat.inCombat(victim);
         mCombat.noteHit(victim, struck, tolerated);
+        noteStruck(attacker, victim);
         // A blow of the player at a character is judged by the law, whether the victim lets it pass or not: the executable's
         // hit routine makes the attack crime (0x898E26) inside the block that it enters for a victim that is a friend or ally
         // of the attacker (0x898CAB), after the tolerance of that blow was weighed at 0x898D56 and without reading its answer

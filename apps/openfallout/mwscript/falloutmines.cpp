@@ -243,6 +243,7 @@ namespace OFScript
                 const bool tolerated = toleratesBlow(laid.mOwner, victim);
                 const bool wasFighting = mCombat.inCombat(victim);
                 mCombat.noteHit(victim, struck, tolerated);
+                noteStruck(laid.mOwner, victim);
                 // A blast of the player's that hurts a character is judged by the law as a blow is, whether the victim lets it
                 // pass or not (one that ignores friendly hits has none); the kill is the death listener's
                 if (laid.mOwner != 0 && laid.mOwner == mPlayer && victim != mPlayer && mLaw
@@ -559,17 +560,35 @@ namespace OFScript
         return entries.empty() ? 0 : entries.front();
     }
 
-    FalloutScript::FormId FalloutScripts::processAmmoOf(FalloutScript::FormId actor)
+    const OFMechanics::Actor* FalloutScripts::highProcessOf(FalloutScript::FormId actor)
     {
-        // 0x525980: the entry of process vfunc 0x14C (+0x118 of a High or Middle High process, the ammunition the actor
-        // has on: stored through slot 0x168 when ammunition is equipped, cleared when it is taken off) when its item is
-        // an ammunition (0x525A46 cast to TESAmmo)
         const OFWorld::Ptr ptr
             = actor == mPlayer ? OFBase::Environment::get().getWorld()->getPlayerPtr() : findReference(actor);
         const OFMechanics::Actor* process = ptr.isEmpty() ? nullptr : OFMechanics::findActor(ptr);
         if (process == nullptr
             || (process->getProcessLevel() != FalloutScript::ProcessLevel::High
                 && process->getProcessLevel() != FalloutScript::ProcessLevel::MiddleHigh))
+            return nullptr;
+        return process;
+    }
+
+    void FalloutScripts::noteStruck(FalloutScript::FormId attacker, FalloutScript::FormId victim)
+    {
+        // 0x89A7A7: a victim without a process stores nothing; 0x8A51F0: neither does an attacker without one, and the
+        // Low and Middle Low processes have empty slots (0x4534F0, 0x483710)
+        const OFWorld::Ptr ptr
+            = victim == mPlayer ? OFBase::Environment::get().getWorld()->getPlayerPtr() : findReference(victim);
+        if (ptr.isEmpty() || OFMechanics::findActor(ptr) == nullptr || highProcessOf(attacker) == nullptr)
+            return;
+        mCombat.noteStruck(attacker, victim);
+    }
+
+    FalloutScript::FormId FalloutScripts::processAmmoOf(FalloutScript::FormId actor)
+    {
+        // 0x525980: the entry of process vfunc 0x14C (+0x118 of a High or Middle High process, the ammunition the actor
+        // has on: stored through slot 0x168 when ammunition is equipped, cleared when it is taken off) when its item is
+        // an ammunition (0x525A46 cast to TESAmmo)
+        if (highProcessOf(actor) == nullptr)
             return 0;
         const FalloutScript::FormId ammo = mEquipment.ammo(actor);
         return ammo != 0 && mStore.get<ESM4::Ammunition>().search(refId(ammo)) != nullptr ? ammo : 0;

@@ -156,6 +156,11 @@ namespace ToUTF8
     class StatelessUtf8Encoder;
 }
 
+namespace OFMechanics
+{
+    class Actor;
+}
+
 namespace OFRender
 {
     class ObjectAnimation;
@@ -2792,6 +2797,12 @@ namespace OFScript
         FalloutScript::FormId defaultAmmoOf(const ESM4::Weapon& weapon);
         /// The ammunition of the actor's process that 0x525980 gives before the weapon's default, 0 for none
         FalloutScript::FormId processAmmoOf(FalloutScript::FormId actor);
+        /// The process of the actor when it is a High or Middle High one (the levels whose slots keep what the
+        /// executable stores in the process, as the ammunition worn and the last hit struck), else none
+        const OFMechanics::Actor* highProcessOf(FalloutScript::FormId actor);
+        /// The record of the last hit (NV 0x89A9DB to 0x89A9F6): a victim with a process, an attacker in a High or
+        /// Middle High process
+        void noteStruck(FalloutScript::FormId attacker, FalloutScript::FormId victim);
         /// The action of V.A.T.S. for a part of a target (falloutvatscommands.cpp)
         FalloutScript::VatsValue::Action vatsActionFor(
             const OFWorld::Ptr& target, FalloutScript::FormId weapon, int group, double distance);
