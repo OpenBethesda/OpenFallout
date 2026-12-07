@@ -4,6 +4,7 @@
 #include <osg/Geometry>
 #include <osg/Matrixf>
 
+#include <span>
 #include <string_view>
 
 namespace SceneUtil
@@ -67,6 +68,15 @@ namespace SceneUtil
         float getBoundsMargin() const { return mBoundsMargin; }
 
         osg::ref_ptr<osg::Geometry> getSourceGeometry() const;
+
+        /// The bones with their spheres, the skin transform and the root bone that the skin data gave (none before
+        /// setBoneInfo)
+        std::span<const BoneInfo> getBoneInfo() const
+        {
+            return mData ? std::span<const BoneInfo>(mData->mBones) : std::span<const BoneInfo>();
+        }
+        osg::Matrixf getSkinTransform() const { return mData ? mData->mTransform : osg::Matrixf(); }
+        std::string_view getRootBone() const { return mData ? std::string_view(mData->mRootBone) : std::string_view(); }
 
         void accept(osg::NodeVisitor& nv) override;
         bool supports(const osg::PrimitiveFunctor&) const override { return true; }

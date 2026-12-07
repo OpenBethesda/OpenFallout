@@ -14,6 +14,7 @@
 #include <components/esm4/loadweap.hpp>
 #include <components/falloutscript/arguments.hpp>
 #include <components/falloutscript/vatsvalue.hpp>
+#include <components/sceneutil/nifbound.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/statemanager.hpp"
@@ -92,25 +93,15 @@ namespace OFScript
         }
 
         /// The middle of the world bound of the reference's 3D (the exe's [root+0x20], 0x43D450; the writers 0xA80710
-        /// and 0xA5E2D0 make it the world sphere of the whole tree; the zero vector when it has none); none without 3D.
-        /// shortcut: osg grows its sphere its own way, not by the exe's merge 0xA7F3F0, so the middle can be a few
-        /// units off for odd shapes; read 0xA7F3F0 to match it exactly.
+        /// and 0xA5E2D0 make it the merge 0xA7F3F0 of the file spheres of the whole tree; the zero vector when it has
+        /// none); none without 3D
         std::optional<osg::Vec3f> boundCentre(const OFWorld::Ptr& ptr)
         {
             OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr);
             osg::Group* root = animation != nullptr ? animation->getObjectRoot() : nullptr;
             if (root == nullptr)
                 return std::nullopt;
-            const osg::BoundingSphere& bound = root->getBound();
-            if (!bound.valid())
-                return osg::Vec3f();
-            const osg::NodePathList paths = root->getParentalNodePaths();
-            if (paths.empty())
-                return osg::Vec3f(bound.center());
-            // The bound of a node is in the space of its parent
-            osg::NodePath path = paths.front();
-            path.pop_back();
-            return osg::Vec3f(bound.center() * osg::computeLocalToWorld(path));
+            return SceneUtil::nifWorldBound(*root).center();
         }
     }
 

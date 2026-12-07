@@ -59,6 +59,7 @@
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
+#include <components/sceneutil/nifbound.hpp>
 #include <components/sceneutil/riggeometry.hpp>
 #include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/texmat.hpp>
@@ -1984,6 +1985,9 @@ namespace NifOsg
             }
 
             drawable->setName(nifNode->mName);
+            // The world bound of the exe merges the sphere of the data (0xA80710), a skinned shape those of its bones
+            if (niGeometry->mSkin.empty())
+                SceneUtil::setNifBound(*drawable, niGeometry->mData.getPtr()->mBoundingSphere);
             parentNode->addChild(drawable);
         }
 
