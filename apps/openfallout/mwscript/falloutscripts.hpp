@@ -2693,6 +2693,16 @@ namespace OFScript
         {
             return actor == mPlayer || !findReference(actor).isEmpty();
         }
+        // ActorRecords (#295): 0x55D310, a base of form type 0x1B, 0x2A or 0x2B (the one the leveled list gave)
+        bool holdsItems(FalloutScript::FormId holder) override;
+        bool hasQuestItemFlag(FalloutScript::FormId item) override;
+        bool isNonPlayable(FalloutScript::FormId item) override;
+        bool isPlayer(FalloutScript::FormId reference) override { return reference == mPlayer; }
+        // ItemRecords (#295): an actor (vfunc 0x100) with a process (0x8D8520), as hasProcess
+        bool hasHighProcess(FalloutScript::FormId reference) override
+        {
+            return isActor(reference) && hasProcess(reference);
+        }
         // vfunc 0x1A0 (0x8D40E0): traitsOf answers it, by the race and by the height of the 3D
         bool isChild(FalloutScript::FormId actor) override
         {

@@ -80,6 +80,9 @@ namespace FalloutScript
             (void)armor;
             return true;
         }
+        /// Whether the reference is an actor with a high process (FalloutNV.exe vfunc 0x100 and 0x8D8520 non-null: in
+        /// a loaded cell). GetWeaponAnimType and GetWeaponHealthPerc answer 0 without one.
+        virtual bool hasHighProcess(FormId /*reference*/) { return true; }
     };
 
     /// What characters hold and wear: one weapon and its ammunition, and any armor whose body parts do not overlap. An

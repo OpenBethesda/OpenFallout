@@ -41,6 +41,15 @@ namespace FalloutScript
             dead = false;
             return true;
         }
+        /// Whether the reference's base is a container, a character or a creature (FalloutNV.exe 0x55D310: form type
+        /// 0x1B, 0x2A or 0x2B with container data). GetItemCount of any other answers 0 (0x59D901-0x59D933) and
+        /// ResetInventory does nothing to it (0x574957).
+        virtual bool holdsItems(FormId /*holder*/) { return true; }
+        /// The quest-item flag 0x400 of the item's form (form vfunc 0x94 = 0x401190)
+        virtual bool hasQuestItemFlag(FormId /*item*/) { return false; }
+        /// Biped flag 0x40 of an item of form type 0x18, 0x1A or 0x60 (0x480D90): an item that is not playable
+        virtual bool isNonPlayable(FormId /*item*/) { return false; }
+        virtual bool isPlayer(FormId /*reference*/) { return false; }
     };
 
     /// What scripts do to characters, creatures and containers, as far as nothing else in the game does it yet: the
@@ -118,6 +127,14 @@ namespace FalloutScript
         /// Forgets what the holder has and what scripts did to it: the next question asks the record again, so the
         /// inventory is what a new one is (ResetInventory). Factions, death and the worn state are not touched.
         void resetItems(FormId holder);
+        /// Whether the holder's base can hold items at all (ActorRecords::holdsItems)
+        bool holdsItems(FormId holder) { return mRecords.holdsItems(holder); }
+        /// Whether RemoveAllItems leaves the item where it is (0x4CE380): a quest item of the player
+        /// (0x4CE4A8-0x4CE4C1) and an item that is not playable (0x480D90), whoever holds it
+        bool keptByRemoveAll(FormId holder, FormId item)
+        {
+            return (mRecords.hasQuestItemFlag(item) && mRecords.isPlayer(holder)) || mRecords.isNonPlayable(item);
+        }
 
         /// The owner of copies of an item (the extra 0x21, ExtraOwnership, of their stack; RemoveAllItems with its
         /// second argument stamps it, NV 0x4CE7D7 and 0x4CE99B): `count` more copies the holder has carry `owner`.

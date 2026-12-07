@@ -42,6 +42,8 @@
 #include <components/esm4/loadingr.hpp>
 #include <components/esm4/loadkeym.hpp>
 #include <components/esm4/loadligh.hpp>
+#include <components/esm4/loadlvlc.hpp>
+#include <components/esm4/loadlvln.hpp>
 #include <components/esm4/loadmesg.hpp>
 #include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadmstt.hpp>
@@ -5731,6 +5733,21 @@ namespace OFScript
         const std::lock_guard lock(mTalkingActorMutex);
         const auto found = mTalkingActors.find(activator);
         return found != mTalkingActors.end() ? found->second : 0;
+    }
+
+    bool FalloutScripts::holdsItems(FalloutScript::FormId holder)
+    {
+        if (holder == mPlayer)
+            return true;
+        ESM::FormId base;
+        // (one the host can not tell yet is asked again later, as before)
+        if (!baseOf(holder, base) || base.isZeroOrUnset())
+            return true;
+        // A leveled list of characters or creatures places one of them
+        return mStore.get<ESM4::Container>().search(base) != nullptr || mStore.get<ESM4::Npc>().search(base) != nullptr
+            || mStore.get<ESM4::Creature>().search(base) != nullptr
+            || mStore.get<ESM4::LevelledNpc>().search(base) != nullptr
+            || mStore.get<ESM4::LevelledCreature>().search(base) != nullptr;
     }
 
     bool FalloutScripts::conditionBaseOf(FalloutScript::FormId reference, ESM::FormId& base)
