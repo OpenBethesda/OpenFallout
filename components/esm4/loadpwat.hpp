@@ -34,6 +34,9 @@
 
 #include <components/esm/defs.hpp>
 #include <components/esm/formid.hpp>
+#include <components/esm/path.hpp>
+
+#include "objectbounds.hpp"
 
 namespace ESM4
 {
@@ -46,6 +49,8 @@ namespace ESM4
         std::uint32_t mFlags; // from the header, see enum type RecordFlag for details
 
         std::string mEditorId;
+        ObjectBounds mBounds; // OBND
+        ESM::Path mModel; // MODL: its BSMultiBoundNode is the box that holds the water (FalloutNV.exe 0x547250)
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

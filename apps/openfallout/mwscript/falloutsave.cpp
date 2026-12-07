@@ -8,6 +8,7 @@
 #include <components/esm3/esmreader.hpp>
 #include <components/esm3/esmwriter.hpp>
 #include <components/esm4/loadglob.hpp>
+#include <components/falloutscript/changesmap.hpp>
 #include <components/falloutscript/playerstate.hpp>
 #include <components/falloutscript/savecharacters.hpp>
 #include <components/falloutscript/savescripts.hpp>
@@ -102,6 +103,22 @@ namespace FalloutScript
             host.mControlsOff = in.u32() & ((1u << FalloutScript::playerControlCount) - 1);
         }
 
+        static void writeChanges(OFScript::FalloutScripts& host, SaveWriter& out)
+        {
+            std::vector<std::pair<FormId, std::uint64_t>> marks;
+            if (const OFWorld::WorldModel* model = OFBase::Environment::get().getWorldModel())
+                for (const auto& [ref, mark] : model->changeMarks())
+                    // A made object goes by the number scripts know it by, as the exe's 0xFF ids
+                    if (const FormId reference = host.referenceOf(ref); reference != 0)
+                        marks.emplace_back(reference, mark);
+            FalloutScript::writeChangesOrder(out, FalloutScript::changesSaveOrder(std::move(marks)));
+        }
+
+        static void readChanges(OFScript::FalloutScripts& host, SaveReader& in, std::uint32_t)
+        {
+            host.mPendingSave->mChangesOrder = FalloutScript::readChangesOrder(in);
+        }
+
         static void writeTalking(OFScript::FalloutScripts& host, SaveWriter& out)
         {
             const std::lock_guard lock(host.mTalkingActorMutex);
@@ -116,14 +133,21 @@ namespace FalloutScript
         static void readTalking(OFScript::FalloutScripts& host, SaveReader& in, std::uint32_t)
         {
             const std::size_t count = in.count(8);
-            const std::lock_guard lock(host.mTalkingActorMutex);
+            std::vector<std::pair<FormId, FormId>> read;
             for (std::size_t i = 0; i < count; ++i)
             {
                 const std::optional<FormId> activator = in.form();
                 const std::optional<FormId> actor = in.form();
                 if (activator && actor)
-                    host.mTalkingActors[*activator] = *actor;
+                    read.emplace_back(*activator, *actor);
             }
+            // The speaker belongs to the base form; a game saved before kept it by the reference
+            for (auto& [activator, actor] : read)
+                if (const FormId base = host.talkingActivatorBaseOf(activator); base != 0)
+                    activator = base;
+            const std::lock_guard lock(host.mTalkingActorMutex);
+            for (const auto& [activator, actor] : read)
+                host.mTalkingActors[activator] = actor;
         }
 
         /// The containers that scripts gave to vendors to sell from, or took away from them
@@ -491,6 +515,8 @@ namespace FalloutScript
         /// (version 2 of the section adds the count of a stack that was dropped)
         static constexpr std::size_t requestCountBytes = 4;
         /// (version 3 of the section adds what is needed to give a dropped stack back: see savedDropBytes)
+        /// (version 4 adds the point of the ring and the angle it starts at)
+        static constexpr std::size_t requestRingBytes = 1 + 4;
 
         static void writeReferences(OFScript::FalloutScripts& host, SaveWriter& out)
         {
@@ -637,6 +663,8 @@ namespace FalloutScript
                     saved.mNear = request.mNear;
                     saved.mDirection = request.mDirection;
                     saved.mDistance = request.mDistance;
+                    saved.mRing = request.mRing;
+                    saved.mRingStart = request.mRingStart;
                     saved.mCell = request.mWhere.mCell;
                     saved.mPosition = request.mWhere.mPosition;
                     saved.mAngle = request.mWhere.mAngle;
@@ -658,6 +686,8 @@ namespace FalloutScript
                 writePlace(out, { request.mCell, request.mPosition, request.mAngle });
                 out.i32(request.mCount);
                 writeSavedDrop(out, { request.mDropped, request.mCondition, request.mMods });
+                out.u8(static_cast<std::uint8_t>(request.mRing));
+                out.f32(request.mRingStart);
             }
         }
 
@@ -727,8 +757,8 @@ namespace FalloutScript
                     made.push_back(entry);
             }
             std::vector<OFScript::PendingSave::Request> requests;
-            const std::size_t asked
-                = in.count(requestBytes + (version >= 2 ? requestCountBytes : 0) + savedDropBytes(version));
+            const std::size_t asked = in.count(requestBytes + (version >= 2 ? requestCountBytes : 0)
+                + savedDropBytes(version) + (version >= 4 ? requestRingBytes : 0));
             for (std::size_t i = 0; i < asked; ++i)
             {
                 const std::optional<FormId> id = in.form();
@@ -744,7 +774,14 @@ namespace FalloutScript
                 // (an older save does not say that the request was a drop, so a stack that no object is made for is lost,
                 // as it was)
                 const SavedDrop drop = readSavedDrop(in, version);
-                if (!id || !base || !near || request.mDirection > 3)
+                // (an older save puts the object at the place of the reference, the point 0 of the ring)
+                if (version >= 4)
+                {
+                    request.mRing = in.u8();
+                    request.mRingStart = in.f32();
+                }
+                if (!id || !base || !near || request.mDirection > 3
+                    || request.mRing > OFScript::FalloutScripts::ringCentre)
                     continue;
                 // A cell of a plugin that is not loaded now makes the place of the request unknown; a stack that a drop took
                 // out of its holder is still owed to the holder, which is where the request gives it back
@@ -1094,6 +1131,19 @@ namespace OFScript
                     convertOldPlayerSkills();
                 mConvertOldSkills = false;
             });
+        // The player's grab (NV 0x9590F0 saves +0x638, +0x63C and +0x644): the reference and its distance; a load
+        // starts the hold again (0x95C730). An older save has no such section and holds nothing.
+        section(
+            "grab", 1,
+            [this](FalloutScript::SaveWriter& out) {
+                out.u32(mGrabbedRef);
+                out.f32(mGrabDistance);
+            },
+            [this](FalloutScript::SaveReader& in, std::uint32_t) {
+                mGrabbedRef = in.u32();
+                mGrabDistance = in.f32();
+                mGrabLoaded = mGrabbedRef != 0;
+            });
         section(
             "hotkeys", FalloutScript::hotKeysSectionVersion,
             [this](FalloutScript::SaveWriter& out) { FalloutScript::writeHotKeys(mHotKeys, out); },
@@ -1202,6 +1252,24 @@ namespace OFScript
             "furniture", 1, [this](FalloutScript::SaveWriter& out) { Access::writeFurniture(*this, out); },
             [this](
                 FalloutScript::SaveReader& in, std::uint32_t version) { Access::readFurniture(*this, in, version); });
+        // The cells that Lock and UnLock marked "opened by owner" (a save of before has none)
+        section(
+            "openedbyowner", 1,
+            [this](FalloutScript::SaveWriter& out) {
+                const std::lock_guard lock(mOpenedByOwnerMutex);
+                out.count(mOpenedByOwner.size());
+                for (const FalloutScript::FormId cell : mOpenedByOwner)
+                    out.form(cell);
+            },
+            [this](FalloutScript::SaveReader& in, std::uint32_t) {
+                std::set<FalloutScript::FormId> cells;
+                const std::size_t count = in.count(4);
+                for (std::size_t i = 0; i < count; ++i)
+                    if (const std::optional<FalloutScript::FormId> cell = in.form())
+                        cells.insert(*cell);
+                const std::lock_guard lock(mOpenedByOwnerMutex);
+                mOpenedByOwner = std::move(cells);
+            });
         section(
             "characters", 1, [this](FalloutScript::SaveWriter& out) { Access::writeCharacters(*this, out); },
             [this](
@@ -1211,6 +1279,10 @@ namespace OFScript
             [this](FalloutScript::SaveReader& in, std::uint32_t version) {
                 Access::readReferences(*this, in, version);
             } });
+        // After the references: the order of the changed ones (0x847850), by the numbers scripts know them by
+        sections.push_back({ "changes", 1, [this](FalloutScript::SaveWriter& out) { Access::writeChanges(*this, out); },
+            [this](
+                FalloutScript::SaveReader& in, std::uint32_t version) { Access::readChanges(*this, in, version); } });
         return sections;
     }
 
@@ -1306,6 +1378,7 @@ namespace OFScript
             reader.skipRecord();
             return;
         }
+        mSaveLoadedThisRun = true;
         const std::string name = reader.getHNString("NAME");
         std::uint32_t version = 0;
         reader.getHNT(version, "VERS");

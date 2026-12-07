@@ -2,8 +2,33 @@
 
 #include "arguments.hpp"
 
+#include <algorithm>
+
 namespace FalloutScript
 {
+    void addScriptPackage(ScriptPackages& packages, FormId actor, FormId package)
+    {
+        std::vector<FormId>& given = packages[actor];
+        given.erase(std::remove(given.begin(), given.end(), package), given.end());
+        given.push_back(package);
+    }
+
+    void removeScriptPackage(ScriptPackages& packages, FormId actor)
+    {
+        const auto found = packages.find(actor);
+        if (found == packages.end())
+            return;
+        if (!found->second.empty())
+            found->second.pop_back();
+        if (found->second.empty())
+            packages.erase(found);
+    }
+
+    void resetScriptPackages(ScriptPackages& packages, FormId actor)
+    {
+        packages.erase(actor);
+    }
+
     int currentPackageNumber(int type)
     {
         // The table of the executable, by the type of the package
@@ -36,10 +61,12 @@ namespace FalloutScript
             return package != 0 && call.mReference != 0 && world.currentPackage(call.mReference) == package ? 1.0 : 0.0;
         });
         // The kind of the package the character follows now, in the numbers of the executables; -1 when it follows none
+        // 0 without a character, a process or a package (the result is zeroed at 0x5a0b66, exit 0x5a0dbf)
         interpreter.setHandler("GetCurrentAIPackage", [&world](CallContext& call) {
-            return call.mReference != 0
-                ? static_cast<double>(currentPackageNumber(world.currentPackageType(call.mReference)))
-                : -1.0;
+            if (call.mReference == 0)
+                return 0.0;
+            const int type = world.currentPackageType(call.mReference);
+            return type < 0 ? 0.0 : static_cast<double>(currentPackageNumber(type));
         });
         interpreter.setHandler("GetOffersServicesNow", [&world](CallContext& call) {
             return call.mReference != 0 && world.currentPackageOffersServices(call.mReference) ? 1.0 : 0.0;

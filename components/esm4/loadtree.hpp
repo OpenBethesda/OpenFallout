@@ -34,6 +34,9 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "destruction.hpp"
+#include "objectbounds.hpp"
+
 namespace ESM4
 {
     class Reader;
@@ -45,6 +48,7 @@ namespace ESM4
         std::uint32_t mFlags; // from the header, see enum type RecordFlag for details
 
         std::string mEditorId;
+        ObjectBounds mBounds; // OBND
         ESM::Path mModel;
 
         float mBoundRadius = 0.f;
@@ -55,6 +59,8 @@ namespace ESM4
         // BNAM: the size of the billboard of the tree in game units, 0 when the record has none
         float mBillboardWidth = 0.f;
         float mBillboardHeight = 0.f;
+
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

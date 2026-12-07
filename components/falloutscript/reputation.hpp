@@ -64,6 +64,8 @@ namespace FalloutScript
             int mNegativeLevel = 0;
             /// The side went down (the removals), and not up
             bool mLoss = false;
+            /// It went by steps (AddReputation, RemoveReputation), not by points (the Exact commands)
+            bool mStep = false;
         };
 
         /// Raises a side by the amount of a step, from 1 (very minor) to 5 (very major), up to the cap

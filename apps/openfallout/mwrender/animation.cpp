@@ -478,6 +478,15 @@ namespace OFRender
         osg::ref_ptr<const SceneUtil::AnimBlendRules> mAnimBlendRules;
     };
 
+    std::uint8_t Animation::nodePriority(const AnimState& state, std::string_view node)
+    {
+        if (!state.mSource || !state.mSource->mKeyframes)
+            return 0;
+        const auto& priorities = state.mSource->mKeyframes->mPriorities;
+        const auto found = priorities.find(std::string(node));
+        return found == priorities.end() ? 0 : found->second;
+    }
+
     void UpdateVfxCallback::operator()(osg::Node* node, osg::NodeVisitor* nv)
     {
         traverse(node, nv);
@@ -822,6 +831,11 @@ namespace OFRender
         mAnimVelocities.clear();
     }
 
+    bool Animation::wasCulled() const
+    {
+        return mSkeleton != nullptr && mSkeleton->wasCulled();
+    }
+
     bool Animation::hasAnimation(std::string_view anim) const
     {
         return mSupportedAnimations.find(anim) != mSupportedAnimations.end();
@@ -924,7 +938,7 @@ namespace OFRender
 
     void Animation::play(std::string_view groupname, const AnimPriority& priority, int blendMask, bool autodisable,
         float speedmult, std::string_view start, std::string_view stop, float startpoint, uint32_t loops,
-        bool loopfallback)
+        bool loopfallback, std::optional<float> blendSeconds)
     {
         if (!mObjectRoot || mAnimSources.empty())
             return;
@@ -976,6 +990,7 @@ namespace OFRender
                 state.mGroupname = groupname;
                 state.mStartKey = start;
                 state.mStopKey = stop;
+                state.mBlendSeconds = blendSeconds;
                 mStates[std::string{ groupname }] = state;
 
                 if (state.mPlaying)
@@ -1188,8 +1203,9 @@ namespace OFRender
             if (active != mStates.end())
             {
                 std::shared_ptr<AnimSource> animsrc = active->second.mSource;
-                const AnimBlendStateData stateData
-                    = { .mGroupname = active->second.mGroupname, .mStartKey = active->second.mStartKey };
+                const AnimBlendStateData stateData = { .mGroupname = active->second.mGroupname,
+                    .mStartKey = active->second.mStartKey,
+                    .mBlendSeconds = active->second.mBlendSeconds };
 
                 for (AnimSource::ControllerMap::iterator it = animsrc->mControllerMap[blendMask].begin();
                      it != animsrc->mControllerMap[blendMask].end(); ++it)
@@ -1197,7 +1213,8 @@ namespace OFRender
                     osg::ref_ptr<osg::Node> node = getNodeMap().at(
                         it->first); // this should not throw, we already checked for the node existing in addAnimSource
 
-                    const bool useSmoothAnims = Settings::game().mSmoothAnimTransitions;
+                    const bool useSmoothAnims
+                        = Settings::game().mSmoothAnimTransitions || active->second.mBlendSeconds.has_value();
 
                     osg::Callback* callback = it->second->getAsCallback();
                     if (useSmoothAnims)
@@ -1373,6 +1390,45 @@ namespace OFRender
         mAnimVelocities.emplace(groupname, velocity);
 
         return velocity;
+    }
+
+    float Animation::getCycleSpeed(std::string_view group) const
+    {
+        if (!mAccumRoot)
+            return 0.f;
+        for (auto source = mAnimSources.rbegin(); source != mAnimSources.rend(); ++source)
+        {
+            const SceneUtil::TextKeyMap& keys = (*source)->getTextKeys();
+            if (!keys.hasGroupStart(group))
+                continue;
+            const AnimSource::ControllerMap& controllers = (*source)->mControllerMap[0];
+            float start = 0.f;
+            float stop = 0.f;
+            bool hasStart = false;
+            bool hasStop = false;
+            for (const auto& [time, text] : keys)
+            {
+                if (text.size() == group.size() + 7 && text.starts_with(group) && text.ends_with(": start"))
+                {
+                    start = time;
+                    hasStart = true;
+                }
+                else if (text.size() == group.size() + 6 && text.starts_with(group) && text.ends_with(": stop"))
+                {
+                    stop = time;
+                    hasStop = true;
+                }
+            }
+            if (!hasStart || !hasStop || !(stop > start))
+                return 0.f;
+            for (const auto& [node, controller] : controllers)
+                if (Misc::StringUtils::ciEqual(node, mAccumRoot->getName()))
+                    // NV 0x494018 to 0x4940C5: (the root at the end - at the start) / the time between, in 3D
+                    return (controller->getTranslation(stop) - controller->getTranslation(start)).length()
+                        / (stop - start);
+            return 0.f;
+        }
+        return 0.f;
     }
 
     void Animation::updatePosition(float oldtime, float newtime, osg::Vec3f& position)
@@ -1913,6 +1969,12 @@ namespace OFRender
             return found->second;
     }
 
+    osg::ref_ptr<osg::MatrixTransform> Animation::getBone(std::string_view name) const
+    {
+        const NodeMap::const_iterator found = getNodeMap().find(name);
+        return found != getNodeMap().end() ? found->second : nullptr;
+    }
+
     void Animation::setAlpha(float actorFade, float alpha)
     {
         if ((alpha == mAlpha && actorFade == mActorFade) || !mObjectRoot)
@@ -2227,6 +2289,32 @@ namespace OFRender
             disable(group);
         play(group, AnimPriority(OFMechanics::Priority_Scripted), OFRender::BlendMask_All, !atEnd, 1.f, "start", "stop",
             atEnd ? 1.f : 0.f, 0, false);
+        mScriptedGroup = group;
+        return true;
+    }
+
+    bool ObjectAnimation::playScriptGroup(std::string_view name, float easeSeconds)
+    {
+        const std::string group = findGroup(name);
+        if (group.empty())
+            return false;
+        // 0x5C1050 to 0x5C10A0: Deactivate(0.0) (0xA35030) on every sequence not named Idle, the group too
+        std::vector<std::string> ended;
+        for (const auto& [playing, state] : mStates)
+            if (!Misc::StringUtils::ciEqual(playing, "Idle"))
+                ended.push_back(playing);
+        for (const std::string& playing : ended)
+            disable(playing);
+        // 0xA34F20 with weight 1, and the offset set back at 0x5C10F3: from its start, eased in linearly (0xA34BA0).
+        // An Idle that plays already is not activated again (0xA34F23) but still starts over, with no ease.
+        std::optional<float> ease = easeSeconds > 0.f ? std::optional<float>(easeSeconds) : std::nullopt;
+        if (mStates.contains(group))
+        {
+            disable(group);
+            ease.reset();
+        }
+        play(group, AnimPriority(OFMechanics::Priority_Scripted), OFRender::BlendMask_All, true, 1.f, "start", "stop",
+            0.f, 0, false, ease);
         mScriptedGroup = group;
         return true;
     }

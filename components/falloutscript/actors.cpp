@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "arguments.hpp"
+#include "formlists.hpp"
 
 namespace FalloutScript
 {
@@ -68,8 +69,50 @@ namespace FalloutScript
                     noteChange(id, item, -static_cast<int>(pending));
         entry.mItems.clear();
         entry.mWorn.clear();
+        entry.mOwned.clear();
         entry.mItemEdits.clear();
         entry.mItemsKnown = false;
+    }
+
+    void ActorState::stampOwner(FormId id, FormId item, FormId owner, int count)
+    {
+        if (item == 0 || owner == 0 || count <= 0)
+            return;
+        const std::lock_guard lock(mMutex);
+        Holder& entry = holder(id);
+        entry.mOwned[item][owner] += count;
+        trimOwnedLocked(entry, item, heldLocked(id, item));
+    }
+
+    std::map<FormId, int> ActorState::owners(FormId id, FormId item)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mHolders.find(id);
+        if (found == mHolders.end())
+            return {};
+        const auto owned = found->second.mOwned.find(item);
+        return owned != found->second.mOwned.end() ? owned->second : std::map<FormId, int>();
+    }
+
+    void ActorState::trimOwnedLocked(Holder& entry, FormId item, int held)
+    {
+        const auto found = entry.mOwned.find(item);
+        if (found == entry.mOwned.end())
+            return;
+        int total = 0;
+        for (const auto& [owner, count] : found->second)
+            total += count;
+        // shortcut: which owned copies leave with a plain RemoveItem is the order of the exe's extra lists, which this
+        // does not keep; the last owners in form order go first
+        for (auto it = found->second.rbegin(); total > std::max(held, 0) && it != found->second.rend(); ++it)
+        {
+            const int taken = std::min(it->second, total - std::max(held, 0));
+            it->second -= taken;
+            total -= taken;
+        }
+        std::erase_if(found->second, [](const auto& entry) { return entry.second <= 0; });
+        if (found->second.empty())
+            entry.mOwned.erase(found);
     }
 
     void ActorState::knowItems(FormId id, Holder& entry)
@@ -374,6 +417,7 @@ namespace FalloutScript
             edit.remove(count);
             const int removed = static_cast<int>(before - edit.apply(0));
             noteChange(id, item, -removed);
+            trimOwnedLocked(entry, item, static_cast<int>(edit.apply(0)));
             return removed;
         }
         const auto found = entry.mItems.find(item);
@@ -381,9 +425,11 @@ namespace FalloutScript
             return 0;
         const int removed = std::min(count, found->second);
         found->second -= removed;
+        const int left = found->second;
         if (found->second <= 0)
             entry.mItems.erase(found);
         noteChange(id, item, -removed);
+        trimOwnedLocked(entry, item, left);
         return removed;
     }
 
@@ -403,6 +449,8 @@ namespace FalloutScript
         constexpr std::size_t mostChanges = 4096;
         if (count != 0 && mChanges.size() < mostChanges)
             mChanges.push_back({ holder, item, count });
+        if (count != 0 && mChangeListener)
+            mChangeListener(holder);
     }
 
     std::vector<ActorState::ItemChange> ActorState::takeChanges()
@@ -477,6 +525,9 @@ namespace FalloutScript
     {
         if (actor == 0)
             return false;
+        // 0x5BE31E: the exe kills nothing that 0x8BD700 guards (the command still succeeds)
+        if (mKillGuard && mKillGuard(actor))
+            return false;
         // No blow, death or revival comes between the checks and the end
         const std::lock_guard transition(mTransitionMutex);
         if (isDead(actor) || falls(actor))
@@ -511,6 +562,11 @@ namespace FalloutScript
     void ActorState::setFallHandler(std::function<bool(FormId)> handler)
     {
         mFallHandler = std::move(handler);
+    }
+
+    void ActorState::setKillGuard(std::function<bool(FormId)> guard)
+    {
+        mKillGuard = std::move(guard);
     }
 
     bool ActorState::falls(FormId actor)
@@ -603,43 +659,39 @@ namespace FalloutScript
         setFactionRank(actor, faction, -1);
     }
 
-    void addActorCommands(Interpreter& interpreter, ActorState& state)
+    void addActorCommands(Interpreter& interpreter, ActorState& state, FormLists* lists)
     {
-        interpreter.setHandler("AddItem", [&state](CallContext& call) {
+        // An item argument that is no bound object but a form list stands for its members that are bound objects; a
+        // list in the list is not looked into (NV AddItem 0x5B4D13, RemoveItem 0x5B4FAC, GetItemCount 0x59D9B6)
+        const auto itemsOf = [&state, lists](FormId item) {
+            std::vector<FormId> items;
+            if (lists == nullptr || state.isBoundObject(item) || !lists->members(item, items))
+                return std::vector<FormId>{ item };
+            std::erase_if(items, [&state](FormId member) { return member == 0 || !state.isBoundObject(member); });
+            return items;
+        };
+        interpreter.setHandler("AddItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)
-                state.addItem(call.mReference, item, intArgument(call, 1));
+                for (const FormId each : itemsOf(item))
+                    state.addItem(call.mReference, each, intArgument(call, 1));
             return 0.0;
         });
-        interpreter.setHandler("RemoveItem", [&state](CallContext& call) {
+        interpreter.setHandler("RemoveItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)
-                state.removeItem(call.mReference, item, intArgument(call, 1));
+                for (const FormId each : itemsOf(item))
+                    state.removeItem(call.mReference, each, intArgument(call, 1));
             return 0.0;
         });
-        interpreter.setHandler("GetItemCount", [&state](CallContext& call) {
+        interpreter.setHandler("GetItemCount", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
-            return call.mReference != 0 && item != 0 ? static_cast<double>(state.itemCount(call.mReference, item))
-                                                     : 0.0;
-        });
-        interpreter.setHandler("RemoveAllItems", [&state](CallContext& call) {
-            // The items go to the reference that the script names, or are gone
-            std::vector<std::pair<FormId, int>> held;
-            if (call.mReference == 0 || !state.items(call.mReference, held))
+            if (call.mReference == 0 || item == 0)
                 return 0.0;
-            const FormId target = formArgument(call, 0);
-            for (const auto& entry : held)
-            {
-                const FormId item = entry.first;
-                // Each stack of copies goes with the condition it has
-                for (const ActorState::ConditionStack& stack : state.conditions(call.mReference, item))
-                {
-                    const int removed = state.removeItem(call.mReference, item, stack.mCount, stack.mCondition, stack.mMods);
-                    if (target != 0 && target != call.mReference)
-                        state.addItem(target, item, removed, stack.mCondition, stack.mMods);
-                }
-            }
-            return 0.0;
+            double count = 0;
+            for (const FormId each : itemsOf(item))
+                count += state.itemCount(call.mReference, each);
+            return count;
         });
         interpreter.setHandler("DuplicateAllItems", [&state](CallContext& call) {
             std::vector<std::pair<FormId, int>> held;
@@ -658,7 +710,7 @@ namespace FalloutScript
             return base != 0 ? static_cast<double>(state.deadCount(base)) : 0.0;
         });
         interpreter.setHandler("KillActor", [&state](CallContext& call) {
-            // The first argument, when there is one, is the killer. An essential actor does not die of it.
+            // The first argument, when there is one, is the killer (0x5BE2A0)
             state.kill(call.mReference, formArgument(call, 0));
             return 0.0;
         });

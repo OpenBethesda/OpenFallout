@@ -10,6 +10,7 @@
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadingr.hpp>
 #include <components/esm4/loadmgef.hpp>
+#include <components/esm4/loadnote.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadperk.hpp>
 #include <components/esm4/loadspel.hpp>
@@ -97,6 +98,15 @@ namespace OFScript
 
         /// The effect that the executables make for the engine's own healing
         constexpr std::uint32_t engineRestoreHealth = 0x14E;
+    }
+
+    void FalloutScripts::noteAdded(FalloutScript::FormId note)
+    {
+        // FalloutNV.exe 0x966AF9 to 0x966B53: sComputersAddedNote filled with the note's name (+0x48), no picture, the
+        // sound UIItemGenericUp, 2 seconds
+        const ESM4::Note* record = mStore.get<ESM4::Note>().search(refId(note));
+        const std::string name = record != nullptr ? record->mFullName : std::string();
+        mHudMessages.push(fillPlaces(gameSettingText("sComputersAddedNote"), name, 0), {}, 2.f, 0, "UIItemGenericUp");
     }
 
     std::optional<double> FalloutScripts::gameSetting(std::string_view name)
@@ -242,6 +252,12 @@ namespace OFScript
             // The executable makes this effect itself: it restores health
             made.mActorValue = AV::health;
         }
+        else if (entry.mBaseEffect.mIndex == FalloutScript::Magic::usageMonitorEffect)
+        {
+            // The usage monitor (UMON, made by the executable at 0x409051, no record in the files) that chems carry:
+            // it changes no value, it only runs, for GetSpellUsageNum and the addiction (0x822EB0, 0x824E70)
+            made.mArchetype = -1;
+        }
         else
             return false;
         if (!FalloutScript::ActorValues::isValid(made.mActorValue))
@@ -311,6 +327,8 @@ namespace OFScript
             effect.mHostile = made.mHostile;
             effect.mRecover = made.mRecover;
             effect.mConditions = made.mConditions;
+            if (const ESM4::MagicEffect* record = mStore.get<ESM4::MagicEffect>().search(entry.mBaseEffect))
+                effect.mEffectFlags = record->mData.mEffectFlags;
             info.mEffects.push_back(std::move(effect));
         }
         return true;

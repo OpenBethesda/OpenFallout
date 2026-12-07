@@ -35,6 +35,9 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "destruction.hpp"
+#include "objectbounds.hpp"
+
 namespace ESM4
 {
     class Reader;
@@ -197,11 +200,14 @@ namespace ESM4
         std::uint32_t mFlags; // from the header, see enum type RecordFlag for details
 
         std::string mEditorId;
+        ObjectBounds mBounds; // OBND
         std::string mFullName;
         ESM::Path mModel;
         std::string mText;
         std::string mIcon;
         std::string mMiniIcon;
+        /// NNAM (New Vegas): the node of the weapon's model that it shoots from, with the flag 0x20 of mFlags1
+        std::string mEmbeddedNode;
 
         ESM::FormId mPickUpSound;
         ESM::FormId mDropSound;
@@ -247,6 +253,8 @@ namespace ESM4
         std::uint32_t mSoundLevel = 0; // VNAM
         // WNAM, the static object whose model the player sees in hand (Fallout 3 and New Vegas)
         ESM::FormId mFirstPersonObject;
+
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

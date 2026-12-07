@@ -534,20 +534,22 @@ namespace
 
     // ---- Starting poses
 
-    TEST(FalloutScriptWorldRulesTest, the_start_of_a_reference_is_the_pose_its_record_gives_it)
+    // 0x572B30 / 0x430780: a start the reference does not have yet is made from where it is now; the record's place
+    // stands in only when the world cannot say
+    TEST(FalloutScriptWorldRulesTest, a_new_start_is_where_the_reference_is_now_or_else_its_record)
     {
         World::StartingPoses poses;
         World::Pose recorded;
         recorded.mPosition = { 1, 2, 3 };
-        bool asked = false;
-        const auto now = [&asked]() -> std::optional<World::Pose> {
-            asked = true;
-            return World::Pose();
-        };
-        const std::optional<World::Pose> pose = poses.poseOf(7, recorded, now);
+        World::Pose here;
+        here.mPosition = { 4, 5, 6 };
+        const std::optional<World::Pose> pose
+            = poses.poseOf(7, recorded, [&here] { return std::optional<World::Pose>(here); });
         ASSERT_TRUE(pose);
-        EXPECT_EQ(pose->mPosition[2], 3.0);
-        EXPECT_FALSE(asked);
+        EXPECT_EQ(pose->mPosition[2], 6.0);
+        const std::optional<World::Pose> fallback = poses.poseOf(10, recorded, [] { return std::nullopt; });
+        ASSERT_TRUE(fallback);
+        EXPECT_EQ(fallback->mPosition[2], 3.0);
     }
 
     TEST(FalloutScriptWorldRulesTest, a_reference_with_no_record_starts_where_it_was_when_first_asked)
@@ -576,6 +578,20 @@ namespace
         EXPECT_EQ(poses.poseOf(3, old, {})->mPosition[0], 4.0);
         poses.clear();
         EXPECT_EQ(poses.poseOf(3, old, {})->mPosition[0], 1.0);
+    }
+
+    // 0x561DF0 (what SetPos's store reads) only looks: it makes no start, unlike the getters of GetStartingPos
+    TEST(FalloutScriptWorldRulesTest, finding_a_start_makes_none_and_a_forgotten_one_is_gone)
+    {
+        World::StartingPoses poses;
+        EXPECT_FALSE(poses.find(3).has_value());
+        World::Pose now;
+        now.mPosition = { 4, 4, 4 };
+        poses.setToNow(3, now);
+        ASSERT_TRUE(poses.find(3).has_value());
+        EXPECT_EQ(poses.find(3)->mPosition[0], 4.0);
+        poses.forget(3);
+        EXPECT_FALSE(poses.find(3).has_value());
     }
 
     TEST(FalloutScriptWorldRulesTest, an_angle_is_given_in_degrees)
@@ -656,10 +672,14 @@ namespace
         EXPECT_EQ(World::actorSizeResult(50), 5.0);
     }
 
-    TEST(FalloutScriptWorldRulesTest, a_code_is_kept_in_lower_case)
+    TEST(FalloutScriptWorldRulesTest, only_the_four_codes_of_the_game_have_a_bit)
     {
-        EXPECT_EQ(World::codeKey("AbC-12"), "abc-12");
-        EXPECT_EQ(World::codeKey(""), "");
+        EXPECT_EQ(World::codeBit("CLASSIC"), 1u);
+        EXPECT_EQ(World::codeBit("TriBal"), 2u);
+        EXPECT_EQ(World::codeBit("caravan"), 4u);
+        EXPECT_EQ(World::codeBit("Mercenary"), 8u);
+        EXPECT_EQ(World::codeBit("AbC-12"), 0u);
+        EXPECT_EQ(World::codeBit(""), 0u);
     }
 
     TEST(FalloutScriptWorldRulesTest, the_bits_of_the_open_state_are_the_ones_of_the_executable)

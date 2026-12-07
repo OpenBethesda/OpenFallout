@@ -11,6 +11,8 @@
 
 #include <components/misc/convert.hpp>
 #include <components/nif/data.hpp>
+#include <components/nif/niffile.hpp>
+#include <components/nif/node.hpp>
 #include <components/nif/physics.hpp>
 #include <components/resource/bulletshape.hpp>
 
@@ -144,7 +146,8 @@ namespace NifBullet
         // The triangle strips of the data of a bhkNiTriStripsShape in one mesh. The vertices of an NiTriStripsData are
         // in game units already (only the packed data of a bhkPackedNiTriStripsShape is in Havok units), so only the
         // scale of the shape is applied. A data that has a filter that stops nothing is left out.
-        std::unique_ptr<btCollisionShape> makeStripsShape(const Nif::bhkNiTriStripsShape& shape)
+        std::unique_ptr<btCollisionShape> makeStripsShape(
+            const Nif::bhkNiTriStripsShape& shape, std::vector<std::uint32_t>& keys)
         {
             osg::Vec3f scale(1.f, 1.f, 1.f);
             if (shape.mScale.x() > 0.f && shape.mScale.y() > 0.f && shape.mScale.z() > 0.f)
@@ -181,6 +184,8 @@ namespace NifBullet
                             mesh->addTriangle(vertices[a], vertices[b], vertices[c]);
                         else
                             mesh->addTriangle(vertices[a], vertices[c], vertices[b]);
+                        // 0xCA68D0 reads only the data's number, in the top 12 bits
+                        keys.push_back(static_cast<std::uint32_t>(i) << 20);
                     }
                 }
             }
@@ -193,7 +198,16 @@ namespace NifBullet
             return result;
         }
 
-        std::unique_ptr<btCollisionShape> makePackedStripsShape(const Nif::bhkPackedNiTriStripsShape& shape)
+        // The sub-parts of packed strips: on Fallout 3 and New Vegas those of the data (0xCA3F10), on Oblivion the
+        // shape's
+        const std::vector<Nif::hkSubPartData>& subPartsOf(const Nif::bhkPackedNiTriStripsShape& shape)
+        {
+            return shape.mData.empty() || shape.mData.get().mSubshapes.empty() ? shape.mSubshapes
+                                                                               : shape.mData.get().mSubshapes;
+        }
+
+        std::unique_ptr<btCollisionShape> makePackedStripsShape(
+            const Nif::bhkPackedNiTriStripsShape& shape, std::vector<std::uint32_t>& keys)
         {
             if (shape.mData.empty())
                 return nullptr;
@@ -229,16 +243,29 @@ namespace NifBullet
                 }
             }
 
+            // 0xCA35D0 (getNextKey): the part of a triangle is the last one, stepping at most one part a triangle,
+            // whose running count of vertices is above the triangle's first vertex (0xCA364F to 0xCA3655)
+            const std::vector<Nif::hkSubPartData>& parts = subPartsOf(shape);
+            std::uint32_t part = 0;
+            std::uint64_t total = parts.empty() ? 0 : parts[0].mNumVertices;
             auto mesh = std::make_unique<btTriangleMesh>();
-            for (const Nif::TriangleData& triangle : data.mTriangles)
+            for (std::size_t t = 0; t < data.mTriangles.size(); ++t)
             {
-                const auto& indices = triangle.mTriangle;
+                const auto& indices = data.mTriangles[t].mTriangle;
+                if (!(indices[0] < total))
+                {
+                    ++part;
+                    if (part < parts.size())
+                        total += parts[part].mNumVertices;
+                }
+                const std::uint32_t key = (part << 24) | static_cast<std::uint32_t>(t);
                 if (std::ranges::any_of(indices, [&](std::uint16_t index) { return index >= vertices.size(); }))
                     continue;
                 // A triangle is in the subshape that its first vertex is in
                 if (!solidVertices[indices[0]])
                     continue;
                 mesh->addTriangle(vertices[indices[0]], vertices[indices[1]], vertices[indices[2]]);
+                keys.push_back(key);
             }
 
             if (mesh->getNumTriangles() == 0)
@@ -249,26 +276,42 @@ namespace NifBullet
             return result;
         }
 
-        std::string convert(
-            const Nif::bhkShape& shape, const osg::Matrixf& transform, std::vector<HavokPiece>& pieces, int depth);
+        std::string convert(const Nif::bhkShape& shape, const osg::Matrixf& transform, std::vector<HavokPiece>& pieces,
+            int depth, std::uint32_t key);
+        std::string convertLeaf(const Nif::bhkShape& shape, const osg::Matrixf& transform,
+            std::vector<HavokPiece>& pieces, int depth, std::uint32_t key);
 
-        // All the shapes of a list; the first one that is not read ends it
+        // All the shapes of a list; the first one that is not read ends it. A contact on a convex child has the child's
+        // index for its key (the list's collidables, 0xCF5840)
         std::string convertAll(
             const Nif::bhkShapeList& shapes, const osg::Matrixf& transform, std::vector<HavokPiece>& pieces, int depth)
         {
-            for (const auto& child : shapes)
+            for (std::size_t i = 0; i < shapes.size(); ++i)
             {
+                const auto& child = shapes[i];
                 if (child.empty())
                     continue;
-                std::string unsupported = convert(child.get(), transform, pieces, depth + 1);
+                std::string unsupported
+                    = convert(child.get(), transform, pieces, depth + 1, static_cast<std::uint32_t>(i));
                 if (!unsupported.empty())
                     return unsupported;
             }
             return {};
         }
 
-        std::string convert(
-            const Nif::bhkShape& shape, const osg::Matrixf& transform, std::vector<HavokPiece>& pieces, int depth)
+        std::string convert(const Nif::bhkShape& shape, const osg::Matrixf& transform, std::vector<HavokPiece>& pieces,
+            int depth, std::uint32_t key)
+        {
+            const std::size_t before = pieces.size();
+            std::string result = convertLeaf(shape, transform, pieces, depth, key);
+            for (std::size_t i = before; i < pieces.size(); ++i)
+                if (pieces[i].mTriangleKeys.empty() && pieces[i].mKey == 0xFFFFFFFFu)
+                    pieces[i].mKey = key;
+            return result;
+        }
+
+        std::string convertLeaf(const Nif::bhkShape& shape, const osg::Matrixf& transform,
+            std::vector<HavokPiece>& pieces, int depth, std::uint32_t key)
         {
             if (depth > sMaxShapeDepth)
                 return "a shape nested too deeply";
@@ -280,7 +323,7 @@ namespace NifBullet
                     const auto& mopp = static_cast<const Nif::bhkMoppBvTreeShape&>(shape);
                     if (mopp.mShape.empty())
                         return {};
-                    return convert(mopp.mShape.get(), transform, pieces, depth + 1);
+                    return convert(mopp.mShape.get(), transform, pieces, depth + 1, key);
                 }
                 case Nif::RC_bhkListShape:
                     return convertAll(
@@ -298,7 +341,10 @@ namespace NifBullet
                         return {};
                     osg::Matrixf local = transformShape.mTransform;
                     local.setTrans(local.getTrans() * sHavokScale);
-                    return convert(transformShape.mShape.get(), local * transform, pieces, depth + 1);
+                    // A bhkTransformShape (type 0xF) gives its child body the key 0; a bhkConvexTransformShape is a
+                    // convex shape with no body of its own, so its key is its parent's
+                    const std::uint32_t childKey = shape.mRecordName == "bhkTransformShape" ? 0u : key;
+                    return convert(transformShape.mShape.get(), local * transform, pieces, depth + 1, childKey);
                 }
                 case Nif::RC_bhkBoxShape:
                 {
@@ -322,14 +368,17 @@ namespace NifBullet
                 }
                 case Nif::RC_bhkPackedNiTriStripsShape:
                 {
-                    if (auto strips = makePackedStripsShape(static_cast<const Nif::bhkPackedNiTriStripsShape&>(shape)))
-                        pieces.push_back({ std::move(strips), transform });
+                    std::vector<std::uint32_t> keys;
+                    if (auto strips
+                        = makePackedStripsShape(static_cast<const Nif::bhkPackedNiTriStripsShape&>(shape), keys))
+                        pieces.push_back({ std::move(strips), transform, 0xFFFFFFFFu, std::move(keys) });
                     return {};
                 }
                 case Nif::RC_bhkNiTriStripsShape:
                 {
-                    if (auto strips = makeStripsShape(static_cast<const Nif::bhkNiTriStripsShape&>(shape)))
-                        pieces.push_back({ std::move(strips), transform });
+                    std::vector<std::uint32_t> keys;
+                    if (auto strips = makeStripsShape(static_cast<const Nif::bhkNiTriStripsShape&>(shape), keys))
+                        pieces.push_back({ std::move(strips), transform, 0xFFFFFFFFu, std::move(keys) });
                     return {};
                 }
                 case Nif::RC_bhkCapsuleShape:
@@ -399,7 +448,7 @@ namespace NifBullet
     std::string convertHavokShape(
         const Nif::bhkShape& shape, const osg::Matrixf& transform, std::vector<HavokPiece>& pieces)
     {
-        return convert(shape, transform, pieces, 0);
+        return convert(shape, transform, pieces, 0, 0xFFFFFFFFu);
     }
 
     namespace
@@ -472,5 +521,229 @@ namespace NifBullet
     std::optional<std::uint32_t> havokMaterialOf(const Nif::bhkShape& shape)
     {
         return materialOf(shape, 0);
+    }
+
+    namespace
+    {
+        // NV 0xC84D00: a shape's own material loads as 0 when it is not below 36 (signed); the readers take & 0x1F
+        // (0xC6EA18, 0xCA5576, 0xC8B5CE, 0xCA68DC)
+        std::uint32_t wrapperMaterial(std::uint32_t loaded)
+        {
+            return (static_cast<std::int32_t>(loaded) < 0x24 ? loaded : 0u) & 0x1Fu;
+        }
+
+        // The material a shape loads (0xC84D00, as the first field of each kind; packed strips: its user data)
+        std::optional<std::uint32_t> ownMaterial(const Nif::bhkShape& shape)
+        {
+            switch (shape.mRecordType)
+            {
+                case Nif::RC_bhkListShape:
+                    return static_cast<const Nif::bhkListShape&>(shape).mHavokMaterial.mMaterial;
+                case Nif::RC_bhkConvexListShape:
+                    return static_cast<const Nif::bhkConvexListShape&>(shape).mMaterial.mMaterial;
+                case Nif::RC_bhkConvexTransformShape:
+                    return static_cast<const Nif::bhkConvexTransformShape&>(shape).mHavokMaterial.mMaterial;
+                case Nif::RC_bhkPackedNiTriStripsShape:
+                    return static_cast<const Nif::bhkPackedNiTriStripsShape&>(shape).mUserData;
+                case Nif::RC_bhkNiTriStripsShape:
+                    return static_cast<const Nif::bhkNiTriStripsShape&>(shape).mHavokMaterial.mMaterial;
+                case Nif::RC_bhkBoxShape:
+                case Nif::RC_bhkSphereShape:
+                case Nif::RC_bhkCapsuleShape:
+                case Nif::RC_bhkConvexVerticesShape:
+                case Nif::RC_bhkMultiSphereShape:
+                    return static_cast<const Nif::bhkSphereRepShape&>(shape).mHavokMaterial.mMaterial;
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        // 0xCA68D0: the entry of the key's data ([[hk+0x98] + 8 * index]) points at its NiTriStripsData, and the
+        // material is bits 6..10 of the word read after its vertices (0xA680AD). Keys are only made for data that is
+        // there.
+        std::uint32_t stripMaterial(const Nif::bhkNiTriStripsShape& strips, std::uint32_t index)
+        {
+            if (index >= strips.mData.size() || strips.mData[index].empty())
+                return sNoContactMaterial;
+            return (strips.mData[index].get().mDataFlags >> 6) & 0x1Fu;
+        }
+
+        // Wrapper vfunc 0xCC: the collection a list child reads its material from; null for a convex one (0xACBB70)
+        const Nif::bhkShape* collectionOf(const Nif::bhkShape& shape)
+        {
+            switch (shape.mRecordType)
+            {
+                case Nif::RC_bhkPackedNiTriStripsShape:
+                case Nif::RC_bhkNiTriStripsShape:
+                case Nif::RC_bhkListShape:
+                    return &shape; // 0xE68810
+                case Nif::RC_bhkMoppBvTreeShape: // 0x6223D0: its child collection
+                {
+                    const auto& mopp = static_cast<const Nif::bhkMoppBvTreeShape&>(shape);
+                    return mopp.mShape.empty() ? nullptr : &mopp.mShape.get();
+                }
+                default:
+                    return nullptr;
+            }
+        }
+
+        // Wrapper vfunc 0xE0: the material of a key
+        std::uint32_t materialOfKey(const Nif::bhkShape& shape, std::uint32_t key, int depth)
+        {
+            if (depth > sMaxShapeDepth)
+                return sNoContactMaterial;
+            switch (shape.mRecordType)
+            {
+                case Nif::RC_bhkPackedNiTriStripsShape: // 0xCA5540
+                {
+                    const auto& packed = static_cast<const Nif::bhkPackedNiTriStripsShape&>(shape);
+                    const std::vector<Nif::hkSubPartData>& parts = subPartsOf(packed);
+                    const std::uint32_t part = key >> 24;
+                    if (key == 0xFFFFFFFFu || part >= parts.size())
+                        return wrapperMaterial(packed.mUserData);
+                    return parts[part].mHavokMaterial.mMaterial; // raw, not masked or clamped
+                }
+                case Nif::RC_bhkNiTriStripsShape: // 0xCA68D0
+                {
+                    const auto& strips = static_cast<const Nif::bhkNiTriStripsShape&>(shape);
+                    if (key == 0xFFFFFFFFu)
+                        return wrapperMaterial(strips.mHavokMaterial.mMaterial);
+                    return stripMaterial(strips, key >> 20);
+                }
+                case Nif::RC_bhkListShape: // 0xC8B540
+                {
+                    const auto& list = static_cast<const Nif::bhkListShape&>(shape);
+                    std::uint32_t result = sNoContactMaterial;
+                    for (const auto& child : list.mSubshapes)
+                    {
+                        if (result != sNoContactMaterial)
+                            break;
+                        if (child.empty())
+                            continue;
+                        if (const Nif::bhkShape* collection = collectionOf(child.get()))
+                            result = materialOfKey(*collection, key, depth + 1);
+                    }
+                    return result != sNoContactMaterial ? result : wrapperMaterial(list.mHavokMaterial.mMaterial);
+                }
+                default:
+                    return sNoContactMaterial;
+            }
+        }
+
+        // NV 0xC6E980 for a contact on a leaf of the body with the key `key` ([I+0x4C])
+        std::uint32_t contactMaterial(const Nif::bhkShape& root, std::uint8_t layer, std::uint32_t key)
+        {
+            if (key == 0xFFFFFFFFu) // 0xC6EA08: the body's own shape
+            {
+                const std::optional<std::uint32_t> own = ownMaterial(root);
+                return own ? wrapperMaterial(*own) : sNoContactMaterial;
+            }
+            if (layer == 0x11) // 0xC6EA1D
+                return sNoContactMaterial;
+            // 0xC7FFD0: a bv-tree (MOPP, type 0xA) gives its child collection, a list (9) itself, anything else none
+            if (root.mRecordType == Nif::RC_bhkMoppBvTreeShape)
+            {
+                const Nif::bhkShape* collection = collectionOf(root);
+                return collection != nullptr ? materialOfKey(*collection, key, 0) : sNoContactMaterial;
+            }
+            if (root.mRecordType == Nif::RC_bhkListShape)
+                return materialOfKey(root, key, 0);
+            return sNoContactMaterial;
+        }
+
+        std::uint8_t stored(std::uint32_t material)
+        {
+            // only 0xF (ELEVATOR) and 0x24 (none) are told apart by the reader; a larger value is neither
+            return static_cast<std::uint8_t>(std::min<std::uint32_t>(material, 0xFE));
+        }
+    }
+
+    void setContactMaterials(const Nif::bhkShape& root, std::uint8_t layer, std::vector<HavokPiece>& pieces)
+    {
+        for (HavokPiece& piece : pieces)
+        {
+            if (piece.mShape == nullptr)
+                continue;
+            std::vector<std::uint8_t> materials;
+            if (piece.mTriangleKeys.empty())
+                materials.push_back(stored(contactMaterial(root, layer, piece.mKey)));
+            else
+            {
+                materials.reserve(piece.mTriangleKeys.size());
+                for (const std::uint32_t key : piece.mTriangleKeys)
+                    materials.push_back(stored(contactMaterial(root, layer, key)));
+                if (std::ranges::all_of(materials, [&](std::uint8_t m) { return m == materials.front(); }))
+                    materials.resize(1);
+            }
+            if (auto* mesh = dynamic_cast<Resource::TriangleMeshShape*>(piece.mShape.get()))
+                mesh->mContactMaterials = std::move(materials);
+            else
+                piece.mShape->setUserIndex(materials.front());
+        }
+    }
+
+    namespace
+    {
+        void collectBodyBoxes(const Nif::NiAVObject& node, const osg::Matrixf& parent, std::vector<HavokBodyBox>& out)
+        {
+            const osg::Matrixf world = node.mTransform.toMatrix() * parent;
+            const auto* object = dynamic_cast<const Nif::bhkCollisionObject*>(node.mCollision.getPtr());
+            const auto* body
+                = object != nullptr ? dynamic_cast<const Nif::bhkRigidBody*>(object->mBody.getPtr()) : nullptr;
+            if (body != nullptr && !body->mShape.empty())
+            {
+                // As the loader of the collision places a body (only a bhkRigidBodyT has a transform of its own)
+                osg::Matrixf bodyTransform;
+                if (body->mRecordType == Nif::RC_bhkRigidBodyT)
+                {
+                    const osg::Vec4f& translation = body->mInfo.mTranslation;
+                    bodyTransform = osg::Matrixf::rotate(body->mInfo.mRotation)
+                        * osg::Matrixf::translate(
+                            osg::Vec3f(translation.x(), translation.y(), translation.z()) * sHavokScale);
+                }
+                std::vector<HavokPiece> pieces;
+                if (convertHavokShape(body->mShape.get(), osg::Matrixf(), pieces).empty() && !pieces.empty())
+                {
+                    HavokBodyBox box;
+                    box.mLayer = body->mHavokFilter.mLayer & 0x7F;
+                    box.mTransform = bodyTransform * world;
+                    btVector3 low(BT_LARGE_FLOAT, BT_LARGE_FLOAT, BT_LARGE_FLOAT);
+                    btVector3 high = -low;
+                    for (const HavokPiece& piece : pieces)
+                    {
+                        btVector3 min, max;
+                        // as the loader turns a matrix into a Bullet transform (addChildShape)
+                        btTransform transform;
+                        transform.setOrigin(Misc::Convert::toBullet(piece.mTransform.getTrans()));
+                        for (int i = 0; i < 3; ++i)
+                            for (int j = 0; j < 3; ++j)
+                                transform.getBasis()[i][j] = piece.mTransform(j, i);
+                        piece.mShape->getAabb(transform, min, max);
+                        low.setMin(min);
+                        high.setMax(max);
+                    }
+                    box.mMin = osg::Vec3f(Misc::Convert::toOsg(low));
+                    box.mMax = osg::Vec3f(Misc::Convert::toOsg(high));
+                    out.push_back(box);
+                }
+            }
+            if (const auto* ninode = dynamic_cast<const Nif::NiNode*>(&node))
+                for (const auto& child : ninode->mChildren)
+                {
+                    if (!child.empty())
+                        collectBodyBoxes(child.get(), world, out);
+                    if (node.mRecordType == Nif::RC_NiSwitchNode || node.mRecordType == Nif::RC_NiFltAnimationNode)
+                        break;
+                }
+        }
+    }
+
+    std::vector<HavokBodyBox> havokBodyBoxes(const Nif::NIFFile& file)
+    {
+        std::vector<HavokBodyBox> out;
+        for (const Nif::Record* root : file.mRoots)
+            if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(root))
+                collectBodyBoxes(*node, osg::Matrixf(), out);
+        return out;
     }
 }

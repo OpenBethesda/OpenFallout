@@ -42,6 +42,12 @@ void ESM4::Ingredient::load(ESM4::Reader& reader)
         const ESM4::SubRecordHeader& subHdr = reader.subRecordHeader();
         switch (subHdr.typeId)
         {
+            case ESM::fourCC("OBND"):
+                if (subHdr.dataSize == sizeof(mBounds))
+                    reader.get(mBounds);
+                else
+                    reader.skipSubRecordData();
+                break;
             case ESM::fourCC("EDID"):
                 reader.getZString(mEditorId);
                 break;
@@ -95,13 +101,20 @@ void ESM4::Ingredient::load(ESM4::Reader& reader)
                 reader.adjustFormId(mEffect.formId);
                 break;
             }
+            case ESM::fourCC("DEST"):
+            case ESM::fourCC("DSTD"):
+            case ESM::fourCC("DMDL"):
+            case ESM::fourCC("DMDT"):
+            case ESM::fourCC("DMDS"):
+            case ESM::fourCC("DSTF"): // Destructible: health, stages and their models
+                readDestructionSubRecord(reader, mDestruction);
+                break;
             case ESM::fourCC("MODT"): // Model data
             case ESM::fourCC("MODC"):
             case ESM::fourCC("MODS"):
             case ESM::fourCC("MODF"): // Model data end
             case ESM::fourCC("EFID"):
             case ESM::fourCC("EFIT"):
-            case ESM::fourCC("OBND"):
             case ESM::fourCC("KSIZ"):
             case ESM::fourCC("KWDA"):
             case ESM::fourCC("VMAD"):
@@ -109,14 +122,8 @@ void ESM4::Ingredient::load(ESM4::Reader& reader)
             case ESM::fourCC("ZNAM"):
             case ESM::fourCC("ETYP"): // FO3
             case ESM::fourCC("DAMC"): // Destructible
-            case ESM::fourCC("DEST"):
             case ESM::fourCC("DMDC"):
-            case ESM::fourCC("DMDL"):
-            case ESM::fourCC("DMDT"):
-            case ESM::fourCC("DMDS"):
             case ESM::fourCC("DSTA"):
-            case ESM::fourCC("DSTD"):
-            case ESM::fourCC("DSTF"): // Destructible end
             {
                 reader.skipSubRecordData();
                 break;

@@ -738,9 +738,11 @@ namespace FalloutScript
     void addMagicCommands(Interpreter& interpreter, Magic& magic, MagicRecords& records)
     {
         interpreter.setHandler("AddSpell", [&magic, &records](CallContext& call) {
-            if (call.mReference != 0 && records.isActor(call.mReference))
-                magic.addSpell(call.mReference, formArgument(call, 0));
-            return 0.0;
+            // 1 when the spell was added (0x5C1DF5), 1 when removed (0x5C1F8E)
+            return call.mReference != 0 && records.isActor(call.mReference)
+                    && magic.addSpell(call.mReference, formArgument(call, 0))
+                ? 1.0
+                : 0.0;
         });
         interpreter.setHandler("RemoveSpell", [&magic, &records](CallContext& call) {
             if (call.mReference != 0 && records.isActor(call.mReference))

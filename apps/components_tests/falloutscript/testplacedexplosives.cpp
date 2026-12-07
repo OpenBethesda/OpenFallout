@@ -4,6 +4,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -74,7 +75,12 @@ namespace
         EXPECT_EQ(rules.mDisarmExperience, 9);
         const EX::Rules none = EX::rules({});
         EXPECT_DOUBLE_EQ(none.mMineAgeMax, 0.0);
-        EXPECT_TRUE(none.mShooterCanTrigger);
+        // the executable's own defaults
+        EXPECT_FALSE(none.mShooterCanTrigger);
+        EXPECT_DOUBLE_EQ(none.mDelayMin, 0.1);
+        EXPECT_DOUBLE_EQ(none.mBlinkMax, 2.0);
+        EXPECT_DOUBLE_EQ(none.mBlinkSlow, 0.25);
+        EXPECT_DOUBLE_EQ(none.mBlinkFast, 0.1);
     }
 
     TEST(FalloutScriptExplosivesTest, aMineIsAnAltTriggerWithProximityOrADetonator)
@@ -360,6 +366,7 @@ namespace
         EXPECT_TRUE(back.all()[0].mNoDamage);
         EXPECT_EQ(back.all()[0].mProjectile, 0x1357u);
         EXPECT_EQ(back.all()[0].mWeapon, 0u);
+        EXPECT_DOUBLE_EQ(back.all()[0].mBlink, 0.0);
     }
 
     TEST(FalloutScriptExplosivesTest, disablingAllMinesSwitchesOffTheMinesThatCanBe)
@@ -385,34 +392,134 @@ namespace
         EXPECT_NE(laidOnes.find(armed), nullptr);
     }
 
-    TEST(FalloutScriptExplosivesTest, aDisarmGivesExperienceToThePlayerOnlyWhenItIsNotSilent)
+    TEST(FalloutScriptExplosivesTest, aDisarmCountsOnlyWhenItIsNotSilent)
     {
         EX::Rules rules;
         rules.mDisarmExperience = 5;
         EX::Laid laidOnes;
         const std::uint32_t id = laidOnes.plant(laid(mine()));
-        EX::Laid::Disarm silent = laidOnes.disable(rules, id, true, true, true);
+        EXPECT_TRUE(laidOnes.find(id)->mLightOn);
+        EX::Laid::Disarm silent = laidOnes.disable(rules, id, true, true);
         EXPECT_TRUE(silent.mDisabled);
+        EXPECT_FALSE(silent.mCounted);
         EXPECT_EQ(silent.mExperience, 0);
+        // the disarmed lights show
+        EXPECT_FALSE(laidOnes.find(id)->mLightOn);
         // not twice
-        EXPECT_FALSE(laidOnes.disable(rules, id, false, true, true).mDisabled);
+        EXPECT_FALSE(laidOnes.disable(rules, id, false, true).mDisabled);
         const std::uint32_t next = laidOnes.plant(laid(mine()));
-        const EX::Laid::Disarm loud = laidOnes.disable(rules, next, false, true, false);
+        const EX::Laid::Disarm loud = laidOnes.disable(rules, next, false, true);
         EXPECT_TRUE(loud.mDisabled);
+        EXPECT_TRUE(loud.mCounted);
         EXPECT_EQ(loud.mExperience, 5);
+        // a mine that waits does not count for one that would not set it off (one of the faction that owns it)
+        const std::uint32_t friendly = laidOnes.plant(laid(mine()));
+        const EX::Laid::Disarm own = laidOnes.disable(rules, friendly, false, false);
+        EXPECT_TRUE(own.mDisabled);
+        EXPECT_FALSE(own.mCounted);
+        EXPECT_EQ(own.mExperience, 0);
+        // with no experience in the setting it still counts for the statistic
+        rules.mDisarmExperience = 0;
         const std::uint32_t third = laidOnes.plant(laid(mine()));
-        EXPECT_EQ(laidOnes.disable(rules, third, false, false, false).mExperience, 0);
+        const EX::Laid::Disarm none = laidOnes.disable(rules, third, false, true);
+        EXPECT_TRUE(none.mCounted);
+        EXPECT_EQ(none.mExperience, 0);
+        rules.mDisarmExperience = 5;
         EX::Kind fixed = mine();
         fixed.mCanBeDisabled = false;
         const std::uint32_t fourth = laidOnes.plant(laid(fixed));
-        EXPECT_FALSE(laidOnes.disable(rules, fourth, false, true, true).mDisabled);
-        EXPECT_FALSE(laidOnes.disable(rules, 999, false, true, true).mDisabled);
-        // a mine that is already counting down gives nothing to one that would not have set it off
-        const std::uint32_t fifth = laidOnes.plant(laid(mine()));
+        EXPECT_FALSE(laidOnes.disable(rules, fourth, false, true).mDisabled);
+        EXPECT_FALSE(laidOnes.disable(rules, 999, false, true).mDisabled);
+        // a mine that counts down already counts whoever disarms it
         EX::Surroundings around = nobody();
         around.character = [](const EX::Placed&, double) { return std::optional<std::uint32_t>(0x8000u); };
+        const std::uint32_t fifth = laidOnes.plant(laid(mine()));
         laidOnes.update(rules, 0.01, around);
-        EXPECT_EQ(laidOnes.disable(rules, fifth, false, true, false).mExperience, 0);
+        const EX::Laid::Disarm late = laidOnes.disable(rules, fifth, false, false);
+        EXPECT_TRUE(late.mCounted);
+        EXPECT_EQ(late.mExperience, 5);
+    }
+
+    TEST(FalloutScriptExplosivesTest, aMineThatCountsDownBlinksFasterAsTheEndComesNear)
+    {
+        EX::Rules rules;
+        EXPECT_DOUBLE_EQ(EX::blinkInterval(rules, 3.0), 0.25);
+        EXPECT_DOUBLE_EQ(EX::blinkInterval(rules, 2.0), 0.25);
+        EXPECT_DOUBLE_EQ(EX::blinkInterval(rules, 1.0), 0.1 + 0.15 * 0.5);
+        rules.mDelayMin = 3.0;
+        EX::Laid laidOnes;
+        const std::uint32_t id = laidOnes.plant(laid(mine()));
+        EX::Surroundings around = nobody();
+        around.character = [](const EX::Placed&, double) { return std::optional<std::uint32_t>(0x8000u); };
+        // set off: the first blink is in the same frame, the lights swap and the next is the slow time away
+        std::vector<EX::Event> events = laidOnes.update(rules, 0.5, around);
+        ASSERT_EQ(events.size(), 1u);
+        EXPECT_EQ(events[0].mKind, EX::Event::Kind::Blink);
+        EXPECT_EQ(events[0].mCause, 0x8000u);
+        EXPECT_FALSE(events[0].mPlaced.mLightOn);
+        EXPECT_DOUBLE_EQ(laidOnes.find(id)->mBlink, 0.25);
+        // not before the time is up
+        EXPECT_TRUE(laidOnes.update(rules, 0.2, around).empty());
+        events = laidOnes.update(rules, 0.1, around);
+        ASSERT_EQ(events.size(), 1u);
+        EXPECT_TRUE(events[0].mPlaced.mLightOn);
+        // 3.0 - 0.5 - 0.2 - 0.1 = 2.2 is left: still the slow time
+        EXPECT_DOUBLE_EQ(laidOnes.find(id)->mBlink, 0.25);
+        // with 1 second left the time is between the two
+        laidOnes.update(rules, 0.25, around);
+        events = laidOnes.update(rules, 0.95, around);
+        ASSERT_EQ(events.size(), 1u);
+        EXPECT_NEAR(laidOnes.find(id)->mBlink, 0.1 + 0.15 * (1.0 / 2.0), 1e-9);
+        // a disarm stops it and shows the disarmed lights
+        EXPECT_TRUE(laidOnes.disable(rules, id, false, true).mDisabled);
+        EXPECT_FALSE(laidOnes.find(id)->mLightOn);
+        EXPECT_TRUE(laidOnes.update(rules, 5.0, around).empty());
+    }
+
+    TEST(FalloutScriptExplosivesTest, aPlacedReferenceIsFoundByItsReferenceAndNotSaved)
+    {
+        EX::Laid laidOnes;
+        EX::Placed placed = laid(mine(), 0);
+        placed.mReference = 0x0100ABCD;
+        placed.mFaction = 0x1234;
+        const std::uint32_t id = laidOnes.plant(placed);
+        const std::uint32_t thrown = laidOnes.plant(laid(mine()));
+        ASSERT_NE(laidOnes.findReference(0x0100ABCD), nullptr);
+        EXPECT_EQ(laidOnes.findReference(0x0100ABCD)->mId, id);
+        EXPECT_EQ(laidOnes.findReference(0x0100ABCD)->mFaction, 0x1234u);
+        EXPECT_EQ(laidOnes.findReference(0), nullptr);
+        EXPECT_EQ(laidOnes.findReference(0x99), nullptr);
+        // a model made again shows the armed lights, and the disarmed ones once it is disarmed
+        EX::Rules none;
+        EX::Surroundings comer = nobody();
+        comer.character = [](const EX::Placed&, double) { return std::optional<std::uint32_t>(0x8000u); };
+        none.mDelayMin = 3.0;
+        laidOnes.update(none, 0.1, comer);
+        EXPECT_FALSE(laidOnes.findReference(0x0100ABCD)->mLightOn);
+        ASSERT_NE(laidOnes.modelMade(0x0100ABCD), nullptr);
+        EXPECT_TRUE(laidOnes.findReference(0x0100ABCD)->mLightOn);
+        EXPECT_EQ(laidOnes.modelMade(0x99), nullptr);
+        // set off, so that the time to its next blink is kept
+        EX::Rules rules;
+        rules.mDelayMin = 3.0;
+        EX::Surroundings around = nobody();
+        around.character = [](const EX::Placed&, double) { return std::optional<std::uint32_t>(0x8000u); };
+        laidOnes.update(rules, 0.1, around);
+        FalloutScript::SaveWriter out;
+        EX::writeExplosives(laidOnes, out);
+        const std::string bytes = out.take();
+        FalloutScript::SaveReader in(bytes);
+        EX::Laid loaded;
+        EX::readExplosives(loaded, in, EX::explosivesSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        ASSERT_EQ(loaded.count(), 1u);
+        EXPECT_EQ(loaded.all()[0].mId, thrown);
+        EXPECT_DOUBLE_EQ(loaded.all()[0].mBlink, 0.25);
+        EXPECT_TRUE(loaded.all()[0].mLightOn);
+        // one that is picked up is no longer laid
+        laidOnes.remove(id);
+        EXPECT_EQ(laidOnes.findReference(0x0100ABCD), nullptr);
+        EXPECT_EQ(laidOnes.count(), 1u);
     }
 
     TEST(FalloutScriptExplosivesTest, aProjectileThatIsOldEnoughIsTakenAway)

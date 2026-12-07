@@ -2,12 +2,15 @@
 #define GAME_MWBASE_MECHANICSMANAGER_H
 
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <components/esm/formid.hpp>
+#include <components/esm/position.hpp>
+#include <components/esm/refid.hpp>
 
 #include "../mwworld/ptr.hpp"
 
@@ -94,10 +97,20 @@ namespace OFBase
         /// Makes the actor follow the target (a character or the player), keeping within `distance` units of it
         virtual void startFalloutFollowing(const OFWorld::Ptr& actor, const OFWorld::Ptr& target, float distance) = 0;
         virtual void stopFalloutFollowing(const OFWorld::Ptr& actor) = 0;
+        /// The player goes through a load door to `destination` in the cell `cell`: the characters and creatures that
+        /// follow the player come through after it
+        virtual void playerUsesDoor(ESM::RefId cell, const ESM::Position& destination) = 0;
+        /// The followers that are still on their way through a door come out now (before a save game is written)
+        virtual void finishFollowerArrivals() = 0;
         /// The packages of the character are looked at again (EvaluatePackage, AddScriptPackage and the others)
         virtual void evaluateFalloutPackages(const OFWorld::Ptr& actor) = 0;
         /// A blow throws the character back at `velocity`, which falls to nothing over `seconds`
         virtual void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) = 0;
+        /// PlaceAtMe made the character: it fades in (NV 0x8BCD20)
+        virtual void fadeInFallout(const OFWorld::Ptr& actor) = 0;
+        /// MoveToMarkerWithFade: an actor with a High process runs `move` about a second later (NV 0x8FE9E0); false
+        /// for any other actor, for which `move` is not kept
+        virtual bool fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move) = 0;
         /// The package the character follows now (unset for none)
         virtual ESM::FormId falloutPackageOf(const OFWorld::Ptr& actor) const = 0;
         virtual void setFalloutPackageDuration(const OFWorld::Ptr& actor, double hundredths) = 0;

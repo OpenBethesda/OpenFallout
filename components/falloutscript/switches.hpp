@@ -39,7 +39,7 @@ namespace FalloutScript
 
     /// Gives the interpreter the commands that set a switch (SetPCYoung, SetPCToddler,
     /// SetLocationSpecificLoadScreensOnly, SetBroadcastState, AutoDisplayObjectives), the questions that are always
-    /// answered the same (IsXBox, IsPS3, GetVampire) and the commands that do nothing here, each of which says once in
+    /// answered the same (IsPS3, GetVampire) and the commands that do nothing here, each of which says once in
     /// the log what it does not do. The commands that the table does not have are left out.
     void addSwitchCommands(Interpreter& interpreter, Switches& switches);
 

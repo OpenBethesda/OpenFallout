@@ -2,6 +2,7 @@
 #define OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_ANIMATIONCOMMANDS_H
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -22,9 +23,11 @@ namespace FalloutScript
         /// Whether the model of the reference has the group (a name of the table of the executable, in any case; a
         /// group named `<name>_<variant>` counts for `name`)
         virtual bool hasGroup(FormId reference, std::string_view group) = 0;
-        /// Plays the group on the model of the reference, once from its start. A group that plays already goes on
-        /// where it is, unless `restart` (the flag of PlayGroup). False when the model has no such group.
-        virtual bool playGroup(FormId reference, std::string_view group, bool restart) = 0;
+        /// Plays the group on the model of the reference, once from its start. `flag` is the one of PlayGroup: every
+        /// group but Idle ends, the group starts over even when it plays, and it eases in over a tenth of a second for
+        /// each point of the flag (NV 0x5C0DF0 for an object that is not an actor). Without a flag (a door that opens
+        /// or closes) the group starts over and the rest goes on. False when the model has no such group.
+        virtual bool playGroup(FormId reference, std::string_view group, std::optional<int> flag) = 0;
         /// Whether a group plays on the model of the reference: the named one, or any when the name is empty
         virtual bool isGroupPlaying(FormId reference, std::string_view group) = 0;
         /// Has the character or creature play an idle record, named by its editor id (any case) or by the form (when
@@ -32,10 +35,13 @@ namespace FalloutScript
         virtual bool playIdle(FormId reference, std::string_view name, FormId idle) = 0;
         /// Gives the shape of the model of the reference named so (the name of its node in the file, as
         /// "PipBoyCard01:0") the picture of the file under `textures`, written as the scripts write it: no folder of
-        /// textures, no extension. The model keeps it for as long as the reference does, also when the reference is not
-        /// in the world yet (a card that is switched on afterwards) or its model is made again. Always true for a
-        /// reference that is known: the model may not be there to show it yet.
+        /// textures, no extension. Only the model the reference has now gets it, once: nothing is kept for a model
+        /// that is made later (NV 0x5CF860). True for a known reference, also when it has no model or no such shape.
         virtual bool swapTexture(FormId reference, std::string_view shape, std::string_view texture) = 0;
+        /// Whether the reference has an open state at all (0x47A490 from GetOpenState's 0x47B250): its base is an
+        /// activator (form type 0x15), a terminal (0x17), a container (0x1B) or a door (0x1C); any other base has state
+        /// 0. The host answers; the default keeps every reference in the open and closed states.
+        virtual bool hasOpenState(FormId /*reference*/) { return true; }
     };
 
     /// The file of the picture that a script names: a name with no extension (as scripts write them) is a DDS file,

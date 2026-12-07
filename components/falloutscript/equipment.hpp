@@ -15,6 +15,7 @@
 
 namespace FalloutScript
 {
+    class FormLists;
     class ActorState;
     class Interpreter;
 
@@ -43,6 +44,14 @@ namespace FalloutScript
         double mWeight = 0;
         /// Weapons and armor: the most health a copy has (the record's health; 0 for an item that does not wear out)
         double mHealth = 0;
+        /// Armor: power armor (the general flag 0x20 of its record, FalloutNV.exe 0x480D10 on item+0x70)
+        bool mPowerArmor = false;
+        /// Armor: the general flag 0x40 of its record (NV 0x480D90 on item+0x70), which RemoveAllItems leaves behind
+        bool mNonPlayable = false;
+        /// The record's quest item flag 0x400 (NV vfunc 0x94, 0x401190)
+        bool mQuestItem = false;
+        /// Armor: the general flags byte of its record (BMDT, NV item+0x70 byte 8)
+        std::uint8_t mGeneralFlags = 0;
     };
 
     /// The biped flags that armor covers a body part with that the rest of this component has to know by name
@@ -74,6 +83,9 @@ namespace FalloutScript
             (void)armor;
             return true;
         }
+        /// Whether the reference is an actor with a high process (FalloutNV.exe vfunc 0x100 and 0x8D8520 non-null: in
+        /// a loaded cell). GetWeaponAnimType and GetWeaponHealthPerc answer 0 without one.
+        virtual bool hasHighProcess(FormId /*reference*/) { return true; }
     };
 
     /// What characters hold and wear: one weapon and its ammunition, and any armor whose body parts do not overlap. An
@@ -101,7 +113,45 @@ namespace FalloutScript
             NotCarried, // the character does not have the item
             NotEquippable, // no weapon, armor or ammunition
             Broken, // the copy has no health left (the executable's EquipItem refuses it: sCantEquipBrokenItem)
+            NeedsPowerArmorTraining, // the player may not wear power armor yet (sCantEquipPowerArmor)
         };
+
+        /// The player, whom SetPCCanUsePowerArmor is about
+        void setPlayer(FormId player) { mPlayer = player; }
+        /// SetPCCanUsePowerArmor (NV 0x5DC6A0: [player+0x7C7]); false for a new game (0x938FC8, 0x95CB63), and the
+        /// save keeps it (written 0x959798, read back 0x95AA52)
+        void setPowerArmorTraining(bool can);
+        bool powerArmorTraining() const;
+        /// What the host does when EquipItem refuses power armor to the player: the exe shows sCantEquipPowerArmor
+        /// for 2 seconds with the sad face (0x88C911 to 0x88C931)
+        void setPowerArmorRefusedListener(std::function<void()> listener) { mPowerArmorRefused = std::move(listener); }
+
+        /// RemoveAllItems (NV 0x5B5690, mover 0x4CE380): what the source holds goes to the target, or out of the game
+        /// with none. The player's quest items stay and a worn one is only taken off (0x4CE4C1); armor with the
+        /// general flag 0x40 stays (0x4CE580). The listener is told each item the player gets with the number of whole
+        /// copies (no wear, no mods) that moved, unless `quiet` (0x4CEAD7; the second loop's notice, 0x4CF7AE, is for
+        /// the same copies of the items the source gained in play). Owned copies keep their owner. With `retain` (the
+        /// second argument, 0x5B56E6) the copies that had none get the source's owner (`stampOwner`, 0x4CE783): every
+        /// plain copy, and a worn or modded one unless it is caps, form 0xF (0x4CE7F8); none goes to the player
+        /// when the owner is the player's base (0x892590).
+        void removeAllItems(FormId source, FormId target, bool retain, bool quiet);
+        /// The host's owner for the stamp of RemoveAllItems (NV 0x4CE783 to 0x4CE7D4), and the player's base
+        void setStampOwner(std::function<FormId(FormId source)> ownerOf, std::function<FormId()> playerBase)
+        {
+            mStampOwnerOf = std::move(ownerOf);
+            mPlayerBase = std::move(playerBase);
+        }
+        void setItemAddedListener(std::function<void(FormId item, int count)> listener)
+        {
+            mItemAdded = std::move(listener);
+        }
+        /// What EquipItem and UnequipItem tell the player about the item ("... was equipped.", "... was unequipped.")
+        void setWornNoticeListener(std::function<void(FormId item, bool equipped)> listener)
+        {
+            mWornNotice = std::move(listener);
+        }
+        /// Tells the listener of the notices, when the actor is the player
+        void tellWorn(FormId actor, FormId item, bool equipped);
 
         /// Puts the item on. A weapon takes the place of the weapon held, armor the place of the armor that covers
         /// any of the same body parts, and ammunition the place of the ammunition chosen. `condition` says which copy of
@@ -178,6 +228,9 @@ namespace FalloutScript
         double armorRating(FormId actor);
         double damageThreshold(FormId actor);
         double upperBodyRating(FormId actor);
+        /// GetArmorRatingUpperBody (NV 0x5A2CE0): 0 when no armor is worn on the upper body, 2 when it has the general
+        /// flag 0x80 or 0x08 (NV 0x514410; Fallout 3 0x4B4F80 only 0x80), else 1
+        int upperBodyClass(FormId actor);
 
         /// Whether the weapon is out of its holster
         bool weaponDrawn(FormId actor);
@@ -245,6 +298,13 @@ namespace FalloutScript
 
         ItemRecords& mRecords;
         ActorState& mState;
+        FormId mPlayer = 0;
+        bool mPowerArmorTraining = false;
+        std::function<void()> mPowerArmorRefused;
+        std::function<void(FormId, int)> mItemAdded;
+        std::function<void(FormId, bool)> mWornNotice;
+        std::function<FormId(FormId)> mStampOwnerOf;
+        std::function<FormId()> mPlayerBase;
         mutable std::mutex mMutex;
         std::map<FormId, Worn> mWorn;
         std::vector<WornChange> mChanges;
@@ -255,8 +315,8 @@ namespace FalloutScript
 
     /// Gives the commands about what characters hold and wear to the interpreter: EquipItem, UnequipItem, GetEquipped,
     /// IsWeaponOut, GetWeaponAnimType, GetArmorRating and GetArmorRatingUpperBody. Those that the command table does
-    /// not have are left out.
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment);
+    /// not have are left out. GetEquipped takes a form list when the lists are given.
+    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr);
 }
 
 #endif

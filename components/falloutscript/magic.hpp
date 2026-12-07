@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -35,6 +36,8 @@ namespace FalloutScript
         bool mRecover = false;
         /// The effect is on the character only when these hold for it (none: always)
         std::vector<ESM4::TargetCondition> mConditions;
+        /// The flags of the magic effect's DATA, when the records tell them (Dispel tests 0x400000, 0x405E40)
+        std::optional<std::uint32_t> mEffectFlags;
     };
 
     struct SpellInfo
@@ -162,6 +165,9 @@ namespace FalloutScript
         /// Asks again the conditions of all the effects the character's spells keep, at once (EvaluateSpellConditions,
         /// 0x5D7B50 calls the function that updates them all, 0x8255A0)
         void evaluateConditions(FormId actor);
+
+        /// The usage monitor effect that the executables make (0x409051) and chems carry
+        static constexpr FormId usageMonitorEffect = 0x14F;
 
         /// The spell or power the player has chosen (SelectPlayerSpell), 0 for none. Nothing reads it.
         void selectSpell(FormId spell);

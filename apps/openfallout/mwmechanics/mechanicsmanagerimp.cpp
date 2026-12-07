@@ -63,10 +63,18 @@ namespace OFMechanics
         mProcessLists.updateLevels();
         if (PlayerCharacter* player = mProcessLists.getPlayer())
         {
-            // The player is on character physics: its physics actor takes part in each step of the simulation (the
-            // characters and creatures stay kinematic, moved by their packages)
+            // The player is on character physics: its physics actor takes part in each step of the simulation
             OFBase::Environment::get().getWorld()->setActorActive(player->getPtr(), true);
             player->update(duration, paused);
+        }
+        // The characters and creatures of the High and Middle High tiers are on it too; one that a blow throws is
+        // moved by FalloutActors in the meantime
+        mProcessLists.updateBodies(
+            duration, paused, [this](const OFWorld::Ptr& ptr) { return mFalloutActors.isThrown(ptr); });
+        if (!paused)
+        {
+            mFalloutActors.placeDoorFollowers();
+            mFalloutActors.playerOnElevator();
         }
         if (!paused && mAI)
             mFalloutActors.update(duration, mProcessLists);
@@ -150,6 +158,16 @@ namespace OFMechanics
         mFalloutActors.follow(actor, target, distance);
     }
 
+    void MechanicsManager::playerUsesDoor(ESM::RefId cell, const ESM::Position& destination)
+    {
+        mFalloutActors.playerUsesDoor(getPlayer(), cell, destination);
+    }
+
+    void MechanicsManager::finishFollowerArrivals()
+    {
+        mFalloutActors.placeDoorFollowers();
+    }
+
     void MechanicsManager::stopFalloutFollowing(const OFWorld::Ptr& actor)
     {
         mFalloutActors.stopFollowing(actor);
@@ -163,6 +181,16 @@ namespace OFMechanics
     void MechanicsManager::knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds)
     {
         mFalloutActors.knock(actor, velocity, seconds);
+    }
+
+    void MechanicsManager::fadeInFallout(const OFWorld::Ptr& actor)
+    {
+        mFalloutActors.fadeIn(actor, mProcessLists);
+    }
+
+    bool MechanicsManager::fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move)
+    {
+        return mFalloutActors.moveAfterFade(actor, mProcessLists, std::move(move));
     }
 
     ESM::FormId MechanicsManager::falloutPackageOf(const OFWorld::Ptr& actor) const

@@ -35,6 +35,21 @@ namespace
         EXPECT_EQ(mac.at(A_GameMenu), SDL_CONTROLLER_BUTTON_START);
     }
 
+    TEST(OFInputControllerDefaultsTest, theWorldButtonsAreThoseOfTheGamesPadTable)
+    {
+        // FalloutNV.exe 0xA24E65 and 0xA24E6F
+        const std::map<int, int> buttons = defaultControllerButtons(DesktopPlatform::Mac);
+        EXPECT_EQ(buttons.at(A_Grab), SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+        EXPECT_EQ(buttons.at(A_TogglePOV), SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+        EXPECT_EQ(buttons.at(A_Rest), SDL_CONTROLLER_BUTTON_BACK);
+        // The right bumper is left to V.A.T.S. (0xA24E97)
+        for (const auto& [action, button] : buttons)
+            if (action != A_Grab && action != A_TogglePOV)
+                EXPECT_TRUE(button != SDL_CONTROLLER_BUTTON_RIGHTSTICK && button != SDL_CONTROLLER_BUTTON_LEFTSHOULDER
+                    && button != SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
+                    << "action " << action;
+    }
+
     TEST(OFInputControllerDefaultsTest, onTheMacTheHomeButtonIsNotTheGames)
     {
         EXPECT_FALSE(isGameControllerButton(SDL_CONTROLLER_BUTTON_GUIDE, DesktopPlatform::Mac));

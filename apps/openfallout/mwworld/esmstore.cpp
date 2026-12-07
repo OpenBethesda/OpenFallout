@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <tuple>
+#include <type_traits>
 
 #include <components/debug/debuglog.hpp>
 
@@ -271,6 +272,10 @@ namespace OFWorld
             }
         }
 
+        /// One sequence for the three kinds of references (REFR, ACHR, ACRE), which a cell's group mixes: a counter
+        /// outside the template, which each kind of record would otherwise have its own of
+        inline static std::uint64_t sReferenceSequence = 0;
+
         template <typename T>
         static bool typedReadRecordESM4(ESM4::Reader& reader, Store<T>& store)
         {
@@ -281,11 +286,24 @@ namespace OFWorld
             {
                 if constexpr (ESM::isESM4Rec(T::sRecordId))
                 {
-                    if (T::sRecordId == esm4RecName)
+                    // FalloutNV.exe 0x467BD0: a placed grenade or missile is read as a REFR is (the case 0x468489 that
+                    // REFR, ACHR, ACRE and the placed projectiles share, and the REFR loader 0x55AF90), its base a PROJ
+                    bool placedProjectile = false;
+                    if constexpr (std::is_same_v<T, ESM4::Reference>)
+                        placedProjectile = esm4RecName == ESM::REC_PGRE4 || esm4RecName == ESM::REC_PMIS4;
+                    if (T::sRecordId == esm4RecName || placedProjectile)
                     {
                         reader.getRecordData();
                         T value;
                         value.load(reader);
+                        if constexpr (std::is_same_v<T, ESM4::Reference>)
+                            value.mPlacedMissile = esm4RecName == ESM::REC_PMIS4;
+                        if constexpr (std::is_base_of_v<ESM4RefsStore<T>, Store<T>>)
+                        {
+                            store.noteFile(value.mId, ++sReferenceSequence, reader.isMasterFile());
+                        }
+                        if constexpr (std::is_same_v<T, ESM4::Cell>)
+                            store.noteFromMasterFile(value.mId, reader.isMasterFile());
                         store.insertStatic(value);
                         return true;
                     }
@@ -382,6 +400,7 @@ namespace OFWorld
             case ESM::REC_MISC4:
             case ESM::REC_MSTT4:
             case ESM::REC_NPC_4:
+            case ESM::REC_PROJ4:
             case ESM::REC_SCOL4:
             case ESM::REC_STAT4:
             case ESM::REC_TACT4:

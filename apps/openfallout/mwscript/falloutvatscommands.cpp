@@ -229,54 +229,57 @@ namespace OFScript
             return VV::threatRatio(threatOf(call.mReference), threatOf(other));
         });
 
-        // ObjectUnderReticle [range]: the reference of the object the camera looks at, 0 when it sees none within the range
-        mInterpreter.setHandler("ObjectUnderReticle", [this](FalloutScript::CallContext& call) {
-            const double asked = FalloutScript::argument(call, 0);
-            const float range = asked > 0 ? static_cast<float>(std::min<double>(asked, maxReticleRange)) : maxReticleRange;
+        // The ray of NV 0x5DF040 and 0x5DF5D0: from the camera along where it looks, the smaller of the last number and
+        // 50000 long (0x40EBD0; none given is a ray of no length), in layer 6 with the player's group, which hits what
+        // AnyPhysical holds (water and projectiles too). A miss ends at the far end (the fraction starts at 1.0).
+        const auto reticleRay = [](double maxDistance, OFPhysics::RayCastingResult& result) {
             OFBase::World* world = OFBase::Environment::get().getWorld();
             OFRender::Camera* camera = world->getCamera();
             if (camera == nullptr)
-                return 0.0;
-            const osg::Vec3f direction = cameraDirection(*camera);
+                return false;
+            const float range = static_cast<float>(std::min<double>(maxDistance, maxReticleRange));
             const osg::Vec3f from(camera->getPosition().x(), camera->getPosition().y(), camera->getPosition().z());
-            OFPhysics::RayCastingResult result;
-            const OFWorld::Ptr player = world->getPlayerPtr();
-            std::vector<OFWorld::Ptr> ignore;
-            if (!player.isEmpty())
+            const osg::Vec3f to = from + cameraDirection(*camera) * range;
+            std::vector<OFWorld::ConstPtr> ignore;
+            if (const OFWorld::Ptr player = world->getPlayerPtr(); !player.isEmpty())
                 ignore.push_back(player);
-            world->castRenderingRay(result, from, from + direction * range, false, false, false, ignore);
-            if (!result.mHit || result.mHitObject.isEmpty())
+            result = world->getRayCasting()->castRay(from, to, ignore, {}, OFPhysics::CollisionType_AnyPhysical);
+            if (!result.mHit)
+                result.mHitPos = to;
+            return true;
+        };
+
+        // ObjectUnderReticle min max (NV 0x5DF5D0): the reference the ray hits, 0 for none (terrain and water have
+        // none); the first number is not read
+        mInterpreter.setHandler("ObjectUnderReticle", [this, reticleRay](FalloutScript::CallContext& call) {
+            OFPhysics::RayCastingResult result;
+            if (!reticleRay(FalloutScript::argument(call, 1), result) || !result.mHit || result.mHitObject.isEmpty())
                 return 0.0;
             return static_cast<double>(referenceOf(result.mHitObject));
         });
 
-        // PlaceAtReticle form [count]: makes the object where the camera looks. The port puts it in front of the player, at
-        // the distance along the ground at which the ray meets the world (the second and third numbers are not read).
-        mInterpreter.setHandler("PlaceAtReticle", [this](FalloutScript::CallContext& call) {
+        // PlaceAtReticle form count min max (NV 0x5DF040): one object of the base where the ray stops, turned as the
+        // player is, in the player's cell; the count and the least distance are not read. The answer is 1.0 once the
+        // place passed the loaded-grid test (0x5DF3EC), whether or not the object is then made.
+        mInterpreter.setHandler("PlaceAtReticle", [this, reticleRay](FalloutScript::CallContext& call) {
             const FalloutScript::FormId base = FalloutScript::formArgument(call, 0);
-            const int count = std::max(call.mArguments.size() > 1 ? FalloutScript::intArgument(call, 1) : 1, 1);
-            OFBase::World* world = OFBase::Environment::get().getWorld();
-            OFRender::Camera* camera = world->getCamera();
-            if (base == 0 || camera == nullptr || mPlayer == 0)
-                return 0.0;
-            const osg::Vec3f direction = cameraDirection(*camera);
-            const osg::Vec3f from(camera->getPosition().x(), camera->getPosition().y(), camera->getPosition().z());
-            const OFWorld::Ptr player = world->getPlayerPtr();
-            std::vector<OFWorld::Ptr> ignore;
-            if (!player.isEmpty())
-                ignore.push_back(player);
             OFPhysics::RayCastingResult result;
-            world->castRenderingRay(result, from, from + direction * maxReticleRange, false, false, false, ignore);
-            const osg::Vec3f at = result.mHit ? result.mHitPos : from + direction * 300.f;
-            const osg::Vec3f feet = player.isEmpty() ? from : player.getRefData().getPosition().asVec3();
-            const double along = std::hypot(at.x() - feet.x(), at.y() - feet.y());
-            return static_cast<double>(placeAtMe(mPlayer, base, count, along, 0));
+            if (base == 0 || mPlayer == 0 || !reticleRay(FalloutScript::argument(call, 3), result))
+                return 0.0;
+            // 0x5DF37A: the base must be a bound object, a form that can stand in a cell
+            if (mStore.find(refId(base)) == 0)
+                return 0.0;
+            return placeAtReticle(base, result.mHitPos) ? 1.0 : 0.0;
         });
 
-        // IsPlayerGrabbedRef ref / GetPlayerGrabbedRef: the port has no grabbing, so nothing is held (the executable
-        // answers from the player's grab state)
-        mInterpreter.setHandler("IsPlayerGrabbedRef", [](FalloutScript::CallContext&) { return 0.0; });
-        mInterpreter.setHandler("GetPlayerGrabbedRef", [](FalloutScript::CallContext&) { return 0.0; });
+        // IsPlayerGrabbedRef ref (NV 0x5D97B0: whether the reference is the one the player holds, 0x5A4C20) and
+        // GetPlayerGrabbedRef (0x5D9730: the one the player holds, 0 for none)
+        mInterpreter.setHandler("IsPlayerGrabbedRef", [this](FalloutScript::CallContext& call) {
+            const FalloutScript::FormId ref = FalloutScript::formArgument(call, 0);
+            return ref != 0 && ref == playerGrabbedRef() ? 1.0 : 0.0;
+        });
+        mInterpreter.setHandler("GetPlayerGrabbedRef",
+            [this](FalloutScript::CallContext&) { return static_cast<double>(playerGrabbedRef()); });
 
         // ForceTakeCover actor distance: a stand-in. The AI of the port has no cover to take, so the order is told once
         // and the actor goes on as it was.
@@ -287,13 +290,10 @@ namespace OFScript
             return 0.0;
         });
 
-        // EssentialDeathReload: the game offers to go back to the last save (what the death of an essential character does
-        // in the executable's story scripts)
-        mInterpreter.setHandler("EssentialDeathReload", [this](FalloutScript::CallContext&) {
-            runOnMainThread([] {
-                if (OFBase::StateManager* states = OFBase::Environment::get().getStateManager())
-                    states->askLoadRecent();
-            });
+        // EssentialDeathReload text (NV 0x5B4550): a box, and the start menu or the main menu after it; the result is
+        // left as it was
+        mInterpreter.setHandler("EssentialDeathReload", [this](FalloutScript::CallContext& call) {
+            essentialDeathReload(call.mArguments.empty() ? std::string() : call.mArguments.front().mText);
             return 0.0;
         });
     }

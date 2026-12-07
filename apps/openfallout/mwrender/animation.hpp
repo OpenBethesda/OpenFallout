@@ -17,10 +17,12 @@
 #include <components/sceneutil/util.hpp>
 #include <components/vfs/pathutil.hpp>
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -168,6 +170,8 @@ namespace OFRender
             AnimPriority mPriority{ 0 };
             int mBlendMask = 0;
             bool mAutoDisable = true;
+            /// The ease-in the caller asked for (seconds, linear), which blends whatever the settings say
+            std::optional<float> mBlendSeconds;
 
             std::string mGroupname;
             std::string mStartKey;
@@ -182,6 +186,9 @@ namespace OFRender
 
         typedef std::map<std::string, AnimState, std::less<>> AnimStateMap;
         AnimStateMap mStates;
+        /// The priority byte of the node (lower case) in the file whose group the state plays, 0 when the file has no
+        /// block for it (as NV 0x4EF9A0 gives)
+        static std::uint8_t nodePriority(const AnimState& state, std::string_view node);
 
         typedef std::vector<std::shared_ptr<AnimSource>> AnimSourceList;
         AnimSourceList mAnimSources;
@@ -411,7 +418,7 @@ namespace OFRender
          */
         void play(std::string_view groupname, const AnimPriority& priority, int blendMask, bool autodisable,
             float speedmult, std::string_view start, std::string_view stop, float startpoint, uint32_t loops,
-            bool loopfallback = false);
+            bool loopfallback = false, std::optional<float> blendSeconds = std::nullopt);
 
         /** Adjust the speed multiplier of an already playing animation.
          */
@@ -458,6 +465,9 @@ namespace OFRender
 
         /** Retrieves the velocity (in units per second) that the animation will move. */
         float getVelocity(std::string_view groupname) const;
+        /// The accumulation root's way a second over the cycle of the group, in 3D: (where it ends - where it starts) /
+        /// the time between, as FalloutNV.exe 0x493D50 keeps it for a group (0 when it has no root)
+        float getCycleSpeed(std::string_view group) const;
 
         virtual osg::Vec3f runAnimation(float duration);
 
@@ -469,6 +479,8 @@ namespace OFRender
         /// Return a node with the specified name, or nullptr if not existing.
         /// @note The matching is case-insensitive.
         const osg::Node* getNode(std::string_view name) const;
+        /// A bone by its name, for what moves the bones from outside the animation (a ragdoll); null when there is none
+        osg::ref_ptr<osg::MatrixTransform> getBone(std::string_view name) const;
 
         OFWorld::MovementDirectionFlags getSupportedMovementDirections(
             std::span<const std::string_view> prefixes) const;
@@ -484,6 +496,8 @@ namespace OFRender
         virtual void setWeaponGroup(const std::string& group, bool relativeDuration) {}
         virtual void setVampire(bool vampire) {}
         void setAlpha(float actorFade, float alpha);
+        /// The renderer culled its skeleton in the last frame (false without one)
+        bool wasCulled() const;
         virtual void setPitchFactor(float factor) {}
         virtual void attachArrow() {}
         virtual void detachArrow() {}
@@ -538,6 +552,9 @@ namespace OFRender
         /// leads to), and the object keeps the pose the group ends in. A group that plays already goes on, unless
         /// `restart`. False when the model has no such group.
         bool playScripted(std::string_view name, bool atEnd = false, bool restart = true);
+        /// PlayGroup of a script on an object that is not an actor (NV 0x5C0DF0, 0x5C0F41 to 0x5C1107): every group
+        /// but Idle ends at once, and the group starts from its start each time, eased in over the seconds given
+        bool playScriptGroup(std::string_view name, float easeSeconds);
 
         /// Whether a group plays that a script started: the one the name stands for, or any when the name is empty
         bool isScriptedPlaying(std::string_view name) const;

@@ -16,6 +16,7 @@
 
 namespace FalloutScript
 {
+    class FormLists;
     /// What the records of the game say about a character, creature or container before a script changes anything
     class ActorRecords
     {
@@ -30,6 +31,9 @@ namespace FalloutScript
         /// The form the reference was made from (the base of a character or creature). False when the host can not
         /// tell, which counts the reference as nothing.
         virtual bool baseFormOf(FormId, FormId&) { return false; }
+        /// Whether the form is a bound object, what an item argument has to be (NV vfunc 0xE4: true for TESBoundObject,
+        /// vtable 0x102960C, and the ingredient and aid items; false for TESForm 0x101C794 and a form list 0x10334B4)
+        virtual bool isBoundObject(FormId) { return true; }
         /// Whether the reference starts dead: the games make a character or creature whose record gives it no health
         /// at all (a base health of 0 or less) dead when it comes into being. False when the host can not tell yet.
         virtual bool initiallyDead(FormId, bool& dead)
@@ -37,6 +41,15 @@ namespace FalloutScript
             dead = false;
             return true;
         }
+        /// Whether the reference's base is a container, a character or a creature (FalloutNV.exe 0x55D310: form type
+        /// 0x1B, 0x2A or 0x2B with container data). GetItemCount of any other answers 0 (0x59D901-0x59D933) and
+        /// ResetInventory does nothing to it (0x574957).
+        virtual bool holdsItems(FormId /*holder*/) { return true; }
+        /// The quest-item flag 0x400 of the item's form (form vfunc 0x94 = 0x401190)
+        virtual bool hasQuestItemFlag(FormId /*item*/) { return false; }
+        /// Biped flag 0x40 of an item of form type 0x18, 0x1A or 0x60 (0x480D90): an item that is not playable
+        virtual bool isNonPlayable(FormId /*item*/) { return false; }
+        virtual bool isPlayer(FormId /*reference*/) { return false; }
     };
 
     /// What scripts do to characters, creatures and containers, as far as nothing else in the game does it yet: the
@@ -52,6 +65,8 @@ namespace FalloutScript
 
     public:
         explicit ActorState(ActorRecords& records);
+
+        bool isBoundObject(FormId form) { return mRecords.isBoundObject(form); }
 
         /// The condition of a copy of an item in tenths of a percent of its health: 1000 is full health, 0 is broken
         static constexpr int fullCondition = 1000;
@@ -112,6 +127,22 @@ namespace FalloutScript
         /// Forgets what the holder has and what scripts did to it: the next question asks the record again, so the
         /// inventory is what a new one is (ResetInventory). Factions, death and the worn state are not touched.
         void resetItems(FormId holder);
+        /// Whether the holder's base can hold items at all (ActorRecords::holdsItems)
+        bool holdsItems(FormId holder) { return mRecords.holdsItems(holder); }
+        /// Whether RemoveAllItems leaves the item where it is (0x4CE380): a quest item of the player
+        /// (0x4CE4A8-0x4CE4C1) and an item that is not playable (0x480D90), whoever holds it
+        bool keptByRemoveAll(FormId holder, FormId item)
+        {
+            return (mRecords.hasQuestItemFlag(item) && mRecords.isPlayer(holder)) || mRecords.isNonPlayable(item);
+        }
+
+        /// The owner of copies of an item (the extra 0x21, ExtraOwnership, of their stack; RemoveAllItems with its
+        /// second argument stamps it, NV 0x4CE7D7 and 0x4CE99B): `count` more copies the holder has carry `owner`.
+        /// Owned copies are stacks of their own (0x4126C0 never merges a list with 0x21); the owners are kept in the
+        /// save. A copy that leaves the holder by any other way takes its owner with it out of this count.
+        void stampOwner(FormId holder, FormId item, FormId owner, int count);
+        /// The owners of copies of the item and how many carry each; the rest of the count has no owner
+        std::map<FormId, int> owners(FormId holder, FormId item);
 
         /// A change that a script made to what a holder has: a positive count was added, a negative one taken away
         struct ItemChange
@@ -133,8 +164,9 @@ namespace FalloutScript
         /// script killed the actor) or it is not known. `weapon` is what the killing blow was struck with, which is told
         /// with the death (the killer may not hold it any more when the death is told).
         bool setDead(FormId actor, bool dead, FormId killer = 0, int limb = -1, FormId weapon = 0);
-        /// Kills the actor as the game's Kill does (KillActor): one that is dead already stays so, one that the host
-        /// lets fall instead of dying (an essential one) falls and does not die, and any other dies. True when this
+        /// Kills the actor as the game's Kill does (KillActor): one that the kill guard keeps is untouched, one that is
+        /// dead already stays so, one that the host lets fall instead of dying (an essential one) falls and does not
+        /// die, and any other dies. True when this
         /// call made the actor dead.
         bool kill(FormId actor, FormId killer = 0);
         /// The part of the body that the killing blow struck, -1 when the actor is alive or none did
@@ -145,6 +177,10 @@ namespace FalloutScript
         /// there, not when the death is told, which may be after the actor was brought back. A revival waits for the
         /// listener of a death in progress, so it comes after the cleanup of the death. Set before scripts run.
         void setDeathListener(std::function<void(FormId)> listener);
+        /// Who is told of each holder whose items this changes, as it changes (the changes map of a save, 0x8457B0).
+        /// It is called with the state locked, so it must not ask the state. Set before scripts run.
+        void setChangeListener(std::function<void(FormId)> listener) { mChangeListener = std::move(listener); }
+
         /// Holds every death and revival back for as long as the returned lock is kept, for a check that must not be
         /// overtaken by one (whether a fight can start, whether a blow can land). The lock may be taken again by the
         /// thread that has it, so the holder can mark a death itself.
@@ -159,6 +195,9 @@ namespace FalloutScript
         void setFallHandler(std::function<bool(FormId)> handler);
         /// Asks the handler; false (the actor dies) when there is none
         bool falls(FormId actor);
+        /// What the host says of an actor that Kill may not touch (FalloutNV.exe 0x8BD700): true when it is
+        /// invulnerable, a ghost or a child. Set before scripts run.
+        void setKillGuard(std::function<bool(FormId)> guard);
         /// Who killed the actor, 0 when it is alive or the killer is not known
         FormId killerOf(FormId actor) const;
 
@@ -209,6 +248,8 @@ namespace FalloutScript
             /// The copies that are below full condition or have mods installed: copyKey -> how many. The rest of the count
             /// is full and has no mods.
             std::map<FormId, std::map<int, int>> mWorn;
+            /// The copies that carry an owner: item -> owner -> how many (stampOwner)
+            std::map<FormId, std::map<FormId, int>> mOwned;
             std::map<FormId, ItemEdit> mItemEdits; // what scripts did until then
             std::map<FormId, int> mFactions; // the same for the factions
             std::map<FormId, int> mFactionEdits; // until then: the rank scripts gave, -1 for out of the faction
@@ -228,6 +269,8 @@ namespace FalloutScript
         void noteChange(FormId holder, FormId item, int count);
         /// The caller holds the lock
         int heldLocked(FormId id, FormId item);
+        /// No more owned copies than `held` (the caller holds the lock)
+        static void trimOwnedLocked(Holder& entry, FormId item, int held);
         /// The caller holds the lock
         int removeLocked(FormId id, FormId item, int count);
         /// Takes `count` copies off the count without asking which: the caller says which stacks it took them from. The
@@ -266,15 +309,18 @@ namespace FalloutScript
         std::vector<Death> mDeaths;
         std::vector<ItemChange> mChanges;
         std::function<void(FormId)> mDeathListener;
+        std::function<void(FormId)> mChangeListener;
         std::function<void(FormId)> mReviveHandler;
         std::function<bool(FormId)> mFallHandler;
+        std::function<bool(FormId)> mKillGuard;
     };
 
     /// Gives the commands about items, deaths and factions to the interpreter: AddItem, RemoveItem, RemoveAllItems, DuplicateAllItems, GetItemCount, GetDead, GetDeadCount, KillActor, AddToFaction,
     /// RemoveFromFaction, SetFactionRank, GetInFaction and GetFactionRank (the commands about the health of a
     /// character are with the actor values). Those that the command table does not have are left out.
     class Interpreter;
-    void addActorCommands(Interpreter& interpreter, ActorState& state);
+    /// An item argument that is a form list stands for its members (`lists`, when given)
+    void addActorCommands(Interpreter& interpreter, ActorState& state, FormLists* lists = nullptr);
 }
 
 #endif

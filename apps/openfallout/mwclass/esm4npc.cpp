@@ -21,6 +21,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
+#include "../mwphysics/actor.hpp"
 #include "../mwphysics/physicssystem.hpp"
 #include "../mwworld/customdata.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -32,16 +33,6 @@
 
 namespace OFClass
 {
-    osg::Vec3f npcBodyHalfExtents(float raceHeight)
-    {
-        // A race that is a quarter as tall, or four times, is the limit of what the data has meant
-        constexpr float sSmallest = 0.25f;
-        constexpr float sLargest = 4.f;
-        const float scale
-            = std::isfinite(raceHeight) && raceHeight > 0.f ? std::clamp(raceHeight, sSmallest, sLargest) : 1.f;
-        return osg::Vec3f(20.f, 20.f, 64.f) * scale;
-    }
-
     std::vector<const ESM4::HeadPart*> expandHeadParts(
         const std::vector<ESM::FormId>& ids, const std::function<const ESM4::HeadPart*(ESM::FormId)>& find)
     {
@@ -332,9 +323,23 @@ namespace OFClass
         return getCustomData(ptr).mRace;
     }
 
+    namespace
+    {
+        /// The sex of the record, or the one SexChange gave the base (NV 0x5C66D6 sets the flag of the base); a look
+        /// that was given (the player's body, the face screen) keeps its own
+        bool femaleOf(const OFWorld::ConstPtr& ptr, const ESM4NpcCustomData& data)
+        {
+            if (!data.mLookGiven)
+                if (const OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
+                    if (const std::optional<bool> given = scripts->femaleGivenToBase(ptr.get<ESM4::Npc>()->mBase->mId))
+                        return *given;
+            return data.mIsFemale;
+        }
+    }
+
     bool ESM4Npc::isFemale(const OFWorld::Ptr& ptr)
     {
-        return getCustomData(ptr).mIsFemale;
+        return femaleOf(ptr, getCustomData(ptr));
     }
 
     bool ESM4Npc::isLookGiven(const OFWorld::Ptr& ptr)
@@ -371,7 +376,7 @@ namespace OFClass
             return {};
         if (data.mTraits->mIsTES4)
             return data.mTraits->mModel.getNormalized();
-        const ESM::Path& raceModel = data.mIsFemale ? data.mRace->mModelFemale : data.mRace->mModelMale;
+        const ESM::Path& raceModel = femaleOf(ptr, data) ? data.mRace->mModelFemale : data.mRace->mModelMale;
         if (!raceModel.empty())
             return raceModel.getNormalized();
         // Fallout: the skeleton is in the record of the character
@@ -383,14 +388,8 @@ namespace OFClass
     void ESM4Npc::insertObjectPhysics(const OFWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
         OFPhysics::PhysicsSystem& physics) const
     {
-        physics.addActorBody(ptr, getBodyHalfExtents(ptr), rotation);
-    }
-
-    osg::Vec3f ESM4Npc::getBodyHalfExtents(const OFWorld::Ptr& ptr)
-    {
-        const ESM4::Race* race = getRace(ptr);
-        const float raceHeight = race == nullptr ? 1.f : (isFemale(ptr) ? race->mHeightFemale : race->mHeightMale);
-        return npcBodyHalfExtents(raceHeight);
+        // The character controller, as the player's (the process tier says whether it moves the character)
+        ESM4Impl::insertCharacterBody(ptr, physics);
     }
 
     std::unique_ptr<OFWorld::Action> ESM4Npc::activate(const OFWorld::Ptr& ptr, const OFWorld::Ptr& actor) const

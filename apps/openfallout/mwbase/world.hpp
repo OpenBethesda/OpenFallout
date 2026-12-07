@@ -5,6 +5,7 @@
 
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string_view>
@@ -282,6 +283,9 @@ namespace OFBase
         virtual void deleteObject(const OFWorld::Ptr& ptr) = 0;
         virtual void undeleteObject(const OFWorld::Ptr& ptr) = 0;
 
+        /// Makes the 3D of an object in the scene again (its base changed what it looks like)
+        virtual void rebuildObject(const OFWorld::Ptr& ptr) = 0;
+
         virtual OFWorld::Ptr moveObject(
             const OFWorld::Ptr& ptr, const osg::Vec3f& position, bool movePhysics = true, bool moveToActive = false)
             = 0;
@@ -368,6 +372,11 @@ namespace OFBase
         virtual bool isUnderwater(const OFWorld::CellStore* cell, const osg::Vec3f& pos) const = 0;
         virtual bool isUnderwater(const OFWorld::ConstPtr& object, const float heightRatio) const = 0;
         virtual bool isOnGround(const OFWorld::Ptr& ptr) const = 0;
+        /// Whether the actor's body touches a surface of the Havok material ELEVATOR (15), none when it touches nothing
+        /// (FalloutNV.exe 0xC6E980 over the controller's contacts, 0xC6EA84)
+        virtual std::optional<bool> touchesElevator(const OFWorld::Ptr& ptr) const = 0;
+        /// The actor's body ran into another actor in its last step of the physics
+        virtual bool touchedActor(const OFWorld::Ptr& ptr) const = 0;
 
         /// The Havok material of what an actor stands on (the index of the executables' tables of the sounds of steps:
         /// 0 stone, 2 dirt, 4 grass, 5 metal, 8 water, 9 wood and so on): that of the collision shape of the object
@@ -511,6 +520,17 @@ namespace OFBase
         /// Return physical or rendering half extents of the given actor.
         virtual osg::Vec3f getHalfExtents(const OFWorld::ConstPtr& actor, bool rendering = false) const = 0;
 
+        /// The radius of the body of an actor's character controller in game units and whether it lies (FalloutNV.exe
+        /// 0xC6E280, bit 1 of [ctrl+0x414]); false when it has none
+        virtual bool getBodyRadius(const OFWorld::ConstPtr& actor, float& radius, bool& lying) const = 0;
+
+        /// The half extents of an actor's door probe in game units (FalloutNV.exe 0x8E4EDB); false when it has none
+        virtual bool getDoorProbe(const OFWorld::ConstPtr& actor, osg::Vec3f& halfExtents) const = 0;
+
+        /// The objects of the collision groups of the mask (OFPhysics::CollisionType) that a box touches
+        virtual std::vector<OFWorld::Ptr> getObjectsInBox(
+            const osg::Vec3f& centre, const osg::Quat& rotation, const osg::Vec3f& halfExtents, int mask) const = 0;
+
         /// Export scene graph to a file and return the filename.
         /// \param ptr object to export scene graph for (if empty, export entire scene graph)
         virtual std::filesystem::path exportSceneGraph(const OFWorld::Ptr& ptr) = 0;
@@ -541,6 +561,24 @@ namespace OFBase
         virtual OFWorld::DateTimeManager* getTimeManager() = 0;
 
         virtual void setActorActive(const OFWorld::Ptr& ptr, bool value) = 0;
+
+        /// The body of an actor that died is moved by the ragdoll of its skeleton file from then on (fallout-rules.md
+        /// A.K3, NV 0x89F780 at 0x89F916). `bones` are the nodes of the body that is drawn, when it is not the actor's
+        /// own animation (the player's body). False when the skeleton has no ragdoll.
+        virtual bool startRagdoll(const OFWorld::Ptr& ptr, const OFRender::Animation* bones = nullptr) = 0;
+        virtual void stopRagdoll(const OFWorld::Ptr& ptr) = 0;
+        virtual bool hasRagdoll(const OFWorld::ConstPtr& ptr) const = 0;
+
+        /// The player's grab with the Z key (fallout-rules.md "Grab"): the key was pressed
+        virtual void pressGrab() = 0;
+        /// One frame of the grab (NV 0x95F6C0, from the player's update at 0x94363C)
+        virtual void updatePlayerGrab() = 0;
+        /// The hold ends (NV 0x961280: an activation of the player, 0x93F94C)
+        virtual void releasePlayerGrab() = 0;
+        /// The jump key was pressed: it lets go of what is held (NV 0x94233C, 0x9474CC)
+        virtual void playerJumpPressed() = 0;
+        /// Whether the mass the player holds is too much to run with (NV 0x941B31)
+        virtual bool playerGrabBlocksRunning() = 0;
     };
 }
 

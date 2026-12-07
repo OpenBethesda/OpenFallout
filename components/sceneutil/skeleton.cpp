@@ -132,6 +132,7 @@ namespace SceneUtil
     {
         if (nv.getVisitorType() == osg::NodeVisitor::UPDATE_VISITOR)
         {
+            mLastUpdateNumber = nv.getTraversalNumber(); // the cull of the same frame comes after it
             if (mActive == Inactive && mLastFrameNumber != 0)
                 return;
             if (mActive == SemiActive && mLastFrameNumber != 0 && mLastCullFrameNumber + 3 <= nv.getTraversalNumber())

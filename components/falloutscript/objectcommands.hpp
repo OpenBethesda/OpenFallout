@@ -20,6 +20,13 @@ namespace FalloutScript
         virtual bool isDisabled(FormId reference) = 0;
         /// Enables or disables the reference. A reference that is not in a loaded cell keeps the state until it is.
         virtual void setDisabled(FormId reference, bool disabled) = 0;
+        /// MarkForDelete (FalloutNV.exe 0x5D8E20): the reference is deleted (flag 0x20, 0x484530), not disabled; one
+        /// made while the game runs (no file holds it, 0x484E60) is also queued, and destroyed in the next frame
+        /// (0x5AA720); the player and a reference already deleted are left alone
+        virtual void markForDelete(FormId reference) = 0;
+        /// Whether the reference has an enable parent (extra data 0x37, FalloutNV.exe 0x56A9F0), which Enable and
+        /// Disable refuse
+        virtual bool hasEnableParent(FormId /*reference*/) { return false; }
         /// The distance in game units between two references, false when it can not be told (one of them is not in a
         /// loaded cell, or they are in different spaces)
         virtual bool distance(FormId first, FormId second, double& result) = 0;
@@ -53,9 +60,10 @@ namespace FalloutScript
         /// The kind of use of the furniture that the actor uses, the number the entry of its marker has: 1 to 9
         /// sleeping, 10 to 20 sitting, more is leaning or standing at it. 0 when the actor uses none.
         virtual int currentFurnitureKind(FormId /*actor*/) { return 0; }
-        /// Makes `count` objects of the base form next to the reference, `distance` units from it in the direction (0
-        /// in front of it, 1 behind, 2 to its left, 3 to its right), and tells the reference of the first. 0 when
-        /// nothing is made.
+        /// Makes `count` objects of the base form by the reference, as the placer of NV 0x5C4B30 does (none for a count
+        /// below 1; a leveled list of characters or creatures gives what it rolls at the centre): the first, the tenth
+        /// and so on at the reference, the others around a point `distance` units from it in the direction (0 in front
+        /// of it, 1 behind, 2 and 3 to its sides). Tells the reference of the last one made; 0 when nothing is made.
         virtual FormId placeAtMe(
             FormId /*reference*/, FormId /*base*/, int /*count*/, double /*distance*/, int /*direction*/)
         {

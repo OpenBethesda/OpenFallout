@@ -192,6 +192,12 @@ namespace OFRender
                 }
             }
 
+            if (newState.mBlendSeconds)
+            {
+                mEasingFn = &Easings::linear;
+                mBlendDuration = *newState.mBlendSeconds;
+            }
+
             mAnimBlendRules = blendRules;
             mKeyframeTrack = kft;
             mAnimState = newState;

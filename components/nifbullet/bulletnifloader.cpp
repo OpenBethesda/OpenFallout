@@ -625,6 +625,8 @@ namespace NifBullet
                         failure = convertHavokShape(body->mShape.get(), bodyTransform, pieces);
                         if (failure.empty())
                         {
+                            // 0xC6E9BE: the layer of the body's filter ([root+0x1C] & 0x7F)
+                            setContactMaterials(body->mShape.get(), body->mHavokFilter.mLayer & 0x7F, pieces);
                             // What a foot comes down on: the material of the first solid body that has one
                             if (mShape->mHavokMaterial < 0)
                                 if (const auto material = havokMaterialOf(body->mShape.get()))
