@@ -11,6 +11,7 @@
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadrace.hpp>
 #include <components/esm4/loadweap.hpp>
+#include <components/esm4/packageschedule.hpp>
 #include <components/falloutscript/actors.hpp>
 #include <components/falloutscript/actorvalues.hpp>
 #include <components/falloutscript/combatcommands.hpp>
@@ -250,6 +251,11 @@ namespace OFScript
         // and it does while someone minds it in a place that is not its own. The trespass that the law keeps is that of
         // the watchers (the characters that warn), which are not the trespassers.
         return actor != 0 && actor == mHost.mPlayer && mLaw.anyTrespass();
+    }
+
+    bool LawGlue::onGuardPackage(FormId actor)
+    {
+        return actor != 0 && mHost.currentPackageType(actor) == ESM4::Package_Guard;
     }
 
     std::vector<FalloutScript::Witness> LawGlue::gather(FormId victim)

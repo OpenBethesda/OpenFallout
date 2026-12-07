@@ -1051,8 +1051,14 @@ namespace FalloutScript
         interpreter.setHandler("GetActorCrimePlayerEnemy", [&law](CallContext& call) {
             return call.mReference != 0 && law.crimeListed(call.mReference) ? 1.0 : 0.0;
         });
-        interpreter.setHandler("GetTrespassWarningLevel", [&law](CallContext& call) {
-            return call.mReference != 0 ? static_cast<double>(law.trespassLevel(call.mReference)) : -1.0;
+        // 0x5A1770 by the type of the current package: the trespass package (0x17) gives its warnings, a Guard package
+        // (0xE) the Guard's (none before its first warning), anything else -1
+        interpreter.setHandler("GetTrespassWarningLevel", [&law, &world](CallContext& call) {
+            if (call.mReference == 0)
+                return -1.0;
+            if (law.trespassing(call.mReference))
+                return static_cast<double>(law.trespassLevel(call.mReference));
+            return world.onGuardPackage(call.mReference) ? 0.0 : -1.0;
         });
         interpreter.setHandler("IsTrespassing", [&world](CallContext& call) {
             return call.mReference != 0 && world.trespassingNow(call.mReference) ? 1.0 : 0.0;

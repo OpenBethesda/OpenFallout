@@ -493,6 +493,10 @@ namespace FalloutScript
         virtual bool detected(FormId actor) = 0;
         /// Whether the character has noticed that the player trespasses (0x5A1900)
         virtual bool trespassingNow(FormId actor) = 0;
+        /// Whether the character's current package is a Guard package (type 14). GetTrespassWarningLevel then gives the
+        /// Guard's count of warnings ([GuardActorPackageData+0xC], 0x5A1770), which is 0 until the Guard's first
+        /// warning (its detection-driven warnings come with #293).
+        virtual bool onGuardPackage(FormId /*actor*/) { return false; }
         /// The characters that notice the player and answer an alarm that the caller sounds (those of the caller's factions,
         /// or the character named)
         virtual std::vector<Witness> responders(FormId caller, FormId subject) = 0;

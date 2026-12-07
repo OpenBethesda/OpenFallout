@@ -84,6 +84,7 @@ namespace OFScript
         bool alarmed(FalloutScript::FormId actor) override;
         bool detected(FalloutScript::FormId actor) override;
         bool trespassingNow(FalloutScript::FormId actor) override;
+        bool onGuardPackage(FalloutScript::FormId actor) override;
         std::vector<FalloutScript::Witness> responders(FalloutScript::FormId caller, FalloutScript::FormId subject) override;
         std::vector<FalloutScript::Witness> watchers(FalloutScript::FormId victim) override;
         void carryOut(const FalloutScript::Outcome& outcome, FalloutScript::FormId victim) override;
