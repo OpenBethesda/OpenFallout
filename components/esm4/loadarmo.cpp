@@ -240,6 +240,14 @@ void ESM4::Armor::load(ESM4::Reader& reader)
                 else
                     reader.skipSubRecordData();
                 break;
+            case ESM::fourCC("DEST"):
+            case ESM::fourCC("DSTD"):
+            case ESM::fourCC("DMDL"):
+            case ESM::fourCC("DMDT"):
+            case ESM::fourCC("DMDS"):
+            case ESM::fourCC("DSTF"): // Destructible: health, stages and their models
+                readDestructionSubRecord(reader, mDestruction);
+                break;
             case ESM::fourCC("MODT"):
             case ESM::fourCC("MO2B"):
             case ESM::fourCC("MO3B"):
@@ -265,14 +273,8 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("MO3S"): // FO3
             case ESM::fourCC("BNAM"): // FONV
             case ESM::fourCC("DAMC"): // Destructible
-            case ESM::fourCC("DEST"):
             case ESM::fourCC("DMDC"):
-            case ESM::fourCC("DMDL"):
-            case ESM::fourCC("DMDT"):
-            case ESM::fourCC("DMDS"):
             case ESM::fourCC("DSTA"):
-            case ESM::fourCC("DSTD"):
-            case ESM::fourCC("DSTF"): // Destructible end
             case ESM::fourCC("APPR"): // FO4
             case ESM::fourCC("DAMA"): // FO4
             case ESM::fourCC("FNAM"): // FO4

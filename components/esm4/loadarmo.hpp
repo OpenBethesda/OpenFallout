@@ -35,6 +35,7 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "destruction.hpp"
 #include "objectbounds.hpp"
 
 namespace ESM4
@@ -205,6 +206,8 @@ namespace ESM4
         float mRating = 0.f;
         std::uint16_t mDnamFlags = 0;
         float mDamageThreshold = 0.f;
+
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

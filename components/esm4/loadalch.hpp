@@ -38,6 +38,7 @@
 
 #include "effect.hpp" // FormId, ScriptEffect
 
+#include "destruction.hpp"
 #include "objectbounds.hpp"
 
 namespace ESM4
@@ -84,6 +85,8 @@ namespace ESM4
         Data mData;
         EnchantedItem mItem;
         std::vector<EffectEntry> mEffects; // EFID, EFIT and the conditions of each effect (CTDA)
+
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

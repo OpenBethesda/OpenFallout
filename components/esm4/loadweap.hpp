@@ -35,6 +35,7 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "destruction.hpp"
 #include "objectbounds.hpp"
 
 namespace ESM4
@@ -252,6 +253,8 @@ namespace ESM4
         std::uint32_t mSoundLevel = 0; // VNAM
         // WNAM, the static object whose model the player sees in hand (Fallout 3 and New Vegas)
         ESM::FormId mFirstPersonObject;
+
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

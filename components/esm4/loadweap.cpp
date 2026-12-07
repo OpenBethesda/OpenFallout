@@ -363,15 +363,17 @@ void ESM4::Weapon::load(ESM4::Reader& reader)
             case ESM::fourCC("MO3S"): // FO3
             case ESM::fourCC("MODD"): // FO3
                                       // case ESM::fourCC("MOSD"): // FO3
-            case ESM::fourCC("DAMC"): // Destructible
             case ESM::fourCC("DEST"):
-            case ESM::fourCC("DMDC"):
+            case ESM::fourCC("DSTD"):
             case ESM::fourCC("DMDL"):
             case ESM::fourCC("DMDT"):
             case ESM::fourCC("DMDS"):
+            case ESM::fourCC("DSTF"): // Destructible: health, stages and their models
+                readDestructionSubRecord(reader, mDestruction);
+                break;
+            case ESM::fourCC("DAMC"): // Destructible
+            case ESM::fourCC("DMDC"):
             case ESM::fourCC("DSTA"):
-            case ESM::fourCC("DSTD"):
-            case ESM::fourCC("DSTF"): // Destructible end
             case ESM::fourCC("VANM"): // FONV
             case ESM::fourCC("MWD1"): // FONV
             case ESM::fourCC("MWD2"): // FONV
