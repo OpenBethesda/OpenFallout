@@ -5,6 +5,7 @@
 
 #include "actors.hpp"
 #include "arguments.hpp"
+#include "formlists.hpp"
 #include "wear.hpp"
 
 namespace FalloutScript
@@ -539,6 +540,30 @@ namespace FalloutScript
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mThreshold; });
     }
 
+    int Equipment::upperBodyClass(FormId actor)
+    {
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const std::uint8_t heavy = provider && provider().mFallout3 ? 0x80 : 0x88;
+        // The one worn entry that covers biped slot 2 (0x4C8C10), which must be armor (type 0x18, 0x5A2D70)
+        for (const WornPiece& piece : wornArmor(actor))
+        {
+            ItemInfo info;
+            if (mRecords.itemInfo(piece.mItem, info) && (info.mSlots & BipedSlot::upperBody) != 0)
+                return info.mKind != ItemKind::Armor ? 0 : (info.mGeneralFlags & heavy) != 0 ? 2 : 1;
+        }
+        return 0;
+    }
+
+    void Equipment::tellWorn(FormId actor, FormId item, bool equipped)
+    {
+        if (actor != 0 && actor == mPlayer && mWornNotice)
+            mWornNotice(item, equipped);
+    }
+
     double Equipment::upperBodyRating(FormId actor)
     {
         return sumOfWornArmor(
@@ -653,7 +678,7 @@ namespace FalloutScript
         return mPowerArmorTraining;
     }
 
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment)
+    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists)
     {
         // RemoveAllItems target, retain ownership, hide the notice (NV 0x5B5690); no result
         interpreter.setHandler("RemoveAllItems", [&equipment](CallContext& call) {
@@ -667,12 +692,25 @@ namespace FalloutScript
             equipment.setPowerArmorTraining(intArgument(call, 0) != 0);
             return 0.0;
         });
+        // NV 0x5D0060: an item that is worn already is not put on again (0x5D0199); the player is told "<name> was
+        // equipped." whatever came of it, unless the third argument is not 0 (0x5D0215 to 0x5D0286)
         interpreter.setHandler("EquipItem", [&equipment](CallContext& call) {
-            equipment.equip(call.mReference, formArgument(call, 0));
+            const FormId item = formArgument(call, 0);
+            if (call.mReference == 0 || item == 0)
+                return 0.0;
+            if (!equipment.isEquipped(call.mReference, item))
+                equipment.equip(call.mReference, item);
+            if (intArgument(call, 2) == 0)
+                equipment.tellWorn(call.mReference, item, true);
             return 0.0;
         });
+        // NV 0x5D0300: only an item that is worn is taken off (0x5D03EA), and only then is the player told "<name> was
+        // unequipped.", unless the third argument is not 0 (0x5D0422 to 0x5D046D)
         interpreter.setHandler("UnequipItem", [&equipment](CallContext& call) {
-            equipment.unequip(call.mReference, formArgument(call, 0));
+            const FormId item = formArgument(call, 0);
+            if (call.mReference != 0 && item != 0 && equipment.unequip(call.mReference, item)
+                && intArgument(call, 2) == 0)
+                equipment.tellWorn(call.mReference, item, false);
             return 0.0;
         });
         // The health that a command gives an item is a fraction of the most it has (the name says percent; the executable
@@ -698,8 +736,18 @@ namespace FalloutScript
                 equipment.modWeaponPercent(call.mReference, percent);
             return 0.0;
         });
-        interpreter.setHandler("GetEquipped", [&equipment](CallContext& call) {
-            return call.mReference != 0 && equipment.isEquipped(call.mReference, formArgument(call, 0)) ? 1.0 : 0.0;
+        // NV 0x59DA90: a form list (type 0x55) is worn when any of its forms is, one level down (0x59DB13 to 0x59DB93)
+        interpreter.setHandler("GetEquipped", [&equipment, lists](CallContext& call) {
+            const FormId form = formArgument(call, 0);
+            if (call.mReference == 0 || form == 0)
+                return 0.0;
+            std::vector<FormId> members;
+            if (lists == nullptr || !lists->members(form, members))
+                members.assign(1, form);
+            for (const FormId member : members)
+                if (equipment.isEquipped(call.mReference, member))
+                    return 1.0;
+            return 0.0;
         });
         interpreter.setHandler("IsWeaponOut", [&equipment](CallContext& call) {
             return call.mReference != 0 && equipment.weaponDrawn(call.mReference) ? 1.0 : 0.0;
@@ -711,7 +759,7 @@ namespace FalloutScript
             return call.mReference != 0 ? equipment.armorRating(call.mReference) : 0.0;
         });
         interpreter.setHandler("GetArmorRatingUpperBody", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.upperBodyRating(call.mReference) : 0.0;
+            return call.mReference != 0 ? static_cast<double>(equipment.upperBodyClass(call.mReference)) : 0.0;
         });
     }
 }

@@ -15,6 +15,7 @@
 
 namespace FalloutScript
 {
+    class FormLists;
     class ActorState;
     class Interpreter;
 
@@ -49,6 +50,8 @@ namespace FalloutScript
         bool mNonPlayable = false;
         /// The record's quest item flag 0x400 (NV vfunc 0x94, 0x401190)
         bool mQuestItem = false;
+        /// Armor: the general flags byte of its record (BMDT, NV item+0x70 byte 8)
+        std::uint8_t mGeneralFlags = 0;
     };
 
     /// The biped flags that armor covers a body part with that the rest of this component has to know by name
@@ -142,6 +145,13 @@ namespace FalloutScript
         {
             mItemAdded = std::move(listener);
         }
+        /// What EquipItem and UnequipItem tell the player about the item ("... was equipped.", "... was unequipped.")
+        void setWornNoticeListener(std::function<void(FormId item, bool equipped)> listener)
+        {
+            mWornNotice = std::move(listener);
+        }
+        /// Tells the listener of the notices, when the actor is the player
+        void tellWorn(FormId actor, FormId item, bool equipped);
 
         /// Puts the item on. A weapon takes the place of the weapon held, armor the place of the armor that covers
         /// any of the same body parts, and ammunition the place of the ammunition chosen. `condition` says which copy of
@@ -218,6 +228,9 @@ namespace FalloutScript
         double armorRating(FormId actor);
         double damageThreshold(FormId actor);
         double upperBodyRating(FormId actor);
+        /// GetArmorRatingUpperBody (NV 0x5A2CE0): 0 when no armor is worn on the upper body, 2 when it has the general
+        /// flag 0x80 or 0x08 (NV 0x514410; Fallout 3 0x4B4F80 only 0x80), else 1
+        int upperBodyClass(FormId actor);
 
         /// Whether the weapon is out of its holster
         bool weaponDrawn(FormId actor);
@@ -289,6 +302,7 @@ namespace FalloutScript
         bool mPowerArmorTraining = false;
         std::function<void()> mPowerArmorRefused;
         std::function<void(FormId, int)> mItemAdded;
+        std::function<void(FormId, bool)> mWornNotice;
         std::function<FormId(FormId)> mStampOwnerOf;
         std::function<FormId()> mPlayerBase;
         mutable std::mutex mMutex;
@@ -301,8 +315,8 @@ namespace FalloutScript
 
     /// Gives the commands about what characters hold and wear to the interpreter: EquipItem, UnequipItem, GetEquipped,
     /// IsWeaponOut, GetWeaponAnimType, GetArmorRating and GetArmorRatingUpperBody. Those that the command table does
-    /// not have are left out.
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment);
+    /// not have are left out. GetEquipped takes a form list when the lists are given.
+    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr);
 }
 
 #endif

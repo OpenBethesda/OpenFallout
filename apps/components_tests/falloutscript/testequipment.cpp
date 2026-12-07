@@ -722,6 +722,10 @@ namespace
             .variable(2, integerVariable, "pistolAfter")
             .variable(3, integerVariable, "rifleOn")
             .variable(4, integerVariable, "rifleAfter");
+        setup.mSetup.mEquipment.setPlayer(guard);
+        std::vector<std::pair<FormId, bool>> told;
+        setup.mSetup.mEquipment.setWornNoticeListener(
+            [&told](FormId item, bool equipped) { told.emplace_back(item, equipped); });
 
         setup.run(builder);
 
@@ -730,6 +734,28 @@ namespace
         EXPECT_EQ(setup.variable(3), 1);
         EXPECT_EQ(setup.variable(4), 0);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
+        // NV 0x5D0215, 0x5D0422: the player hears of each equip and of the take-off of what was worn
+        EXPECT_THAT(told, ElementsAre(std::pair{ pistol, true }, std::pair{ rifle, true }, std::pair{ rifle, false }));
+    }
+
+    // NV 0x5A2CE0 with 0x514410; Fallout 3 0x4B4F80
+    TEST(FalloutScriptEquipmentTest, the_upper_body_class_is_0_1_or_2_by_the_general_flags_of_the_armor_on_it)
+    {
+        Wardrobe setup;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 0);
+        setup.mEquipment.equip(guard, helmet);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 0);
+        setup.mEquipment.equip(guard, vest);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x80;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x08;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
+
+        FalloutScript::Wear::Settings fallout3;
+        fallout3.mFallout3 = true;
+        setup.mEquipment.setWearSettings([&fallout3]() -> const FalloutScript::Wear::Settings& { return fallout3; });
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
     }
 
     TEST(FalloutScriptEquipmentWearTest, an_item_that_is_on_loses_health_a_fraction_of_a_tenth_at_a_time)

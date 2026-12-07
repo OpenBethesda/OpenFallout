@@ -290,7 +290,7 @@ namespace OFScript
         FalloutScript::addMessageCommands(mInterpreter, *this);
         FalloutScript::addPlayerControlCommands(mInterpreter, *this);
         FalloutScript::addActorCommands(mInterpreter, mActors, &mFormLists);
-        FalloutScript::addEquipmentCommands(mInterpreter, mEquipment);
+        FalloutScript::addEquipmentCommands(mInterpreter, mEquipment, &mFormLists);
         mEquipment.setWearListener([this](FalloutScript::FormId holder, FalloutScript::FormId item, int before,
                                        int after) { itemWorn(holder, item, before, after); });
         mEquipment.setWearSettings([this]() -> const FalloutScript::Wear::Settings& { return wearSettings(); });
@@ -310,6 +310,13 @@ namespace OFScript
             const std::string name = itemName(item);
             tellPlayer(count > 1 ? std::to_string(count) + " " + name + gameSettingText("sPlural") + " " + word
                                  : name + " " + word);
+        });
+        // NV 0x5D0237 / 0x5D0447: "%s %s." of the item's name and sEquipItemOnPlayer or sUnequipItemOnPlayer, with the
+        // neutral Vault Boy for 2 seconds
+        mEquipment.setWornNoticeListener([this](FalloutScript::FormId item, bool equipped) {
+            mHudMessages.push(
+                itemName(item) + " " + gameSettingText(equipped ? "sEquipItemOnPlayer" : "sUnequipItemOnPlayer") + ".",
+                "Interface\\Icons\\Message Icons\\glow_message_vaultboy_neutral.dds", 2.f, 0, {});
         });
         mEquipment.setPowerArmorRefusedListener([this] {
             const std::string text = gameSettingText("sCantEquipPowerArmor");
@@ -2733,6 +2740,7 @@ namespace OFScript
             info.mSlots = armor->mArmorFlags;
             info.mPowerArmor = (armor->mGeneralFlags & ESM4::Armor::FO3_PowerArmor) != 0;
             info.mNonPlayable = (armor->mGeneralFlags & ESM4::Armor::FO3_NonPlayable) != 0;
+            info.mGeneralFlags = static_cast<std::uint8_t>(armor->mGeneralFlags);
             // The rating of a piece is a whole number: the executables cut the fraction off (a rating of 45.5 is 45)
             info.mRating = armor->mHasRating ? std::trunc(armor->mRating) : 0.0;
             info.mThreshold = armor->mDamageThreshold;
