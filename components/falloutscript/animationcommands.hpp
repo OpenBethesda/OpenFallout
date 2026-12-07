@@ -32,9 +32,8 @@ namespace FalloutScript
         virtual bool playIdle(FormId reference, std::string_view name, FormId idle) = 0;
         /// Gives the shape of the model of the reference named so (the name of its node in the file, as
         /// "PipBoyCard01:0") the picture of the file under `textures`, written as the scripts write it: no folder of
-        /// textures, no extension. The model keeps it for as long as the reference does, also when the reference is not
-        /// in the world yet (a card that is switched on afterwards) or its model is made again. Always true for a
-        /// reference that is known: the model may not be there to show it yet.
+        /// textures, no extension. Only the model the reference has now gets it, once: nothing is kept for a model
+        /// that is made later (NV 0x5CF860). True for a known reference, also when it has no model or no such shape.
         virtual bool swapTexture(FormId reference, std::string_view shape, std::string_view texture) = 0;
     };
 

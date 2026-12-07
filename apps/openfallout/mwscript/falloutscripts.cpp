@@ -983,10 +983,6 @@ namespace OFScript
         mSwitches.clear();
         mWorldState.clear();
         mMagic.clear();
-        {
-            const std::lock_guard lock(mTextureSwapMutex);
-            mTextureSwaps.clear();
-        }
         // The needs of the hardcore mode count from the game that is loaded or started, not from the one that is left:
         // the days between two saves are not time the player lived through
         mHardcore.clear();
@@ -1146,9 +1142,6 @@ namespace OFScript
             // A menu is open: the scripts that wait for one, or are to go on while it is open, have their MenuMode
             // blocks run in place of GameMode
             mObjects.setSecondsPassed(frametime);
-            // A picture that a script swapped is shown while the menu is open (a conversation is one: the doctor shows
-            // his card while he asks what you see)
-            updateTextureSwaps();
             // What the blocks of the menu did to the items is told while it is open, not when it is closed
             raiseItemEvents();
             updateProgress(0);
@@ -1183,7 +1176,6 @@ namespace OFScript
         updateExplosives(frametime);
         updateDoors();
         applyPlayerStance();
-        updateTextureSwaps();
         // What the items did since the last frame is told before any block of this frame runs, so that an AddItem or
         // EquipItem of a trigger block is told in the next frame
         raiseItemEvents();
@@ -6164,97 +6156,44 @@ namespace OFScript
     {
         if (reference == 0 || shape.empty() || texture.empty())
             return false;
-        // The shape is found by its name, which the optimizer takes from a shape it merges into another: the model
-        // of this object is loaded with its shapes apart from now on (one that is in the scene already is as it is,
-        // the cards of the doctor are put there when they are enabled)
+        // NV 0x5CF860: the picture goes to the 3D the reference has when the command runs (vf 0x1D0, none: nothing,
+        // 0x5CF9C7) and nothing is kept (no extra data or record is written): a model made again shows its own picture
         const OFWorld::Ptr ptr = findReference(reference);
-        Resource::ResourceSystem* resources = OFBase::Environment::get().getResourceSystem();
-        if (!ptr.isEmpty() && resources != nullptr)
-        {
-            const VFS::Path::Normalized model = ptr.getClass().getCorrectedModel(ptr);
-            if (!model.value().empty())
-                resources->getSceneManager()->keepShapesOf(model);
-        }
-        const std::lock_guard lock(mTextureSwapMutex);
-        std::vector<TextureSwap>& swaps = mTextureSwaps[reference];
-        // A shape has one picture: the one that was told last
-        const auto same = std::find_if(swaps.begin(), swaps.end(),
-            [shape](const TextureSwap& swap) { return Misc::StringUtils::ciEqual(swap.mShape, shape); });
-        if (same != swaps.end())
-        {
-            same->mTexture = std::string(texture);
-            same->mGivenTo = nullptr;
-        }
-        else
-            swaps.push_back({ std::string(shape), std::string(texture), nullptr, {} });
-        return true;
-    }
-
-    void FalloutScripts::updateTextureSwaps()
-    {
-        std::vector<std::pair<FalloutScript::FormId, std::vector<TextureSwap>>> todo;
-        {
-            const std::lock_guard lock(mTextureSwapMutex);
-            for (const auto& [reference, swaps] : mTextureSwaps)
-                todo.emplace_back(reference, swaps);
-        }
-        if (todo.empty())
-            return;
+        if (ptr.isEmpty() || !ptr.isInCell() || ptr.getRefData().getBaseNode() == nullptr)
+            return true;
+        // The shape is found by its name, which the optimizer takes from a shape it merges into another: the model
+        // of this object is loaded with its shapes apart from now on
         Resource::ResourceSystem* resources = OFBase::Environment::get().getResourceSystem();
         if (resources == nullptr)
-            return;
-        for (auto& [reference, swaps] : todo)
-        {
-            const OFWorld::Ptr ptr = findReference(reference);
-            if (ptr.isEmpty() || !ptr.isInCell())
-                continue;
-            osg::Node* model = ptr.getRefData().getBaseNode();
-            if (model == nullptr)
-                continue;
-            for (TextureSwap& swap : swaps)
+            return true;
+        const VFS::Path::Normalized model = ptr.getClass().getCorrectedModel(ptr);
+        if (!model.value().empty())
+            resources->getSceneManager()->keepShapesOf(model);
+        osg::observer_ptr<osg::Node> root = ptr.getRefData().getBaseNode();
+        runOnMainThread([root, reference, shape = std::string(shape), texture = std::string(texture)] {
+            osg::ref_ptr<osg::Node> node;
+            Resource::ResourceSystem* resources = OFBase::Environment::get().getResourceSystem();
+            if (!root.lock(node) || resources == nullptr)
+                return;
+            // "Textures\%s.dds" (0x103BB0C, 0x5CFA69)
+            const std::string name = FalloutScript::textureFileName(texture);
+            const VFS::Path::Normalized path
+                = Misc::ResourceHelpers::correctTexturePath(VFS::Path::toNormalized(name), *resources->getVFS());
+            osg::ref_ptr<osg::Image> image;
+            if (resources->getVFS()->exists(path))
+                image = resources->getImageManager()->getImage(path);
+            if (image == nullptr)
             {
-                // The model has this picture already (the same node, the same file)
-                if (swap.mGivenTo.get() == model && swap.mGiven == swap.mTexture)
-                    continue;
-                // A script names a picture with no extension (the cards of the doctor): it is a DDS file, which the
-                // helper only looks for when it is asked to change an extension
-                const std::string name = FalloutScript::textureFileName(swap.mTexture);
-                const VFS::Path::Normalized path
-                    = Misc::ResourceHelpers::correctTexturePath(VFS::Path::toNormalized(name), *resources->getVFS());
-                osg::ref_ptr<osg::Image> image;
-                if (resources->getVFS()->exists(path))
-                    image = resources->getImageManager()->getImage(path);
-                if (image == nullptr)
-                {
-                    Log(Debug::Warning) << "SwapTexture: the picture " << path << " for " << swap.mShape << " of "
-                                        << FalloutScript::hex(reference) << " cannot be read";
-                    // Not asked again until the script names another
-                    swap.mGivenTo = model;
-                    swap.mGiven = swap.mTexture;
-                }
-                else
-                {
-                    const std::size_t changed = OFRender::replaceDiffuseMapOfShape(*model, swap.mShape, image);
-                    // A swap that changes no shape is a fault in the data or in the model: told as a warning
-                    Log(changed == 0 ? Debug::Warning : Debug::Info)
-                        << "SwapTexture: " << FalloutScript::hex(reference) << " shows " << path << " on "
-                        << swap.mShape << " (" << changed << " shapes)";
-                    swap.mGivenTo = model;
-                    swap.mGiven = swap.mTexture;
-                }
-                // What was given is kept with the swap, unless a script named another meanwhile
-                const std::lock_guard lock(mTextureSwapMutex);
-                const auto stored = mTextureSwaps.find(reference);
-                if (stored == mTextureSwaps.end())
-                    continue;
-                for (TextureSwap& kept : stored->second)
-                    if (Misc::StringUtils::ciEqual(kept.mShape, swap.mShape) && kept.mTexture == swap.mTexture)
-                    {
-                        kept.mGivenTo = swap.mGivenTo;
-                        kept.mGiven = swap.mGiven;
-                    }
+                Log(Debug::Warning) << "SwapTexture: the picture " << path << " for " << shape << " of "
+                                    << FalloutScript::hex(reference) << " cannot be read";
+                return;
             }
-        }
+            // No node of that name (0x5CFA2E): nothing
+            const std::size_t changed = OFRender::replaceDiffuseMapOfShape(*node, shape, image);
+            Log(Debug::Info) << "SwapTexture: " << FalloutScript::hex(reference) << " shows " << path << " on " << shape
+                             << " (" << changed << " shapes)";
+        });
+        return true;
     }
 
     bool FalloutScripts::isGroupPlaying(FalloutScript::FormId reference, std::string_view group)

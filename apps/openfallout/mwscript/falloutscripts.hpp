@@ -2496,10 +2496,6 @@ namespace OFScript
         bool isGroupPlaying(FalloutScript::FormId reference, std::string_view group) override;
         bool playIdle(FalloutScript::FormId reference, std::string_view name, FalloutScript::FormId idle) override;
         bool swapTexture(FalloutScript::FormId reference, std::string_view shape, std::string_view texture) override;
-        /// Gives the models of the references that scripts swapped a texture of the pictures they were told to show:
-        /// once a model is there (a card that is switched on later, a cell that was loaded again), on the thread of
-        /// the frame
-        void updateTextureSwaps();
         /// The commands about the world (falloutworld.cpp): the maths, the sky, the cells and the odd corners
         void installWorldRules();
         void updateWorldRules(float frametime);
@@ -3899,17 +3895,6 @@ namespace OFScript
         FalloutScript::OpenStates mOpenStates;
         /// The doors that are open or on the way to be closed: their collision is away until they are closed
         std::set<FalloutScript::FormId> mDoorsWithoutCollision;
-        /// The shapes that scripts swapped the picture of, for each reference (SwapTextureOnRef), in the order they
-        /// were told, with the model they were last given to
-        struct TextureSwap
-        {
-            std::string mShape;
-            std::string mTexture;
-            osg::observer_ptr<osg::Node> mGivenTo;
-            std::string mGiven;
-        };
-        std::mutex mTextureSwapMutex;
-        std::map<FalloutScript::FormId, std::vector<TextureSwap>> mTextureSwaps;
         /// The blows are rolled for from any thread
         std::mutex mCombatRandomMutex;
         std::mt19937 mCombatRandom;
