@@ -792,6 +792,12 @@ namespace
         // An object without a block for it keeps one too
         setup.mObjects.trigger(otherCrate, BlockType::OnActivate, player);
         EXPECT_EQ(setup.mObjects.actionRefOf(otherCrate), player);
+        // A trigger's leave writes it (0x62C955, 0x62D2C8) and its ongoing event does not (0x62CFB4)
+        setup.mObjects.trigger(otherCrate, BlockType::OnTriggerLeave, crate);
+        EXPECT_EQ(setup.mObjects.actionRefOf(otherCrate), crate);
+        setup.mObjects.trigger(otherCrate, BlockType::OnTrigger, player);
+        EXPECT_EQ(setup.mObjects.actionRefOf(otherCrate), crate);
+        setup.mObjects.trigger(otherCrate, BlockType::OnActivate, player);
         setup.mObjects.trigger(crate, BlockType::OnActivate, player);
         setup.mObjects.trigger(crate, BlockType::OnHit, otherCrate);
         setup.mObjects.setLoaded(crate, true);

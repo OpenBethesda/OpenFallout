@@ -42,8 +42,9 @@ namespace FalloutScript
             return static_cast<float>(degrees * 0.01745329238474369);
         }
 
-        /// The heading of a character into [0, 2 pi) as 0x4b1480 does it: fmod by the float 2 pi (0x101ff50), after
-        /// adding it once to a negative angle
+        /// The heading of a character as 0x4b1480 does it: fmod by the float 2 pi (0x101ff50, through the C fmod
+        /// 0xEC9130 at 0x4B1536), after adding it once to a negative angle. fmod keeps the sign, so an angle below
+        /// -2 pi stays negative (SetAngle Z -450 reads back -90); the rest lands in [0, 2 pi).
         double wrappedHeading(double radians)
         {
             constexpr float turn = 6.2831854820251465f;

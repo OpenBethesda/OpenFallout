@@ -144,10 +144,13 @@ namespace FalloutScript
     bool ObjectScripts::trigger(
         FormId reference, std::uint16_t blockType, FormId actionReference, const BlockFilter& filter)
     {
-        // Activation (0x573541) and going into a trigger (EnterTrigger, 0x5D8D8B) store the action reference on the
-        // object, whether it has a block for them or not; setting none takes it away (0x41B4C6). Open: which events
-        // the trigger-volume writers 0x62C955 and 0x62D2C8 serve
-        if (blockType == BlockType::OnActivate || blockType == BlockType::OnTriggerEnter)
+        // Activation (0x573541), going into a trigger (EnterTrigger, 0x5D8D8B) and the trigger volume's enter and leave
+        // events store the action reference on the object, whether it has a block for them or not; setting none takes
+        // it away (0x41B4C6). The volume writes it at 0x62D2C8 for the event 0x20000000 (an entry in state 1) or
+        // 0x40000000 (0x62D216-0x62D228) and at 0x62C955 for 0x40000000; the 0x10000000 events of those who stay
+        // (0x62CFB4, 0x62D1D5) write nothing, so OnTrigger reads the last one stored
+        if (blockType == BlockType::OnActivate || blockType == BlockType::OnTriggerEnter
+            || blockType == BlockType::OnTriggerLeave)
         {
             if (actionReference != 0)
                 mActionRefs[reference] = actionReference;

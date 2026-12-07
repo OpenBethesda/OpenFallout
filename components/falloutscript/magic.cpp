@@ -377,6 +377,14 @@ namespace FalloutScript
             }
         }
         askAgain(due);
+        // What the Start of a script casts in this step is new: the step's time has passed before it (the host has
+        // already counted it for ItemUse), so it is not aged or updated until the next step
+        std::set<EffectId> before;
+        {
+            const std::lock_guard lock(mMutex);
+            for (const Running& running : mRunning)
+                before.insert(running.mId);
+        }
         settle(seconds > 0);
         ScriptRunner scripts;
         struct Scripted
@@ -394,6 +402,11 @@ namespace FalloutScript
             scripts = mScripts;
             for (auto it = mRunning.begin(); it != mRunning.end();)
             {
+                if (!before.contains(it->mId))
+                {
+                    ++it;
+                    continue;
+                }
                 // An effect that lasts until its spell is removed has no seconds left to count
                 const double left = it->mRemaining;
                 // The script of an effect whose conditions do not hold is not running: it has not begun, or it has

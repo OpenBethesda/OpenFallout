@@ -751,6 +751,32 @@ namespace
         EXPECT_EQ(started.count(run.mEffectIds[0]), 0u);
     }
 
+    TEST(FalloutScriptMagicTest, what_a_start_casts_is_not_aged_by_the_step_it_was_cast_in)
+    {
+        // A 100-second effect cast by the Start of an ability in a 120-second step keeps its 100 seconds
+        using Stage = Magic::ScriptStage;
+        Runner run;
+        bool holds = false;
+        run.mMagic.setConditions(
+            [&](const std::vector<ESM4::TargetCondition>&, const FalloutScript::ConditionContext&) { return holds; });
+        bool cast = false;
+        run.mOnStage = [&](FormId script, Magic::ScriptStage stage) {
+            if (script == gatedScript && stage == Stage::Start && !cast)
+            {
+                cast = true;
+                run.call(OpCastImmediateOnSelf, courier, { restSpell });
+            }
+        };
+        run.call(OpAddSpell, courier, { gatedScriptedAbility });
+        holds = true;
+        run.call(OpEvaluateSpellConditions, courier);
+        ASSERT_FALSE(cast);
+        run.mMagic.update(120);
+        EXPECT_TRUE(cast);
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { restEffect }), 1.0);
+        EXPECT_THAT(run.mStages, Not(Contains(Pair(restScript, Stage::Finish))));
+    }
+
     TEST(FalloutScriptMagicTest, dispel_ends_the_effects_of_one_spell_and_leaves_those_of_the_others)
     {
         Runner run;
