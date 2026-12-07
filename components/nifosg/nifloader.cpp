@@ -1041,6 +1041,7 @@ namespace NifOsg
 
             if (nifNode->mRecordType == Nif::RC_NiParticles)
                 handleParticleSystem(nifNode, parent, node, composite, args.mAnimFlags);
+            addParticleBound(*nifNode, *node);
 
             const bool isNiGeometry = isTypeNiGeometry(nifNode->mRecordType);
             const bool isBSGeometry = isTypeBSGeometry(nifNode->mRecordType);
@@ -1667,6 +1668,32 @@ namespace NifOsg
                 targetNode->setDataVariance(osg::Object::DYNAMIC);
             }
             mLookAtQueue.clear();
+        }
+
+        // The bound a particle system adds to its model's (SceneUtil::nifWorldBound): the sphere of its data, through
+        // its world transform (NiParticles: 0xA80710; NiParticleSystem and BSStripParticleSystem: 0xC1AF60 with flag
+        // +0xD9 clear). A NiPSysBoundUpdateModifier (it sets +0xD9 when attached, 0xC2DC86) makes the sphere the live
+        // particles' every frame (0xC2DF20), radius 0 when none is active, which the node walk skips (0xA5E2D0). This
+        // engine runs no NiPSys particles (a missing rendering feature), so such a system adds nothing.
+        static void addParticleBound(const Nif::NiAVObject& nifNode, osg::Group& node)
+        {
+            const int type = nifNode.mRecordType;
+            if (type != Nif::RC_NiParticles && type != Nif::RC_NiParticleSystem
+                && type != Nif::RC_BSStripParticleSystem)
+                return;
+            const auto& particles = static_cast<const Nif::NiParticles&>(nifNode);
+            if (particles.mData.empty())
+                return;
+            if (type != Nif::RC_NiParticles)
+                for (const auto& modifier : static_cast<const Nif::NiParticleSystem&>(nifNode).mModifiers)
+                    if (!modifier.empty() && modifier->mRecordType == Nif::RC_NiPSysBoundUpdateModifier)
+                        return;
+            osg::ref_ptr<osg::Geometry> bound = new osg::Geometry;
+            bound->setName("nifParticleBound");
+            // Only the bound: nothing to draw or hit
+            bound->setNodeMask(0);
+            SceneUtil::setNifBound(*bound, particles.mData->mBoundingSphere);
+            node.addChild(bound);
         }
 
         void handleParticleSystem(const Nif::NiAVObject* nifNode, const Nif::Parent* parent, osg::Group* parentNode,
