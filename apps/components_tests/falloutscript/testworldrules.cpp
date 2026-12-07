@@ -578,6 +578,20 @@ namespace
         EXPECT_EQ(poses.poseOf(3, old, {})->mPosition[0], 1.0);
     }
 
+    // 0x561DF0 (what SetPos's store reads) only looks: it makes no start, unlike the getters of GetStartingPos
+    TEST(FalloutScriptWorldRulesTest, finding_a_start_makes_none_and_a_forgotten_one_is_gone)
+    {
+        World::StartingPoses poses;
+        EXPECT_FALSE(poses.find(3).has_value());
+        World::Pose now;
+        now.mPosition = { 4, 4, 4 };
+        poses.setToNow(3, now);
+        ASSERT_TRUE(poses.find(3).has_value());
+        EXPECT_EQ(poses.find(3)->mPosition[0], 4.0);
+        poses.forget(3);
+        EXPECT_FALSE(poses.find(3).has_value());
+    }
+
     TEST(FalloutScriptWorldRulesTest, an_angle_is_given_in_degrees)
     {
         EXPECT_NEAR(World::degreesOf(std::numbers::pi), 180.0, 1e-4);

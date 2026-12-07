@@ -466,6 +466,19 @@ namespace FalloutScript::World
         mPoses[reference] = now;
     }
 
+    std::optional<Pose> StartingPoses::find(FormId reference)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mPoses.find(reference);
+        return found != mPoses.end() ? std::optional<Pose>(found->second) : std::nullopt;
+    }
+
+    void StartingPoses::forget(FormId reference)
+    {
+        const std::lock_guard lock(mMutex);
+        mPoses.erase(reference);
+    }
+
     double degreesOf(double radians)
     {
         return radians * 57.2957763671875;

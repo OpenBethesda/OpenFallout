@@ -2432,6 +2432,8 @@ namespace OFScript
             const std::array<double, 3>& offset) override;
         /// Whether a script may move the reference (NV 0x572C80); a refusal is logged under the command's name
         bool mayMove(FalloutScript::FormId reference, std::string_view command);
+        /// The gate of mayMove without its log (NV 0x572C80), which also says who gets a start pose at init
+        bool movableBase(FalloutScript::FormId reference);
         void setPosition(FalloutScript::FormId reference, int axis, double value) override;
         void setAngle(FalloutScript::FormId reference, int axis, double radians) override;
         void setScale(FalloutScript::FormId reference, double scale) override;
@@ -3342,6 +3344,11 @@ namespace OFScript
         /// whose scripts run OnLoad
         std::vector<std::pair<FalloutScript::FormId, bool>> mPendingToggle;
         std::vector<FalloutScript::FormId> mPendingLoad;
+        /// REFR vfunc 0x88 (0x55D760) at the first post-load of an object (0x542D40, or a save's 0x8439E0): an object
+        /// that is not an actor and passes 0x572C80 takes its pose of that moment as its start (0x55DD3B). Those of the
+        /// cells loaded since the last frame wait here for the moves of the frame; the set is the init flag (0x484AB0)
+        std::vector<FalloutScript::FormId> mStartsToTake;
+        std::set<FalloutScript::FormId> mStartTaken;
         /// The objects that are loaded and disabled: their OnLoad blocks wait until they are enabled (their GameMode
         /// blocks do not wait), and those enabled since, whose OnLoad blocks run at the start of the next frame
         std::set<FalloutScript::FormId> mLoadWhenEnabled;

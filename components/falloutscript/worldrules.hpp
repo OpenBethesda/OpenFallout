@@ -314,6 +314,10 @@ namespace FalloutScript::World
         /// not been looked at, and that the record does not place
         std::optional<Pose> poseOf(FormId reference, const std::optional<Pose>& recorded, const std::function<std::optional<Pose>()>& current);
         void setToNow(FormId reference, const Pose& now);
+        /// The start the reference has, without making one (0x561DF0, which SetPos's store reads)
+        std::optional<Pose> find(FormId reference);
+        /// The object is gone (a reference of a file that is not persistent, whose cell was let go)
+        void forget(FormId reference);
 
     private:
         std::mutex mMutex;

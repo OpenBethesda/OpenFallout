@@ -1015,6 +1015,8 @@ namespace OFScript
         mPresentation.clear();
         mSwitches.clear();
         mWorldState.clear();
+        mStartsToTake.clear();
+        mStartTaken.clear();
         mMagic.clear();
         // The needs of the hardcore mode count from the game that is loaded or started, not from the one that is left:
         // the days between two saves are not time the player lived through
@@ -1326,6 +1328,8 @@ namespace OFScript
             if (savedReferenceLoaded(reference, ptr))
                 return true;
             takeSavedChanges(reference);
+            if (!isCharacterOrCreature(ptr) && !mStartTaken.contains(reference))
+                mStartsToTake.push_back(reference);
             if (isCharacterOrCreature(ptr))
                 mTriggerActors.insert(reference);
             else if (ptr.getType() == ESM4::Projectile::sRecordId)
@@ -1524,6 +1528,23 @@ namespace OFScript
                 order.push_back(worldIdOf(reference));
             OFBase::Environment::get().getWorldModel()->loadChanges(order);
         }
+        // vf 0x174 (0x572B60) with the zero vector: the pose the object has now, after the moves of the load
+        std::vector<FalloutScript::FormId> starts;
+        starts.swap(mStartsToTake);
+        for (const FalloutScript::FormId reference : starts)
+        {
+            const OFWorld::Ptr ptr = findReference(reference);
+            if (ptr.isEmpty() || !mStartTaken.insert(reference).second || !movableBase(reference))
+                continue;
+            const ESM::Position& position = ptr.getRefData().getPosition();
+            FalloutScript::World::Pose pose;
+            for (std::size_t i = 0; i < 3; ++i)
+            {
+                pose.mPosition[i] = position.pos[i];
+                pose.mAngle[i] = position.rot[i];
+            }
+            mWorldState.starts().setToNow(reference, pose);
+        }
         // The objects that were given a scale while their cell was not loaded, whose cell is loaded now
         std::vector<std::pair<FalloutScript::FormId, double>> scales;
         {
@@ -1621,6 +1642,14 @@ namespace OFScript
                 mTriggerShapes.erase(reference);
                 mTriggers.remove(reference);
                 mTriggerActors.erase(reference);
+                // A reference of a file that is not persistent is made again when its cell comes back (R80 §3)
+                if (ptr.getCellRef().hasContentFile())
+                    if (const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
+                        record != nullptr && (record->mFlags & ESM4::Rec_Persistent) == 0)
+                    {
+                        mStartTaken.erase(reference);
+                        mWorldState.starts().forget(reference);
+                    }
             }
             return true;
         });
@@ -6934,6 +6963,15 @@ namespace OFScript
 
     bool FalloutScripts::mayMove(FalloutScript::FormId reference, std::string_view command)
     {
+        const bool movable = movableBase(reference);
+        // A refusal only logs (0x103A538)
+        if (!movable)
+            log(std::string(command) + ": " + FalloutScript::hex(reference) + " cannot be moved");
+        return movable;
+    }
+
+    bool FalloutScripts::movableBase(FalloutScript::FormId reference)
+    {
         // NV 0x572C80: what the game made in play moves; of the bases, a static only when it is one of the game's
         // markers (0x50F9E0), and a static collection, tree, flora or furniture never (the table at 0x572D04)
         if ((reference & 0xFF000000u) == 0xFF000000u)
@@ -6956,9 +6994,6 @@ namespace OFScript
             movable = mStore.get<ESM4::StaticCollection>().search(base) == nullptr
                 && mStore.get<ESM4::Tree>().search(base) == nullptr && mStore.get<ESM4::Flora>().search(base) == nullptr
                 && mStore.get<ESM4::Furniture>().search(base) == nullptr;
-        // A refusal only logs (0x103A538)
-        if (!movable)
-            log(std::string(command) + ": " + FalloutScript::hex(reference) + " cannot be moved");
         return movable;
     }
 
@@ -7036,6 +7071,17 @@ namespace OFScript
         move.mWhere = place;
         move.mWhere.mPosition[axis] = static_cast<float>(value);
         move.mParts = Move::PositionX << axis;
+        // NV 0x575830 in play (0x575998 to 0x575A2D): an x or y beyond 4096000 either way puts the whole position at
+        // the start (vf 0x138 = 0x561DF0, which makes none) 10 higher (0x1020758), or at (0, 0, 10) with no start.
+        // Fallout3.exe's store 0x4EEAE0 has no such test.
+        if (isNewVegas() && axis < 2 && std::abs(value) > 4096000.0 && !isActor(reference))
+        {
+            const std::optional<FalloutScript::World::Pose> start = mWorldState.starts().find(reference);
+            for (std::size_t i = 0; i < 3; ++i)
+                move.mWhere.mPosition[i] = start ? static_cast<float>(start->mPosition[i]) : 0.f;
+            move.mWhere.mPosition[2] += 10.f;
+            move.mParts = Move::PositionX | Move::PositionY | Move::PositionZ;
+        }
         askForMove(reference, move);
     }
 
