@@ -50,7 +50,8 @@ namespace FalloutScript
     void readActorValues(ActorValues& values, SaveReader& in, std::uint32_t version);
 
     /// Experience, karma, level-up points, the perks and notes of the characters, and the statistics
-    constexpr std::uint32_t progressSectionVersion = 1;
+    /// 2: the player's team perk list
+    constexpr std::uint32_t progressSectionVersion = 2;
     void writeProgress(PlayerProgress& progress, SaveWriter& out);
     void readProgress(PlayerProgress& progress, SaveReader& in, std::uint32_t version);
 

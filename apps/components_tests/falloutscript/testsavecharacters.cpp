@@ -493,7 +493,7 @@ namespace
         SaveReader valuesIn(values.bytes());
         FalloutScript::readActorValues(loaded.mValues, valuesIn, 1);
         SaveReader progressIn(progress.bytes());
-        FalloutScript::readProgress(loaded.mProgress, progressIn, 1);
+        FalloutScript::readProgress(loaded.mProgress, progressIn, FalloutScript::progressSectionVersion);
         SaveReader perksIn(perks.bytes());
         FalloutScript::readPerks(loaded.mEngine, loaded.mValues, perksIn, 1);
         EXPECT_TRUE(valuesIn.atEnd() && progressIn.atEnd() && perksIn.atEnd());
@@ -532,7 +532,7 @@ namespace
         SaveReader valuesIn(values.bytes());
         FalloutScript::readActorValues(loaded.mValues, valuesIn, 1);
         SaveReader progressIn(progress.bytes());
-        FalloutScript::readProgress(loaded.mProgress, progressIn, 1);
+        FalloutScript::readProgress(loaded.mProgress, progressIn, FalloutScript::progressSectionVersion);
         SaveReader perksIn(perks.bytes());
         FalloutScript::readPerks(loaded.mEngine, loaded.mValues, perksIn, 1);
         loaded.mEngine.refresh(player);

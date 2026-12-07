@@ -369,6 +369,46 @@ namespace FalloutScript
         return owners;
     }
 
+    int PlayerProgress::teamPerkRank(FormId perk) const
+    {
+        const std::lock_guard lock(mMutex);
+        for (const auto& [form, rank] : mTeamPerks)
+            if (form == perk)
+                return rank;
+        return 0;
+    }
+
+    void PlayerProgress::setTeamPerkRank(FormId perk, int rank)
+    {
+        if (perk == 0)
+            return;
+        const std::lock_guard lock(mMutex);
+        for (auto& [form, held] : mTeamPerks)
+            if (form == perk)
+            {
+                held = rank;
+                return;
+            }
+        mTeamPerks.emplace_back(perk, rank);
+    }
+
+    bool PlayerProgress::removeTeamPerk(FormId perk)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = std::find_if(
+            mTeamPerks.begin(), mTeamPerks.end(), [perk](const auto& entry) { return entry.first == perk; });
+        if (found == mTeamPerks.end())
+            return false;
+        mTeamPerks.erase(found);
+        return true;
+    }
+
+    std::vector<std::pair<FormId, int>> PlayerProgress::teamPerks() const
+    {
+        const std::lock_guard lock(mMutex);
+        return mTeamPerks;
+    }
+
     void PlayerProgress::addNote(FormId note)
     {
         if (note == 0)
@@ -413,32 +453,44 @@ namespace FalloutScript
             return 0.0;
         });
         // Only the player has perks: the Character vtable 0x1086A6C has stubs for the rank (0x8D0300, 0), the add
-        // (0x8D05E0) and the remove (0x8D0600). The second argument picks the player's list of perks for companions
-        // (+0xAD4 in 0x9639E0), which the engine does not have (missing feature): with it the commands do nothing and
-        // HasPerk answers 0.
-        const auto playersOwnList = [](const CallContext& call) {
-            return call.mReference != 0 && call.mReference == call.mHost.player()
-                && (call.mArguments.size() < 2 || intArgument(call, 1) == 0);
+        // (0x8D05E0) and the remove (0x8D0600). A second argument that is not 0 picks the player's team list (+0xAD4,
+        // 0x9397B0) instead of its own (+0x87C).
+        const auto isPlayer
+            = [](const CallContext& call) { return call.mReference != 0 && call.mReference == call.mHost.player(); };
+        const auto team
+            = [](const CallContext& call) { return call.mArguments.size() >= 2 && intArgument(call, 1) != 0; };
+        const auto rankOf = [&progress](const CallContext& call, FormId perk, bool inTeam) {
+            return inTeam ? progress.teamPerkRank(perk) : progress.perkRank(call.mReference, perk);
         };
         // One rank more while that is below the perk's number of ranks (0x5D4E3E-0x5D4E61)
-        interpreter.setHandler("AddPerk", [&progress, playersOwnList](CallContext& call) {
+        interpreter.setHandler("AddPerk", [&progress, isPlayer, team, rankOf](CallContext& call) {
             const FormId perk = formArgument(call, 0);
-            if (!playersOwnList(call) || perk == 0)
+            if (!isPlayer(call) || perk == 0)
                 return 0.0;
+            const bool inTeam = team(call);
+            const int rank = rankOf(call, perk, inTeam);
             const std::optional<int> ranks = progress.perkRanks(perk);
-            if (!ranks || *ranks > progress.perkRank(call.mReference, perk))
+            if (ranks && *ranks <= rank)
+                return 0.0;
+            if (inTeam)
+                progress.setTeamPerkRank(perk, rank + 1);
+            else
                 progress.addPerk(call.mReference, perk);
             return 0.0;
         });
         // The perk goes whatever its rank (0x963900)
-        interpreter.setHandler("RemovePerk", [&progress, playersOwnList](CallContext& call) {
-            if (playersOwnList(call))
+        interpreter.setHandler("RemovePerk", [&progress, isPlayer, team](CallContext& call) {
+            if (!isPlayer(call))
+                return 0.0;
+            if (team(call))
+                progress.removeTeamPerk(formArgument(call, 0));
+            else
                 progress.removePerk(call.mReference, formArgument(call, 0));
             return 0.0;
         });
-        // A rank that is not 0 (0x5A4630)
-        interpreter.setHandler("HasPerk", [&progress, playersOwnList](CallContext& call) {
-            return playersOwnList(call) && progress.perkRank(call.mReference, formArgument(call, 0)) != 0 ? 1.0 : 0.0;
+        // A rank that is not 0 (0x5A4630; the team list only with the argument, 0x9639FC-0x963A05)
+        interpreter.setHandler("HasPerk", [isPlayer, team, rankOf](CallContext& call) {
+            return isPlayer(call) && rankOf(call, formArgument(call, 0), team(call)) != 0 ? 1.0 : 0.0;
         });
         interpreter.setHandler("AddNote", [&progress](CallContext& call) {
             progress.addNote(formArgument(call, 0));

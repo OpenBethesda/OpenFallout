@@ -2,6 +2,8 @@
 
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/playerprogress.hpp>
+#include <components/falloutscript/savecharacters.hpp>
+#include <components/falloutscript/savestate.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
 
 #include <gmock/gmock.h>
@@ -293,7 +295,7 @@ namespace
         builder.code(scriptName() + begin(BlockType::OnActivate) + setTo(var('s', 1), hasPerk)
             + command(OpAddPerk, arguments(1).add(refArg(perk))) + setTo(var('s', 2), hasPerk)
             + command(OpAddPerk, arguments(1).add(refArg(perk)))
-            // The second argument asks about the player's list for companions, which the engine does not have
+            // The second argument asks about the player's team list, which this perk is not in
             + setTo(var('s', 3), callToken(OpHasPerk, arguments(2).add(refArg(perk)).add(intArg(1))))
             + setTo(var('s', 4), callToken(OpHasPerk, arguments(2).add(refArg(perk)).add(intArg(0))))
             + setTo(var('s', 5), callToken(OpHasPerk, arguments(1).add(refArg(other))))
@@ -345,6 +347,45 @@ namespace
         for (int i = 0; i < 3; ++i)
             setup.mInterpreter.call(OpAddPerk, player, true, { { static_cast<double>(toughness), {}, false } });
         EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 2);
+    }
+
+    TEST(FalloutScriptPlayerProgressCommandsTest, the_team_list_is_apart_from_the_players_own_perks)
+    {
+        // 0x963790 / 0x963900 / 0x9639E0 with team 1: the list +0xAD4, ranks capped as for the own list
+        Runner setup;
+        setup.mProgress.setPerkRanks([](FormId) { return 2; });
+        const auto call = [&](std::uint16_t op, FormId perk, int team) {
+            return setup.mInterpreter.call(op, player, true,
+                { { static_cast<double>(perk), {}, false }, { static_cast<double>(team), {}, false } });
+        };
+        for (int i = 0; i < 3; ++i)
+            call(OpAddPerk, toughness, 1);
+        call(OpAddPerk, otherPerk, 1);
+        EXPECT_EQ(setup.mProgress.teamPerkRank(toughness), 2);
+        EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 0);
+        EXPECT_EQ(call(OpHasPerk, toughness, 1), 1.0);
+        EXPECT_EQ(call(OpHasPerk, toughness, 0), 0.0);
+        EXPECT_THAT(setup.mProgress.teamPerks(),
+            ElementsAre(std::pair<FormId, int>{ toughness, 2 }, std::pair<FormId, int>{ otherPerk, 1 }));
+        // An own perk leaves the team list alone, and the team's remove takes the entry out
+        call(OpAddPerk, toughness, 0);
+        call(OpRemovePerk, toughness, 1);
+        EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 1);
+        EXPECT_EQ(call(OpHasPerk, toughness, 1), 0.0);
+        EXPECT_THAT(setup.mProgress.teamPerks(), ElementsAre(std::pair<FormId, int>{ otherPerk, 1 }));
+        // A teammate's own call hits the Character stubs
+        setup.mInterpreter.call(
+            OpAddPerk, companion, true, { { static_cast<double>(toughness), {}, false }, { 1.0, {}, false } });
+        EXPECT_EQ(setup.mProgress.teamPerkRank(toughness), 0);
+
+        // Saved with the progress (version 2), and an older save has none
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeProgress(setup.mProgress, out);
+        const std::string bytes = out.take();
+        FalloutScript::PlayerProgress loaded;
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readProgress(loaded, in, FalloutScript::progressSectionVersion);
+        EXPECT_THAT(loaded.teamPerks(), ElementsAre(std::pair<FormId, int>{ otherPerk, 1 }));
     }
 
     TEST(FalloutScriptPlayerProgressCommandsTest, a_script_adds_and_removes_notes)

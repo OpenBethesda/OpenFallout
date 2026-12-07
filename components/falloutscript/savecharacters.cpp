@@ -399,9 +399,16 @@ namespace FalloutScript
             }
             out.u64(progress.mPerkCount);
             writeForms(out, progress.mNotes);
+            // Version 2: the team list (written always, as the player's save does at 0x95A205-0x95A297)
+            out.count(progress.mTeamPerks.size());
+            for (const auto& [perk, rank] : progress.mTeamPerks)
+            {
+                out.form(perk);
+                out.i32(rank);
+            }
         }
 
-        static void read(PlayerProgress& progress, SaveReader& in, std::uint32_t)
+        static void read(PlayerProgress& progress, SaveReader& in, std::uint32_t version)
         {
             const int experience = in.i32();
             const int karma = in.i32();
@@ -436,6 +443,19 @@ namespace FalloutScript
             }
             const std::uint64_t counted = in.u64();
             std::set<FormId> notes = readForms(in);
+            // A perk that is no longer there is dropped (0x95BD2A-0x95BE2A)
+            std::vector<std::pair<FormId, int>> team;
+            if (version >= 2)
+            {
+                const std::size_t teamCount = in.count(8);
+                for (std::size_t i = 0; i < teamCount; ++i)
+                {
+                    const std::optional<FormId> perk = in.form();
+                    const int rank = in.i32();
+                    if (perk)
+                        team.emplace_back(*perk, rank);
+                }
+            }
 
             const std::lock_guard lock(progress.mMutex);
             progress.mExperience = experience;
@@ -450,6 +470,7 @@ namespace FalloutScript
             progress.mPerkOrder = std::move(order);
             progress.mPerkCount = counted;
             progress.mNotes = std::move(notes);
+            progress.mTeamPerks = std::move(team);
         }
     };
 

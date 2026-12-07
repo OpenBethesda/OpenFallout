@@ -143,6 +143,17 @@ namespace FalloutScript
         /// The characters that have a perk
         std::vector<FormId> perkOwners() const;
 
+        /// The player's team list (FalloutNV.exe player+0xAD4, AddPerk/RemovePerk/HasPerk with a second argument that
+        /// is not 0): the perks it gives its teammates, {perk, rank} in the order they were first added. It is apart
+        /// from the player's own perks: HasPerk without the argument does not see it (0x9639E0).
+        int teamPerkRank(FormId perk) const;
+        /// Sets the rank of a perk of the team list, appending a perk it does not hold (0x963790, 0x963894-0x9638BA)
+        void setTeamPerkRank(FormId perk, int rank);
+        /// Takes the perk out of the team list (removed, not set to rank 0: 0x963999-0x9639BA); false when it was not
+        /// there
+        bool removeTeamPerk(FormId perk);
+        std::vector<std::pair<FormId, int>> teamPerks() const;
+
         void addNote(FormId note);
         void removeNote(FormId note);
         bool hasNote(FormId note) const;
@@ -176,6 +187,7 @@ namespace FalloutScript
         /// When each perk was gained or last gained a rank (a count), which is the order of its entries in a list
         std::map<std::pair<FormId, FormId>, std::uint64_t> mPerkOrder;
         std::uint64_t mPerkCount = 0;
+        std::vector<std::pair<FormId, int>> mTeamPerks;
         std::set<FormId> mNotes;
     };
 
