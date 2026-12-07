@@ -30,6 +30,7 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwmechanics/falloutactor.hpp"
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -538,25 +539,52 @@ namespace OFScript
         showMineLights(reference, false);
     }
 
-    FalloutScript::FormId FalloutScripts::pickedUpItemOf(FalloutScript::FormId weapon)
+    FalloutScript::FormId FalloutScripts::defaultAmmoOf(const ESM4::Weapon& weapon)
+    {
+        // 0x474920 on the weapon's ammunition (+0xA4): an ammunition is itself (0x474A00); a form list gives its entry
+        // at the number of forms scripts added (0x474966, [list+0x20]), which sit at its head (0x5AE3D0): the first
+        // form of its record; a list of added forms only gives its first, the newest (0x4749D1)
+        if (weapon.mAmmo.isZeroOrUnset())
+            return 0;
+        if (const ESM4::Ammunition* ammo = mStore.get<ESM4::Ammunition>().search(weapon.mAmmo))
+            return ammo->mId.toUint32();
+        const FalloutScript::FormId list = weapon.mAmmo.toUint32();
+        std::vector<FalloutScript::FormId> entries;
+        if (!formListEntries(list, entries))
+            return 0;
+        if (!entries.empty())
+            return entries.front();
+        // The newest added form is the head with #295's AddFormToFormList (0x590010), a line shared with #295
+        mFormLists.members(list, entries);
+        return entries.empty() ? 0 : entries.front();
+    }
+
+    FalloutScript::FormId FalloutScripts::processAmmoOf(FalloutScript::FormId actor)
+    {
+        // 0x525980: the entry of process vfunc 0x14C (+0x118 of a High or Middle High process, the ammunition the actor
+        // has on: stored through slot 0x168 when ammunition is equipped, cleared when it is taken off) when its item is
+        // an ammunition (0x525A46 cast to TESAmmo)
+        const OFWorld::Ptr ptr
+            = actor == mPlayer ? OFBase::Environment::get().getWorld()->getPlayerPtr() : findReference(actor);
+        const OFMechanics::Actor* process = ptr.isEmpty() ? nullptr : OFMechanics::findActor(ptr);
+        if (process == nullptr
+            || (process->getProcessLevel() != FalloutScript::ProcessLevel::High
+                && process->getProcessLevel() != FalloutScript::ProcessLevel::MiddleHigh))
+            return 0;
+        const FalloutScript::FormId ammo = mEquipment.ammo(actor);
+        return ammo != 0 && mStore.get<ESM4::Ammunition>().search(refId(ammo)) != nullptr ? ammo : 0;
+    }
+
+    FalloutScript::FormId FalloutScripts::pickedUpItemOf(FalloutScript::FormId weapon, FalloutScript::FormId taker)
     {
         // 0x574B30 for a projectile: its source weapon (0x574D49 to 0x574DBB); when the projectile that weapon fires
-        // (0x525A90: the projectile of its ammunition, 0x8D80E0, else its own, +0x118) names a default source weapon
-        // (0x4FD400), that one instead; a weapon that is thrown or laid (animation types 10 to 13, 0x4C0BF0) is the
-        // item
+        // (0x525A90: the projectile of its default ammunition, 0x8D80E0, else its own, +0x118) names a default source
+        // weapon (0x4FD400), that one instead
         const ESM4::Weapon* record = mStore.get<ESM4::Weapon>().search(refId(weapon));
         if (record == nullptr || !record->mHasGameData)
             return 0;
-        // The rules for a weapon whose ammunition is a list (0x474920) and for one that is not thrown (its ammunition,
-        // 0x525980) are not read; no placed grenade of either game's files has such a weapon
-        if (!record->mAmmo.isZeroOrUnset() && mStore.get<ESM4::Ammunition>().search(record->mAmmo) == nullptr)
-        {
-            Log(Debug::Warning) << "Placed grenade: weapon " << FalloutScript::hex(weapon)
-                                << " has a list of ammunition, whose rule is not read";
-            return 0;
-        }
         ESM::FormId fired = record->mGame.mProjectile;
-        if (const ESM4::Ammunition* ammo = mStore.get<ESM4::Ammunition>().search(record->mAmmo);
+        if (const ESM4::Ammunition* ammo = mStore.get<ESM4::Ammunition>().search(refId(defaultAmmoOf(*record)));
             ammo != nullptr && !ammo->mData.mProjectile.isZeroOrUnset())
             fired = ammo->mData.mProjectile;
         if (const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(fired); projectile != nullptr)
@@ -564,14 +592,15 @@ namespace OFScript
                 if (const ESM4::Weapon* other = mStore.get<ESM4::Weapon>().search(source);
                     other != nullptr && other->mHasGameData)
                     record = other;
+        // A weapon that is thrown or laid (animation types 10 to 13, 0x4C0BF0) is the item
         const std::uint32_t type = record->mGame.mAnimationType;
-        if (type < 10 || type > 13)
-        {
-            Log(Debug::Warning) << "Placed grenade: weapon " << FalloutScript::hex(record->mId.toUint32())
-                                << " is not thrown, whose rule is not read";
-            return 0;
-        }
-        return record->mId.toUint32();
+        if (type >= 10 && type <= 13)
+            return record->mId.toUint32();
+        // Else its ammunition (0x525980 with the taker when it is an actor, 0x574D92): the ammunition of the taker's
+        // process when that is an ammunition, else the weapon's default
+        if (const FalloutScript::FormId loaded = processAmmoOf(taker); loaded != 0)
+            return loaded;
+        return defaultAmmoOf(*record);
     }
 
     bool FalloutScripts::keepsPlacedGrenade(const OFWorld::Ptr& object)
@@ -620,7 +649,8 @@ namespace OFScript
         // makes no theft of a projectile: 0x9541CD skips 0x8BFA40)
         if ((data.mFlags & EX::flagCanBePickedUp) == 0)
             return false;
-        const FalloutScript::FormId item = pickedUpItemOf(laid ? laid->mWeapon : data.mDefaultWeaponSource.toUint32());
+        const FalloutScript::FormId item
+            = pickedUpItemOf(laid ? laid->mWeapon : data.mDefaultWeaponSource.toUint32(), activator);
         if (item == 0)
             return false;
         // One of it (the literal 1 that 0x574F18 passes to 0x4C29A0)

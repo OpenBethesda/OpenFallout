@@ -2786,8 +2786,12 @@ namespace OFScript
         /// What a disarm does to a placed reference: the countdown sound stops, the disable sound plays unless it is
         /// silent, and the disarmed lights show
         void mineDisarmed(const FalloutScript::Explosives::Placed& laid, bool silent);
-        /// The item a placed grenade becomes when it is picked up (0x574B30), 0 for none
-        FalloutScript::FormId pickedUpItemOf(FalloutScript::FormId weapon);
+        /// The item a placed grenade becomes when the taker picks it up (0x574B30), 0 for none
+        FalloutScript::FormId pickedUpItemOf(FalloutScript::FormId weapon, FalloutScript::FormId taker);
+        /// The default ammunition of a weapon (0x474920), 0 for none
+        FalloutScript::FormId defaultAmmoOf(const ESM4::Weapon& weapon);
+        /// The ammunition of the actor's process that 0x525980 gives before the weapon's default, 0 for none
+        FalloutScript::FormId processAmmoOf(FalloutScript::FormId actor);
         /// The action of V.A.T.S. for a part of a target (falloutvatscommands.cpp)
         FalloutScript::VatsValue::Action vatsActionFor(
             const OFWorld::Ptr& target, FalloutScript::FormId weapon, int group, double distance);
