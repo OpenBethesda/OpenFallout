@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "actors.hpp"
 #include "arguments.hpp"
@@ -609,60 +610,113 @@ namespace FalloutScript
         if (source == 0 || !mState.items(source, held))
             return;
         const bool moves = target != 0 && target != source;
+        const bool tell = target != 0 && target == mPlayer && !quiet && mItemAdded;
         const FormId stamp = moves && retain && mStampOwnerOf ? mStampOwnerOf(source) : 0;
+        // 0x4CEA24 to 0x4CEA41: the plain copies of the first loop get the source's base form (an actor's extra 0x2E),
+        // whatever the source is
+        FormId base = 0;
+        if (!(moves && retain && mState.baseOf(source, base)))
+            base = 0;
         const FormId playerBase = moves && target == mPlayer && mPlayerBase ? mPlayerBase() : 0;
         // 0x892590: the player takes no stamp of its own base
         const auto owned = [&](FormId owner) { return owner != 0 && !(target == mPlayer && owner == playerBase); };
+        constexpr FormId caps = 0xF;
+
+        // 0x4CE3E9: the items of the base container first, in its order; then the rest (0x4CEC92)
+        std::vector<std::pair<FormId, bool>> order;
+        std::set<FormId> first;
+        const auto holds = [&held](FormId item) {
+            return std::any_of(held.begin(), held.end(), [item](const auto& entry) { return entry.first == item; });
+        };
+        if (mBaseContainer)
+            for (const FormId item : mBaseContainer(source))
+                if (holds(item) && first.insert(item).second)
+                    order.emplace_back(item, true);
+        // shortcut: the second loop goes in form order, as the exe's list of changes is not kept; only the order of the
+        // notices shows it
         for (const auto& entry : held)
+            if (!first.contains(entry.first))
+                order.emplace_back(entry.first, false);
+
+        for (const auto& [item, firstLoop] : order)
         {
-            const FormId item = entry.first;
             ItemInfo info;
-            const bool known = mRecords.itemInfo(item, info);
-            // 0x4CE4A8..0x4CE54F: the player's quest items never move; a worn one is only taken off
-            if (known && info.mQuestItem && source == mPlayer)
+            // 0x4CE4A8 to 0x4CE4C1, 0x4CEDC9: the player's quest items never move; a worn one is only taken off
+            if (mRecords.itemInfo(item, info) && info.mQuestItem && source == mPlayer)
             {
                 unequip(source, item);
                 continue;
             }
-            // 0x4CE580: armor whose record has the general flag 0x40 stays
-            if (known && info.mKind == ItemKind::Armor && info.mNonPlayable)
+            // 0x4CE580, 0x4CED23 to 0x4CED5D
+            if (mState.keptByRemoveAll(source, item))
                 continue;
-            // Each stack of copies goes with the condition it has; what a script took is off the character. The owners
-            // the copies have go with them (the 0x21 is in their extra list)
-            const std::map<FormId, int> owners = moves ? mState.owners(source, item) : std::map<FormId, int>();
-            int whole = 0;
-            int stacked = 0;
-            for (const ActorState::ConditionStack& stack : mState.conditions(source, item))
+            const std::map<FormId, int> owners = mState.owners(source, item);
+            const std::vector<ActorState::ConditionStack> stacks = mState.conditions(source, item);
+            int total = 0;
+            int plain = 0;
+            for (const ActorState::ConditionStack& stack : stacks)
+            {
+                total += stack.mCount;
+                if (stack.mCondition == ActorState::fullCondition && stack.mMods == 0)
+                    plain += stack.mCount;
+            }
+            // The stacks: copies with an owner (0x4126C0 never merges a list with 0x21 into another), then those worn
+            // or modded. shortcut: which copies an owner is on is not kept (ActorState::trimOwnedLocked), so owned
+            // copies are taken to be plain ones first
+            std::vector<int> lists;
+            int leftover = plain;
+            int ownedTotal = 0;
+            for (const auto& entry : owners)
+            {
+                ownedTotal += entry.second;
+                const int on = std::min(entry.second, leftover);
+                if (on > 0)
+                    lists.push_back(on);
+                leftover -= on;
+            }
+            for (const ActorState::ConditionStack& stack : stacks)
+                if (!(stack.mCondition == ActorState::fullCondition && stack.mMods == 0))
+                    lists.push_back(stack.mCount);
+            const int unownedStacked = std::max(0, total - plain - (ownedTotal - (plain - leftover)));
+
+            // A worn copy is taken off as it goes (0x4CE913); what a script took is off the character
+            for (const ActorState::ConditionStack& stack : stacks)
             {
                 const int removed = mState.removeItem(source, item, stack.mCount, stack.mCondition, stack.mMods);
                 if (moves)
                     mState.addItem(target, item, removed, stack.mCondition, stack.mMods);
-                // 0x4CEAD7: the copies with no extra data move together with the notice; a worn or modded one alone
-                if (stack.mCondition == ActorState::fullCondition && stack.mMods == 0)
-                    whole += removed;
-                else
-                    stacked += removed;
             }
             if (moves)
             {
-                int ownedCopies = 0;
                 for (const auto& [owner, count] : owners)
-                {
-                    ownedCopies += count;
                     if (owned(owner))
                         mState.stampOwner(target, item, owner, count);
-                }
-                if (owned(stamp))
-                {
-                    // 0x4CE7F8: a stack of caps takes no stamp; the plain copies left after the stacks do (0x4CE99B)
-                    constexpr FormId caps = 0xF;
-                    const int unowned = std::max(0, whole + stacked - ownedCopies);
-                    const int stamped = item == caps ? std::min(unowned, whole) : unowned;
-                    mState.stampOwner(target, item, stamp, stamped);
-                }
+                if (owned(stamp) && item != caps)
+                    mState.stampOwner(
+                        target, item, stamp, unownedStacked + (!firstLoop && lists.empty() ? leftover : 0));
+                if (firstLoop && owned(base))
+                    mState.stampOwner(target, item, base, leftover);
             }
-            if (target != 0 && target == mPlayer && !quiet && whole > 0 && mItemAdded)
-                mItemAdded(item, whole);
+            if (!tell)
+                continue;
+            if (firstLoop)
+            {
+                if (leftover > 0)
+                    mItemAdded(item, leftover);
+            }
+            else if (lists.empty())
+                mItemAdded(item, total);
+            else
+            {
+                int left = total;
+                for (const int count : lists)
+                {
+                    left -= count;
+                    mItemAdded(item, left > 1 ? count : 1);
+                }
+                if (leftover > 0)
+                    mItemAdded(item, leftover);
+            }
         }
     }
 

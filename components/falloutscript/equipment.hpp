@@ -126,15 +126,25 @@ namespace FalloutScript
         /// for 2 seconds with the sad face (0x88C911 to 0x88C931)
         void setPowerArmorRefusedListener(std::function<void()> listener) { mPowerArmorRefused = std::move(listener); }
 
-        /// RemoveAllItems (NV 0x5B5690, mover 0x4CE380): what the source holds goes to the target, or out of the game
-        /// with none. The player's quest items stay and a worn one is only taken off (0x4CE4C1); armor with the
-        /// general flag 0x40 stays (0x4CE580). The listener is told each item the player gets with the number of whole
-        /// copies (no wear, no mods) that moved, unless `quiet` (0x4CEAD7; the second loop's notice, 0x4CF7AE, is for
-        /// the same copies of the items the source gained in play). Owned copies keep their owner. With `retain` (the
-        /// second argument, 0x5B56E6) the copies that had none get the source's owner (`stampOwner`, 0x4CE783): every
-        /// plain copy, and a worn or modded one unless it is caps, form 0xF (0x4CE7F8); none goes to the player
-        /// when the owner is the player's base (0x892590).
+        /// RemoveAllItems (NV 0x5B5690, mover 0x4CE380; Fallout 3 0x51E520, 0x489D70): what the source holds goes to
+        /// the target, or out of the game with none. The player's quest items stay and a worn one is only taken off
+        /// (0x4CE4C1); a non-playable item stays whoever holds it (ActorState::keptByRemoveAll, 0x4CE580). The first
+        /// loop takes the items of the base container (`setBaseContainer`), the second the rest (0x4CEC92). Copies
+        /// with a list of extra data (wear, mods, an owner) are stacks; the rest are plain. Owned copies keep their
+        /// owner, but the player's own (0x892590). With `retain` (the second argument, 0x5B56E6) copies with no owner
+        /// get one: stacks the source's owner (`setStampOwner`, 0x4CE783) unless they are caps, form 0xF (0x4CE7EB,
+        /// 0x4CF353); the plain copies of the first loop the source's base form (0x4CEA24), caps too; those of the
+        /// second loop the source's owner unless they are caps when the item has no stack (0x4CF930), and none when it
+        /// has (0x4CF690). The listener is told what the player gets unless `quiet`: in the first loop the plain
+        /// copies (0x4CEAD7), in the second each stack and then the plain copies (0x4CF460, 0x4CF6E5), a stack as one
+        /// copy when no more than one is left after it (0x4CF494), or all of an item with no stack (0x4CFA18).
         void removeAllItems(FormId source, FormId target, bool retain, bool quiet);
+        /// The items the base of a holder lists, in its order, but for those a levelled list gave as well (they have a
+        /// stack with ExtraLeveledItem, 0x2F, which the first loop leaves to the second: 0x4CE5A5, 0x4CED66)
+        void setBaseContainer(std::function<std::vector<FormId>(FormId holder)> items)
+        {
+            mBaseContainer = std::move(items);
+        }
         /// The host's owner for the stamp of RemoveAllItems (NV 0x4CE783 to 0x4CE7D4), and the player's base
         void setStampOwner(std::function<FormId(FormId source)> ownerOf, std::function<FormId()> playerBase)
         {
@@ -305,6 +315,7 @@ namespace FalloutScript
         std::function<void(FormId, bool)> mWornNotice;
         std::function<FormId(FormId)> mStampOwnerOf;
         std::function<FormId()> mPlayerBase;
+        std::function<std::vector<FormId>(FormId)> mBaseContainer;
         mutable std::mutex mMutex;
         std::map<FormId, Worn> mWorn;
         std::vector<WornChange> mChanges;

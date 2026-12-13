@@ -160,6 +160,12 @@ namespace OFMechanics
         mFalloutActors.follow(actor, target, distance);
     }
 
+    void MechanicsManager::startFalloutConversation(
+        const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic)
+    {
+        mFalloutActors.startConversation(speaker, target, topic);
+    }
+
     void MechanicsManager::playerUsesDoor(ESM::RefId cell, const ESM::Position& destination)
     {
         mFalloutActors.playerUsesDoor(getPlayer(), cell, destination);

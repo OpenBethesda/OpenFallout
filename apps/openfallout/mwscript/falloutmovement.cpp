@@ -222,4 +222,40 @@ namespace OFScript
         const FalloutScript::FormId actor = scriptReferenceOf(ptr);
         return actor != 0 && mActorValues.current(actor, FalloutScript::ActorValue::paralysis) > 0;
     }
+
+    bool FalloutScripts::placeableWithoutHealth(const OFWorld::Ptr& ptr)
+    {
+        const FalloutScript::FormId actor = scriptReferenceOf(ptr);
+        if (actor == 0)
+            return false;
+        // 0x8843A0, in its order: Paralysis above 0 (vfunc 0x234 = 0x8BE4F0), dying, dead or down as an essential one
+        // (vfunc 0x22C(0): [+0x108] 1, 2, 6), the action word 12 or 13 (0x8A7570 = [process+0x2EC], 0x8843EB), the
+        // knock byte (vfunc 0x230 = [process+0x13C]), restrained or unconscious ([+0x108] 5, 3: 0x437BF0, 0x437BD0),
+        // and any furniture state (vfunc 0x214 = [+0x1AC] not 0). The player's own test (0x967AE0) is not reached:
+        // 0x881860 never runs for the player (its High process is made in its constructor, 0x938180).
+        if (isParalyzed(ptr) || isDead(ptr))
+            return false;
+        if (const std::optional<FalloutScript::ActorActivity> activity = mActorStatus.activity(actor))
+            if (activity->mAnimAction == FalloutScript::AnimAction::waitLower
+                || activity->mAnimAction == FalloutScript::AnimAction::specialIdle)
+                return false;
+        // The knock byte is not 0 from a knock down to the end of getting up, and while paralysed or unconscious
+        // (0x920150, 0x91FEE0); here, the throw of a blow or PushActorAway (mKnocks, which GetKnockedState reads)
+        if (mKnocks.stateOf(actor) != FalloutScript::HitReactions::KnockState::none || isRestrained(ptr)
+            || isUnconscious(ptr) || furnitureKindOf(ptr) != 0)
+            return false;
+        // 0x87F570 (0x87F57C to 0x87F5AD): a creature that swims and neither is biped, walks nor flies; vfunc 0x4B4 =
+        // 0x87D750 -> 0x5F0C80: a creature with ACBS flag 0x800000. The flags are the dword [form+0x34] (Fallout 3 the
+        // same masks, 0x54A8D0, 0x54A880, 0x54A8F0, 0x54A910).
+        if (ptr.getType() == ESM4::Creature::sRecordId)
+        {
+            const std::uint32_t flags = ptr.get<ESM4::Creature>()->mBase->mBaseConfig.fo3.flags;
+            const bool swimsOnly = (flags & ESM4::Creature::FO3_CanSwim) != 0
+                && (flags & (ESM4::Creature::FO3_Biped | ESM4::Creature::FO3_CanWalk | ESM4::Creature::FO3_CanFly))
+                    == 0;
+            if (swimsOnly || (flags & ESM4::Creature::FO3_Immobile) != 0)
+                return false;
+        }
+        return true;
+    }
 }

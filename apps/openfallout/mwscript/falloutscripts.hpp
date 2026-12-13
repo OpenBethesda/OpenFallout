@@ -1662,6 +1662,9 @@ namespace OFScript
         VatsAttackResult vatsAttack(const OFWorld::Ptr& target, int part);
         /// V.A.T.S. is open or not (GetVATSMode answers it; the screen of Lua says it)
         void setVatsOpen(bool open);
+        bool vatsOpen() const { return mVatsOpen; }
+        /// GetLineOfSight (NV 0x59C990, the test 0x88B880) from one reference to another, on the main thread
+        bool lineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target);
         /// What GetVATSValue reads: the mode of V.A.T.S. (VatsValue::Mode) and the action it describes. Any thread.
         void setVatsValue(int mode, const FalloutScript::VatsValue::Action& action);
         void clearVatsValue();
@@ -2052,6 +2055,12 @@ namespace OFScript
         bool startConversation(const OFWorld::Ptr& speaker, FalloutScript::FormId topic = 0);
         /// startConversation and the interface that shows it. For the thread of the frame.
         bool talkTo(const OFWorld::Ptr& speaker, FalloutScript::FormId topic = 0);
+        /// Two characters talk: the speaker's lines of the topic (0 for the greeting) with their follow-ups, as the
+        /// turn step of StartConversation's package plays them (NV 0x8EC460)
+        void converseWith(const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, FalloutScript::FormId topic)
+        {
+            converse(referenceOf(speaker), referenceOf(target), topic);
+        }
         /// The character that the player is in a conversation with, empty when there is no conversation open. For the
         /// thread of the frame (the camera turns to the speaker).
         OFWorld::Ptr conversationSpeaker();
@@ -2287,6 +2296,10 @@ namespace OFScript
         }
         /// The Paralysis actor value (47) is above 0: the actor can neither move nor act
         bool isParalyzed(const OFWorld::Ptr& ptr);
+        /// The other side of the placing gate of NV 0x881860, for an actor whose base Health is 0 or less: 0x8843A0
+        /// for an actor that is not the player (Fallout 3 0x6FAE90, the same tests) and neither 0x87F570 nor vfunc
+        /// 0x4B4 (creature flags)
+        bool placeableWithoutHealth(const OFWorld::Ptr& ptr);
         /// The form id the Fallout scripts know the reference by (PlayerRef for the player; 0 for none)
         FalloutScript::FormId formOfReference(const OFWorld::Ptr& ptr) { return scriptReferenceOf(ptr); }
         /// Whether a script or a blow marked the reference destroyed (GetDestroyed)
@@ -2633,6 +2646,12 @@ namespace OFScript
 
         bool initialItems(
             FalloutScript::FormId holder, std::vector<std::pair<FalloutScript::FormId, int>>& items) override;
+        /// The items the base of the holder lists by themselves, in the order of the record, but for those that a
+        /// levelled list gave it as well: the first loop of RemoveAllItems (NV 0x4CE3E9, 0x4CE5A5)
+        std::vector<FalloutScript::FormId> baseContainerItems(FalloutScript::FormId holder);
+        /// initialItems in two: what the base lists itself, and what its levelled lists gave
+        bool containerItems(FalloutScript::FormId holder, std::vector<std::pair<FalloutScript::FormId, int>>& items,
+            std::vector<std::pair<FalloutScript::FormId, int>>& given);
         bool initialFactions(
             FalloutScript::FormId actor, std::vector<std::pair<FalloutScript::FormId, int>>& factions) override;
         bool isBoundObject(FalloutScript::FormId form) override;

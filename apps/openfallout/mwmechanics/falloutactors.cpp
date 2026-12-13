@@ -265,6 +265,24 @@ namespace OFMechanics
         std::string mPathStatus; // why the last path asked for was not one (said when a package cannot be walked)
         bool mAtGoal = false; // a goal that stays is reached
         bool mSpoke = false; // a Dialogue package: it has said what it came to say, and is done when the lines are over
+        /// StartConversation's package (NV 0x8B2170: a DialoguePackage of type 0x1C, flow 0xA), put over its own
+        /// packages on the speaker and on a target that is not the player
+        struct Conversation
+        {
+            bool mOn = false;
+            bool mSpeaker = false; // it walks up and talks (else it is the one talked to)
+            bool mPlayer = false; // the speaker's target is the player
+            ESM::RefNum mOther; // the speaker's target, or the target's speaker
+            std::uint32_t mTopic = 0; // [P+0x8C] (0x8B23F3)
+            float mRadius = 90.f; // [[P+0x30]+8]: 200 for a speaker that sat when it was given (0x8B2628 to 0x8B264F)
+            std::uint32_t mFlags = 0; // [P+0x1C], those of the package it had (0x8B21C9, 0x67A1B0)
+            int mStep = 1; // the step of flow 0xA (0x11A3E38: 1 0x8E8600, 2 0x8EEEC0, 3 0x8EC460)
+            bool mRequested = false;
+            osg::Vec3f mRequestedAt; // [proc+0xFC]: where the target was at the last path asked for (0x8EA305)
+            bool mEnded = false; // [mover+0x70]: the request ended, walked or failed (0x9DE490)
+            bool mTalked = false; // step 3: the lines were started
+        };
+        Conversation mConversation;
         /// A package that is done and has nothing after it is over for the actor, and its Change script has been told
         bool mChangeTold = false;
         /// SetPackDuration: how long the package it follows may last, in hundredths of a game hour (0 for no limit), and
@@ -1145,6 +1163,42 @@ namespace OFMechanics
         mind.mFollowing.mDistance = command.mDistance;
         mind.mWait = 0.f;
         stopWalking(mind);
+    }
+
+    void FalloutActors::startConversation(const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic)
+    {
+        if (!handles(speaker) || speaker == target)
+            return;
+        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
+        const auto found = mMinds.find(speaker.mRef);
+        Mind& mind = found != mMinds.end() ? *found->second : makeMind(speaker);
+        Mind::Conversation conversation;
+        conversation.mOn = true;
+        conversation.mSpeaker = true;
+        conversation.mPlayer = target.isEmpty();
+        if (!target.isEmpty())
+            conversation.mOther = target.getCellRef().getRefNum();
+        conversation.mTopic = topic;
+        // 0x8B2628 to 0x8B264F: 200 when the speaker sits (furniture state 4), else 90
+        const int kind = scripts != nullptr ? scripts->furnitureKindOf(speaker) : 0;
+        conversation.mRadius = kind >= 10 && kind <= 20 ? 200.f : 90.f;
+        // 0x8B21C9, 0x67A1B0: the flags of the package it had
+        if (mind.mPackage != nullptr)
+            conversation.mFlags = mind.mPackage->mData.flags;
+        mind.mConversation = conversation;
+        stopWalking(mind);
+        // The target gets the package too, at step 1 (0x2F4(P, 1, 1) and 0x288(T, 1), 0x8B2799 to 0x8B27F0)
+        if (!target.isEmpty() && handles(target))
+        {
+            const auto other = mMinds.find(target.mRef);
+            Mind& listener = other != mMinds.end() ? *other->second : makeMind(target);
+            Mind::Conversation heard = conversation;
+            heard.mSpeaker = false;
+            heard.mPlayer = false;
+            heard.mOther = speaker.getCellRef().getRefNum();
+            listener.mConversation = heard;
+            stopWalking(listener);
+        }
     }
 
     void FalloutActors::stopFollowing(const OFWorld::Ptr& ptr)
@@ -3594,9 +3648,9 @@ namespace OFMechanics
             if (scripts == nullptr || player.isEmpty() || !ptr.isInCell())
                 return;
             // 0x881892 to 0x8818DF with the byte of 0x8820E4 to 0x882110: an actor whose base Health (actor value
-            // 0x10 by slot +4, 0x8803A0) is above 0 is placed, a dead one too. The other side of the gate (0x8843A0
-            // and the creature flags, for a base Health of 0) is not built: no such actor is placed.
-            if (!(scripts->baseHealthOf(ptr) > 0.0))
+            // 0x10 by slot +4, 0x8803A0) is above 0 is placed, a dead one too; one with none only when 0x8843A0 says
+            // it can act and its creature flags let it (Fallout 3 0x7041E0 to 0x70421D, the same)
+            if (!(scripts->baseHealthOf(ptr) > 0.0) && !scripts->placeableWithoutHealth(ptr))
                 return;
             // 0x8818DF to 0x8819C8: not one whose Travel package (type 6) to an XMarkerHeading (0x11CA248) has got
             // there (package vfunc 0x13C = 0x6768D0), nor one whose package's place is its editor location (type 3)
@@ -3874,6 +3928,187 @@ namespace OFMechanics
             keepState(mind);
             Log(Debug::Info) << "Package " << package->mEditorId << " of " << mind.mPtr.getCellRef().getRefId()
                              << ": it talks to " << (mind.mFollowing.mPlayer ? "the player" : "a character");
+        }
+
+        /// NV 0x8DA420, the player's process vfunc 0x3FC with the speaker: whether the player can be talked to now
+        bool playerReadyToTalk(const Frame& frame, const FalloutActors::Mind& speaker)
+        {
+            OFScript::FalloutScripts& scripts = *frame.mScripts;
+            const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
+            // 0x8DA42E: not in V.A.T.S. (0x525430(0x11F2250))
+            if (scripts.vatsOpen())
+                return false;
+            // 0x8DA44B: the speaker sees the player (0x88C600: byte +0x1C of its detection record of the player, the
+            // result of the line-of-sight test 0x88B880 at its last detection update, which runs every frame)
+            if (!scripts.lineOfSight(speaker.mPtr, player))
+                return false;
+            // 0x8DA47F: the player follows no package of type 6 (the player follows none here)
+            // 0x8DA49B to 0x8DA4B6: life state 0 or 4
+            if (scripts.isDead(player) || scripts.isUnconscious(player) || scripts.isRestrained(player))
+                return false;
+            // 0x8DA4BF to 0x8DA547: less than 0.875 of its height under the water (0x885560)
+            if (frame.mWorld.isUnderwater(player, 0.875f))
+                return false;
+            // 0x8DA56C to 0x8DA5AC: the action word -1 or 7 (table 0x8DA5EC)
+            const FalloutScript::FormId reference = scripts.formOfReference(player);
+            if (const std::optional<FalloutScript::ActorActivity> activity = scripts.actorStatus().activity(reference))
+                if (activity->mAnimAction != FalloutScript::AnimAction::none
+                    && activity->mAnimAction != FalloutScript::AnimAction::block)
+                    return false;
+            // 0x8DA5B2 to 0x8DA5CE: the furniture state [process+0x13D] 0, 4 or 9 (none, seated, asleep). The player
+            // here is never between those states, as no getting in or out of furniture is played
+            return true;
+        }
+
+        /// One frame of StartConversation's package (flow 0xA, NV 0x11A3E38). False when the actor has none, so that
+        /// its own packages go on.
+        bool converse(const Frame& frame, FalloutActors::Mind& mind, float duration)
+        {
+            FalloutActors::Mind::Conversation& c = mind.mConversation;
+            if (!c.mOn || frame.mScripts == nullptr)
+                return false;
+            OFScript::FalloutScripts& scripts = *frame.mScripts;
+            const auto end = [&] {
+                c = FalloutActors::Mind::Conversation();
+                stopWalking(mind);
+                mind.mReview = 0.f;
+            };
+            const OFWorld::Ptr other = c.mPlayer ? frame.mWorld.getPlayerPtr()
+                                                 : OFBase::Environment::get().getWorldModel()->getPtr(c.mOther);
+
+            if (!c.mSpeaker)
+            {
+                // The target: step 1 goes on to step 2 at once (0x8E92C7, [P+0xBF] 0). Step 2 (0x8F0C63 to 0x8F0DEC)
+                // ends it when the speaker is gone or has no process (0x8F0DDD), or the speaker's request ended
+                // (0x8B3B90, 0x8F0D75).
+                if (mind.mWalking)
+                    stopWalking(mind);
+                const FalloutActors::Mind* speaker = nullptr;
+                if (!other.isEmpty() && frame.mMinds != nullptr)
+                    if (const auto found = frame.mMinds->find(other.mRef); found != frame.mMinds->end())
+                        speaker = found->second.get();
+                if (speaker == nullptr || !speaker->mConversation.mOn || speaker->mConversation.mEnded)
+                {
+                    end();
+                    return true;
+                }
+                // 0x607990 (0x608A99 to 0x608B59) turned it to the speaker as the speaker got there
+                if (speaker->mConversation.mStep >= 3 && scripts.furnitureKindOf(mind.mPtr) == 0)
+                {
+                    const osg::Vec3f at = other.getRefData().getPosition().asVec3();
+                    faceToward(
+                        frame, mind, std::atan2(at.x() - mind.position().x(), at.y() - mind.position().y()), duration);
+                }
+                return true;
+            }
+
+            if (c.mStep >= 3)
+            {
+                // The turn step (0x8EC460): the lines play, and the speaker ends itself once the chain is through and
+                // its own voice stopped (0x8ECB70 to 0x8ECB8C)
+                if (mind.mWalking)
+                    stopWalking(mind);
+                if (!c.mTalked)
+                {
+                    c.mTalked = true;
+                    if (!other.isEmpty())
+                        scripts.converseWith(mind.mPtr, other, c.mTopic);
+                }
+                else if (!scripts.isSaying(mind.mPtr))
+                    end();
+                return true;
+            }
+
+            // 0x8E9697 to 0x8E96BC: only standing (0) or seated (4); asleep (9) waits. (The engine has no furniture
+            // state between those: a character is in its furniture or not.)
+            const int kind = scripts.furnitureKindOf(mind.mPtr);
+            if (kind >= 1 && kind <= 9)
+                return true;
+            // 0x8E9732 to 0x8E9762: no target, the package goes on to its end; 0x8E97EA to 0x8E985A: a dead target
+            // ends it (vfunc 0x22C(1): dying or dead)
+            if (other.isEmpty() || !other.isInCell() || (!c.mPlayer && scripts.isDead(other)))
+            {
+                end();
+                return true;
+            }
+
+            const osg::Vec3f at = other.getRefData().getPosition().asVec3();
+            // 0x8E9D7A to 0x8E9DBF: there when 0x676E40 says so (the same space, 0x676F10; within R by 0x8B2F90 with
+            // the slack of its body, 0x8B3062 to 0x8B30CA), or when its request ended (0x8B3B90)
+            bool arrived = c.mEnded;
+            if (!arrived && sharesSpace(mind.mPtr, other))
+            {
+                float radius = 0.f;
+                bool lying = false;
+                frame.mWorld.getBodyRadius(mind.mPtr, radius, lying);
+                const float height = 2.f * frame.mWorld.getHalfExtents(mind.mPtr).z();
+                arrived = falloutTravelDone(mind.position(), height, at, c.mRadius, false, radius, lying);
+            }
+
+            if (!arrived)
+            {
+                // A Middle High process walks up when its mover is idle (vfunc 0x824, 0x91622A) and never talks
+                // (0x915F10 skips the activation of an actor, 0x91668B)
+                const bool idle = !mind.mWalking;
+                // 0x8E9EB9 to 0x8E9F42: a new path when the mover is idle, or when the target moved more than
+                // min(0.75 R, fAIMoveDistanceToRecalcFollowPath) since the last one was asked for
+                bool request = idle;
+                if (!idle && mind.mHigh && c.mRequested)
+                {
+                    const float limit = std::min(c.mRadius * 0.75f,
+                        static_cast<float>(scripts.gameSettingValue("fAIMoveDistanceToRecalcFollowPath")));
+                    request = (at - c.mRequestedAt).length() > limit;
+                }
+                if (request)
+                {
+                    // 0x8EA28F to 0x8EA2DB: to the target's own place, with R as the goal radius
+                    mind.mDestination = at;
+                    mind.mFollower.stop();
+                    c.mRequested = true;
+                    c.mRequestedAt = at;
+                }
+                // 0x8EA33E to 0x8EA3B9: it runs when the package it had runs always (0x2000, 0x67A480); SetForceRun
+                // and SetForceSneak are walkTo's
+                const bool run = mind.mHigh && (c.mFlags & 0x2000u) != 0;
+                switch (walkTo(frame, mind, mind.mDestination, duration, c.mRadius, run, false))
+                {
+                    case Walk::Arrived:
+                    case Walk::Failed:
+                        // 0x9DE490(1): the request ended; the next frame counts it as there (0x8E9D9E)
+                        stopWalking(mind);
+                        if (mind.mHigh)
+                            c.mEnded = true;
+                        break;
+                    default:
+                        break;
+                }
+                return true;
+            }
+            if (!mind.mHigh)
+                return true;
+
+            // 0x8EA450 to 0x8EA574: one that stands turns to the target (0x8BB520)
+            if (mind.mWalking)
+                stopWalking(mind);
+            if (kind == 0)
+                faceToward(
+                    frame, mind, std::atan2(at.x() - mind.position().x(), at.y() - mind.position().y()), duration);
+
+            if (c.mPlayer)
+            {
+                // 0x8EA5A1 to 0x8EA5F4: the player must be ready (0x8DA420), unless the request ended
+                if (!c.mEnded && !playerReadyToTalk(frame, mind))
+                    return true;
+                // 0x573170(player, speaker) at 0x8EAD89 -> 0x607990 -> 0x709470: the conversation opens with the
+                // speaker; step 2 then ends the package (0x8F0C97 -> 0x881680)
+                scripts.talkTo(mind.mPtr, c.mTopic);
+                end();
+                return true;
+            }
+            // 0x573170(target, speaker) -> 0x607990: the target turns to the speaker; the speaker goes on to the turn
+            // step (0x8E946A after 0x607990's own step)
+            c.mStep = 3;
+            return true;
         }
 
         /// Whether nothing of the world is between the eyes of one character and those of the other
@@ -4520,6 +4755,9 @@ namespace OFMechanics
 
             // A fight comes before the packages
             if (frame.mScripts != nullptr && fight(frame, mind, duration))
+                continue;
+            // StartConversation's package is put over its own (actor vfunc 0x2F4)
+            if (converse(frame, mind, duration))
                 continue;
 
             mind.mReview -= duration;

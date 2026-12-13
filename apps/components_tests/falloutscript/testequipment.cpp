@@ -56,7 +56,23 @@ namespace
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
         std::map<FormId, ItemInfo> mInfo;
         std::map<FormId, std::vector<FormId>> mStartingArmor;
+        std::map<FormId, FormId> mBases;
         bool mStartingKnown = true;
+
+        bool isNonPlayable(FormId item) override
+        {
+            const auto found = mInfo.find(item);
+            return found != mInfo.end() && found->second.mNonPlayable;
+        }
+
+        bool baseFormOf(FormId reference, FormId& base) override
+        {
+            const auto found = mBases.find(reference);
+            if (found == mBases.end())
+                return false;
+            base = found->second;
+            return true;
+        }
 
         bool startingArmor(FormId actor, std::vector<FormId>& armor) override
         {
@@ -135,8 +151,8 @@ namespace
         EXPECT_EQ(setup.mState.itemCount(crate, vest), 1);
         EXPECT_TRUE(told.empty());
 
-        // to the player: the notice tells the whole copies of each item (0x4CEAD7), not the worn vest; a quest item of
-        // another holder moves
+        // to the player, from a crate whose base lists nothing: each item is told, all of it when it has no stack
+        // (0x4CFA18) and the worn vest as a stack of its own (0x4CF460); a quest item of another holder moves
         setup.mState.addItem(crate, pistol, 1);
         setup.mEquipment.removeAllItems(crate, guard, false, false);
         EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 3);
@@ -146,7 +162,7 @@ namespace
         EXPECT_EQ(notices.at(stimpak), 3);
         EXPECT_EQ(notices.at(pistol), 1);
         EXPECT_EQ(notices.at(rifle), 1);
-        EXPECT_FALSE(notices.contains(vest));
+        EXPECT_EQ(notices.at(vest), 1);
 
         // the third argument hides it
         told.clear();
@@ -170,6 +186,10 @@ namespace
                 return owner;
             },
             [] { return playerBase; });
+        constexpr FormId crateBase = 0x01000888;
+        setup.mRecords.mBases[crate + 1] = crateBase;
+        setup.mEquipment.setBaseContainer(
+            [&](FormId holder) { return holder == crate + 1 ? std::vector<FormId>{ caps } : std::vector<FormId>(); });
         setup.mState.addItem(crate, stimpak, 2);
         setup.mState.addItem(crate, caps, 5);
         setup.mState.setCondition(crate, caps, 1000, 500, 1);
@@ -178,11 +198,19 @@ namespace
         setup.mEquipment.removeAllItems(crate, crate + 1, false, true);
         EXPECT_TRUE(setup.mState.owners(crate + 1, stimpak).empty());
 
-        // with it every copy gets the source's owner (0x4CE783), and of caps only the plain ones (0x4CE7F8, 0x4CE99B)
+        // with it: an item with no stack, of the second loop, gets the source's owner (0x4CF89B); the caps of the base
+        // container, of the first loop, have a worn stack that gets none (0x4CE7EB) and plain copies that get the
+        // source's base (0x4CEA24)
         setup.mEquipment.removeAllItems(crate + 1, guard, true, true);
         EXPECT_EQ(asked, crate + 1);
         EXPECT_EQ(setup.mState.owners(guard, stimpak), (std::map<FormId, int>{ { owner, 2 } }));
-        EXPECT_EQ(setup.mState.owners(guard, caps), (std::map<FormId, int>{ { owner, 4 } }));
+        EXPECT_EQ(setup.mState.owners(guard, caps), (std::map<FormId, int>{ { crateBase, 4 } }));
+
+        // the second loop stamps the stacks of an item that has some, and not its plain copies (0x4CF353, 0x4CF690)
+        setup.mState.addItem(crate + 3, pistol, 3);
+        setup.mState.setCondition(crate + 3, pistol, 1000, 500, 1);
+        setup.mEquipment.removeAllItems(crate + 3, crate + 4, true, true);
+        EXPECT_EQ(setup.mState.owners(crate + 4, pistol), (std::map<FormId, int>{ { owner, 1 } }));
 
         // the owner goes with the copies, without the argument too, and a copy taken away takes its owner with it
         setup.mEquipment.removeAllItems(guard, crate, false, true);
@@ -198,6 +226,29 @@ namespace
         setup.mState.addItem(crate + 2, stimpak, 1);
         setup.mEquipment.removeAllItems(crate + 2, guard, true, true);
         EXPECT_TRUE(setup.mState.owners(guard, stimpak).empty());
+    }
+
+    TEST(FalloutScriptEquipmentTest, remove_all_items_tells_the_base_container_first_and_each_stack_after_it)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        setup.mEquipment.setBaseContainer(
+            [&](FormId holder) { return holder == crate ? std::vector<FormId>{ rifle } : std::vector<FormId>(); });
+        setup.mState.addItem(crate, pistol, 3);
+        setup.mState.setCondition(crate, pistol, 1000, 500, 2);
+        setup.mState.addItem(crate, rifle, 3);
+        setup.mState.setCondition(crate, rifle, 1000, 500, 1);
+        std::vector<std::pair<FormId, int>> told;
+        setup.mEquipment.setItemAddedListener([&](FormId item, int count) { told.emplace_back(item, count); });
+
+        setup.mEquipment.removeAllItems(crate, guard, false, false);
+        // the rifle of the base container first, its plain copies only (0x4CEAD7); then the pistol: its stack of two
+        // as one, as one copy is left after it (0x4CF494), and the plain one (0x4CF6E5)
+        const std::vector<std::pair<FormId, int>> expected{ { rifle, 2 }, { pistol, 1 }, { pistol, 1 } };
+        EXPECT_EQ(told, expected);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 4);
+        EXPECT_EQ(setup.mState.itemCount(guard, rifle), 4);
     }
 
     TEST(FalloutScriptEquipmentTest, the_player_needs_the_training_for_power_armor_and_others_do_not)

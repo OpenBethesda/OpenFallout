@@ -316,6 +316,7 @@ namespace OFScript
                 ESM::FormId base;
                 return baseOf(mPlayer, base) ? numberOf(base) : FalloutScript::FormId(0);
             });
+        mEquipment.setBaseContainer([this](FalloutScript::FormId holder) { return baseContainerItems(holder); });
         // NV 0x4CEAD7: what RemoveAllItems gives the player is told, "%i %s%s %s" or "%s %s", for the kinds the switch
         // there names (clothing, ingredients and notes have none)
         mEquipment.setItemAddedListener([this](FalloutScript::FormId item, int count) {
@@ -546,24 +547,28 @@ namespace OFScript
         mDialogue.setRandom([this](std::size_t count) {
             return std::uniform_int_distribution<std::size_t>(0, count - 1)(mDialogueRandom);
         });
-        // The speaker is the object the command is called on. A conversation with the player opens the interface,
-        // which is for the thread of the frame; one with another character only runs what the response does.
+        // The speaker is the object the command is called on. It is given the conversation package (NV 0x5C8740 ->
+        // actor vfunc 0x280 = 0x8B2170), walks up to the target and talks there (FalloutActors::startConversation).
         mInterpreter.setHandler("StartConversation", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId speaker = call.mReference;
             const FalloutScript::FormId target = FalloutScript::formArgument(call, 0);
             const FalloutScript::FormId topic = FalloutScript::formArgument(call, 1);
             if (speaker == 0 || speaker == mPlayer)
                 return 0.0;
-            if (target == 0 || target == mPlayer)
-            {
-                runOnMainThread([this, speaker, topic] {
-                    const OFWorld::Ptr ptr = findReference(speaker);
-                    if (!ptr.isEmpty())
-                        talkTo(ptr, topic);
-                });
-            }
-            else
-                converse(speaker, target, topic);
+            runOnMainThread([this, speaker, target, topic] {
+                const OFWorld::Ptr ptr = findReference(speaker);
+                if (ptr.isEmpty())
+                    return;
+                OFWorld::Ptr listener;
+                if (target != 0 && target != mPlayer)
+                {
+                    listener = findReference(target);
+                    if (listener.isEmpty())
+                        return;
+                }
+                if (OFBase::MechanicsManager* mechanics = OFBase::Environment::get().getMechanicsManager())
+                    mechanics->startFalloutConversation(ptr, listener, topic);
+            });
             return 0.0;
         });
         mInterpreter.setHandler("Autosave", [this](FalloutScript::CallContext&) {
@@ -2764,8 +2769,50 @@ namespace OFScript
         return true;
     }
 
+    namespace
+    {
+        // What a levelled list gave goes with the first entry of the same item, or after the rest
+        void addGiven(
+            std::vector<std::pair<FalloutScript::FormId, int>>& items, FalloutScript::FormId piece, std::int64_t copies)
+        {
+            const auto count = static_cast<std::int32_t>(std::min<std::int64_t>(copies, 0x7FFFFFFF));
+            const auto listed
+                = std::find_if(items.begin(), items.end(), [piece](const auto& item) { return item.first == piece; });
+            if (listed == items.end())
+                items.emplace_back(piece, count);
+            else
+                listed->second = static_cast<std::int32_t>(
+                    std::min<std::int64_t>(std::int64_t(listed->second) + count, 0x7FFFFFFF));
+        }
+    }
+
     bool FalloutScripts::initialItems(
         FalloutScript::FormId holder, std::vector<std::pair<FalloutScript::FormId, int>>& items)
+    {
+        std::vector<std::pair<FalloutScript::FormId, int>> given;
+        if (!containerItems(holder, items, given))
+            return false;
+        for (const auto& [piece, count] : given)
+            addGiven(items, piece, count);
+        return true;
+    }
+
+    std::vector<FalloutScript::FormId> FalloutScripts::baseContainerItems(FalloutScript::FormId holder)
+    {
+        std::vector<std::pair<FalloutScript::FormId, int>> listed;
+        std::vector<std::pair<FalloutScript::FormId, int>> given;
+        std::vector<FalloutScript::FormId> items;
+        if (!containerItems(holder, listed, given))
+            return items;
+        for (const auto& [item, count] : listed)
+            if (std::none_of(given.begin(), given.end(), [item](const auto& piece) { return piece.first == item; }))
+                items.push_back(item);
+        return items;
+    }
+
+    bool FalloutScripts::containerItems(FalloutScript::FormId holder,
+        std::vector<std::pair<FalloutScript::FormId, int>>& items,
+        std::vector<std::pair<FalloutScript::FormId, int>>& given)
     {
         // The player starts with nothing; what the player carries is for the inventory of the game
         if (holder == mPlayer)
@@ -2779,16 +2826,8 @@ namespace OFScript
                 if (mStore.get<ESM4::LevelledItem>().search(ESM::FormId::fromUint32(item.item)) == nullptr)
                     items.emplace_back(item.item, static_cast<std::int32_t>(item.count));
         };
-        const auto give = [&items](FalloutScript::FormId piece, std::uint32_t copies) {
-            const auto count = static_cast<std::int32_t>(std::min<std::uint32_t>(copies, 0x7FFFFFFF));
-            const auto listed
-                = std::find_if(items.begin(), items.end(), [piece](const auto& item) { return item.first == piece; });
-            if (listed == items.end())
-                items.emplace_back(piece, count);
-            else
-                listed->second = static_cast<std::int32_t>(
-                    std::min<std::int64_t>(std::int64_t(listed->second) + count, 0x7FFFFFFF));
-        };
+        const auto give
+            = [&given](FalloutScript::FormId piece, std::uint32_t copies) { addGiven(given, piece, copies); };
         if (base.isZeroOrUnset())
             return true;
         // A placed actor is rolled for the level it was placed at, and an inventory that was rebuilt is rolled again

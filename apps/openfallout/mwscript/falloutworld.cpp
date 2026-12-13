@@ -542,4 +542,15 @@ namespace OFScript
     }
 
     void FalloutScripts::updateWorldRules(float frametime) { mWorldState.update(frametime); }
+
+    bool FalloutScripts::lineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target)
+    {
+        FalloutScript::World::SightFacts facts;
+        if (mWorldHost == nullptr || !mWorldHost->sightFacts(referenceOf(viewer), referenceOf(target), facts))
+            return false;
+        return FalloutScript::World::seesTarget(
+            facts, [this](const FalloutScript::World::Vec3& from, const FalloutScript::World::Vec3& to) {
+                return mWorldHost->rayReaches(from, to);
+            });
+    }
 }
