@@ -624,9 +624,12 @@ namespace FalloutScript
             const int value = intArgument(call, 0);
             const FormId player = call.mHost.player();
             if (value >= ActorValue::strength && value <= ActorValue::luck)
-                values.setBase(player, value,
-                    static_cast<double>(
-                        static_cast<int>(std::floor(values.base(player, value))) + intArgument(call, 1)));
+            {
+                // The exe's 32-bit add wraps
+                const auto base = static_cast<std::uint32_t>(static_cast<int>(std::floor(values.base(player, value))));
+                const auto sum = static_cast<std::int32_t>(base + static_cast<std::uint32_t>(intArgument(call, 1)));
+                values.setBase(player, value, static_cast<double>(sum));
+            }
             return 0.0;
         });
         // The race of the character is one that the player can be (the flag of its record, 0x59F610, for a character: a

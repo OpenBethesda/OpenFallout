@@ -3,6 +3,7 @@
 #include <components/falloutscript/actors.hpp>
 #include <components/falloutscript/actorvalues.hpp>
 #include <components/falloutscript/equipment.hpp>
+#include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/playerprogress.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
@@ -835,6 +836,36 @@ namespace
         setup.mInterpreter.call(
             0x1052, guard, true, { FalloutScript::Value{ static_cast<double>(pistol) }, FalloutScript::Value{ 0 } });
         EXPECT_TRUE(setup.mSetup.mEquipment.isEquipped(guard, pistol));
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, remove_item_of_a_form_list_takes_off_each_worn_member)
+    {
+        // 0x5B4FAC runs the one-item path for each member, so the worn mark of each goes too
+        constexpr FormId kit = 0x0100F010;
+        struct Lists : FalloutScript::FormListRecords
+        {
+            bool formListEntries(FormId list, std::vector<FormId>& entries) override
+            {
+                if (list != kit)
+                    return false;
+                entries = { pistol, vest };
+                return true;
+            }
+            bool baseFormOf(FormId, FormId&) override { return false; }
+        } records;
+        FalloutScript::FormLists lists(records);
+        Runner setup;
+        FalloutScript::addActorCommands(setup.mInterpreter, setup.mSetup.mState, &lists);
+        FalloutScript::addEquipmentCommands(setup.mInterpreter, setup.mSetup.mEquipment, &lists);
+        setup.mSetup.mState.addItem(guard, pistol, 1); // one more than the one the wardrobe gives
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, vest), Equipment::Outcome::Equipped);
+        setup.mInterpreter.call(
+            0x1052, guard, true, { FalloutScript::Value{ static_cast<double>(kit) }, FalloutScript::Value{ 1 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, pistol), 1);
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, vest), 0);
+        EXPECT_FALSE(setup.mSetup.mEquipment.isEquipped(guard, pistol));
+        EXPECT_FALSE(setup.mSetup.mEquipment.isEquipped(guard, vest));
     }
 
     TEST(FalloutScriptEquipmentWearTest, the_commands_of_the_weapon_in_the_hands_follow_the_executable)

@@ -69,8 +69,10 @@ namespace SceneUtil
             // (0x8B42E0) under the skin transform of the data (0x62C250), then the shape's world transform
             const std::string root(rig.getRootBone());
             const Bone* rootBone = root.empty() ? nullptr : bonesOf.getBone(root);
+            // The exe holds the root as a pointer; the loader keeps only its name. A root the name does not find is
+            // placed as RigGeometry::updateSkinToSkelMatrix draws it: everything up to the shape cancelled
             const osg::Matrix rootWorld
-                = rootBone != nullptr && rootBone->mNode != nullptr ? worldOf(*rootBone->mNode) : worldOf(*skeleton);
+                = rootBone != nullptr && rootBone->mNode != nullptr ? worldOf(*rootBone->mNode) : shapeWorld;
             const osg::Matrix back = osg::Matrix::inverse(rootWorld) * osg::Matrix(rig.getSkinTransform());
             return transformNifBound(transformNifBound(*bound, back), shapeWorld);
         }

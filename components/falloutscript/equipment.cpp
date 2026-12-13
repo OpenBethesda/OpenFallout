@@ -583,7 +583,7 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment)
+    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists)
     {
         interpreter.setHandler("EquipItem", [&equipment](CallContext& call) {
             equipment.equip(call.mReference, formArgument(call, 0));
@@ -612,14 +612,23 @@ namespace FalloutScript
         // 0x5B5122: when the count left after the clamp to what is held is above 0). What 0x5B50E8 drops before the
         // test of the count is the extra 0x3E (0x41AB70 with 0 removes it, 0x41AC0E), not the worn mark: 0x575400 still
         // finds the item worn after it (0x5B5103).
+        // A form list runs the whole path for each member in turn (0x5B4FAC)
         if (Handler removing = interpreter.handlerOf("RemoveItem"))
-            interpreter.setHandler("RemoveItem", [&equipment, removing](CallContext& call) {
-                const FormId item = formArgument(call, 0);
-                if (call.mReference != 0 && item != 0 && intArgument(call, 1) > 0
-                    && equipment.state().itemCount(call.mReference, item) > 0
-                    && equipment.isEquipped(call.mReference, item))
-                    equipment.unequip(call.mReference, item);
-                return removing(call);
+            interpreter.setHandler("RemoveItem", [&equipment, removing, lists](CallContext& call) {
+                const FormId argument = formArgument(call, 0);
+                if (call.mReference == 0 || argument == 0)
+                    return removing(call);
+                for (const FormId item : itemsOfArgument(equipment.state(), lists, argument))
+                {
+                    if (intArgument(call, 1) > 0 && equipment.state().itemCount(call.mReference, item) > 0
+                        && equipment.isEquipped(call.mReference, item))
+                        equipment.unequip(call.mReference, item);
+                    CallContext each = call;
+                    each.mArguments[0].mNumber = static_cast<double>(item);
+                    removing(each);
+                    call.mFailed = call.mFailed || each.mFailed;
+                }
+                return 0.0;
             });
         // The health that a command gives an item is a fraction of the most it has (the name says percent; the executable
         // reads 0 to 1, Mac round 12AW S12). A copy that is not whole is a copy of its own.

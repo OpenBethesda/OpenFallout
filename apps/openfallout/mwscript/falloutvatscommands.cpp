@@ -79,10 +79,19 @@ namespace OFScript
                 && (ptr.getType() == ESM4::Npc::sRecordId || ptr.getType() == ESM4::Creature::sRecordId);
         }
 
+        /// The 3D of the reference, read only: these run on the Lua worker too, where the other getAnimation would take
+        /// a paged static out of its page and change the scene during the traversal. shortcut: a paged static answers
+        /// as having no 3D; upgrade when the paged refs keep a bound of their own.
+        const OFRender::Animation* animationOf(const OFWorld::Ptr& ptr)
+        {
+            const OFBase::World& world = *OFBase::Environment::get().getWorld();
+            return world.getAnimation(OFWorld::ConstPtr(ptr));
+        }
+
         /// Where a node of the reference's 3D is in the world (its world translate, 0x45BB80); none without it
         std::optional<osg::Vec3f> nodePosition(const OFWorld::Ptr& ptr, std::string_view name)
         {
-            const OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr);
+            const OFRender::Animation* animation = animationOf(ptr);
             const osg::Node* node = animation != nullptr && !name.empty() ? animation->getNode(name) : nullptr;
             if (node == nullptr)
                 return std::nullopt;
@@ -97,8 +106,10 @@ namespace OFScript
         /// none); none without 3D
         std::optional<osg::Vec3f> boundCentre(const OFWorld::Ptr& ptr)
         {
-            OFRender::Animation* animation = OFBase::Environment::get().getWorld()->getAnimation(ptr);
-            osg::Group* root = animation != nullptr ? animation->getObjectRoot() : nullptr;
+            // (getObjectRoot has no const form; nothing is changed through it)
+            const OFRender::Animation* animation = animationOf(ptr);
+            const osg::Group* root
+                = animation != nullptr ? const_cast<OFRender::Animation*>(animation)->getObjectRoot() : nullptr;
             if (root == nullptr)
                 return std::nullopt;
             return SceneUtil::nifWorldBound(*root).center();

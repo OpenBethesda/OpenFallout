@@ -470,6 +470,8 @@ namespace FalloutScript
                     std::int16_t& count = mDeadCounts[base];
                     count = static_cast<std::int16_t>(count + 1);
                 }
+                else
+                    mDeadToCount.push_back(actor); // counted once its base is known (settleDeadCounts)
                 constexpr std::size_t mostDeaths = 1024;
                 if (mDeaths.size() < mostDeaths)
                     mDeaths.push_back({ actor, killer, weapon });
@@ -736,17 +738,20 @@ namespace FalloutScript
         return true;
     }
 
+    std::vector<FormId> itemsOfArgument(ActorState& state, FormLists* lists, FormId item)
+    {
+        std::vector<FormId> items;
+        if (lists == nullptr || state.isBoundObject(item) || !lists->members(item, items))
+            return { item };
+        std::erase_if(items, [&state](FormId member) { return member == 0 || !state.isBoundObject(member); });
+        return items;
+    }
+
     void addActorCommands(Interpreter& interpreter, ActorState& state, FormLists* lists)
     {
         // An item argument that is no bound object but a form list stands for its members that are bound objects; a
         // list in the list is not looked into (NV AddItem 0x5B4D13, RemoveItem 0x5B4FAC, GetItemCount 0x59D9B6)
-        const auto itemsOf = [&state, lists](FormId item) {
-            std::vector<FormId> items;
-            if (lists == nullptr || state.isBoundObject(item) || !lists->members(item, items))
-                return std::vector<FormId>{ item };
-            std::erase_if(items, [&state](FormId member) { return member == 0 || !state.isBoundObject(member); });
-            return items;
-        };
+        const auto itemsOf = [&state, lists](FormId item) { return itemsOfArgument(state, lists, item); };
         interpreter.setHandler("AddItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)

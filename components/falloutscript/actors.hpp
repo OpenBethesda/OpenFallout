@@ -334,6 +334,8 @@ namespace FalloutScript
     class Interpreter;
     /// An item argument that is a form list stands for its members (`lists`, when given)
     void addActorCommands(Interpreter& interpreter, ActorState& state, FormLists* lists = nullptr);
+    /// The items an item argument stands for: the item itself, or the bound-object members of a form list (0x5B4FAC)
+    std::vector<FormId> itemsOfArgument(ActorState& state, FormLists* lists, FormId item);
 }
 
 #endif

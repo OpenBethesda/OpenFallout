@@ -15,6 +15,11 @@
 
 namespace FalloutScript
 {
+    class FormLists;
+}
+
+namespace FalloutScript
+{
     class ActorState;
     class Interpreter;
 
@@ -263,7 +268,8 @@ namespace FalloutScript
     /// Gives the commands about what characters hold and wear to the interpreter: EquipItem, UnequipItem, GetEquipped,
     /// IsWeaponOut, GetWeaponAnimType, GetArmorRating and GetArmorRatingUpperBody. Those that the command table does
     /// not have are left out.
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment);
+    /// `lists`: as for addActorCommands, so that RemoveItem of a form list takes each member off first
+    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr);
 }
 
 #endif

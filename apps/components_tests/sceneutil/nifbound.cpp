@@ -216,4 +216,23 @@ namespace
             osg::BoundingSpheref(osg::Vec3f(0, 1, 50), 1.f), osg::BoundingSpheref(osg::Vec3f(0, 1, 60), 1.f));
         expectSphere(nifWorldBound(*skeleton), expected.center(), expected.radius());
     }
+
+    TEST(SceneUtilNifBound, a_skin_whose_root_is_not_found_stays_where_it_is_drawn)
+    {
+        // No root name: the renderer cancels the transforms up to the shape, so the shape's z=100 is not added again
+        osg::ref_ptr<Skeleton> skeleton(new Skeleton);
+        osg::ref_ptr<osg::MatrixTransform> bone(new osg::MatrixTransform(osg::Matrix::translate(0, 0, 50)));
+        bone->setName("bone");
+        skeleton->addChild(bone);
+        osg::ref_ptr<osg::MatrixTransform> shape(new osg::MatrixTransform(osg::Matrix::translate(0, 0, 100)));
+        skeleton->addChild(shape);
+        osg::ref_ptr<RigGeometry> rig(new RigGeometry);
+        std::vector<RigGeometry::BoneInfo> bones(1);
+        bones[0].mName = "bone";
+        bones[0].mBoundSphere = osg::BoundingSpheref(osg::Vec3f(0, 0, 0), 2.f);
+        rig->setBoneInfo(std::move(bones));
+        shape->addChild(rig);
+
+        expectSphere(nifWorldBound(*skeleton), osg::Vec3f(0, 0, 50), 2.f);
+    }
 }

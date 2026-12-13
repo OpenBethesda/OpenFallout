@@ -92,10 +92,19 @@ namespace FalloutScript
         return levelUnderLock();
     }
 
+    namespace
+    {
+        // SetLevel has no limit, so the next level wraps as a 32-bit int instead of overflowing
+        int nextLevel(int level)
+        {
+            return static_cast<int>(static_cast<std::uint32_t>(level) + 1u);
+        }
+    }
+
     void PlayerProgress::finishLevel()
     {
         const std::lock_guard lock(mMutex);
-        mLevel = std::min(mLevel + 1, std::max(mAwardedLevel, mLevel));
+        mLevel = std::min(nextLevel(mLevel), std::max(mAwardedLevel, mLevel));
         mSpentOnScreen.clear();
     }
 
@@ -108,7 +117,7 @@ namespace FalloutScript
     int PlayerProgress::experienceForNextLevel() const
     {
         const std::lock_guard lock(mMutex);
-        return Levelling::experienceForLevel(mRules, levelUnderLock() + 1);
+        return Levelling::experienceForLevel(mRules, nextLevel(levelUnderLock()));
     }
 
     int PlayerProgress::experienceStillNeeded() const
@@ -117,14 +126,14 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         if (mRules.mMaxLevel > 0 && mLevel >= mRules.mMaxLevel)
             return 0;
-        return Levelling::experienceForLevel(mRules, mLevel + 1) - mExperience;
+        return Levelling::experienceForLevel(mRules, nextLevel(mLevel)) - mExperience;
     }
 
     void PlayerProgress::advanceLevel()
     {
         // The level number goes up by one and the experience stays (0x5ce9f0: 0x5cea0a, 0x5cea1e)
         const std::lock_guard lock(mMutex);
-        ++mLevel;
+        mLevel = nextLevel(mLevel);
         mAwardedLevel = std::max(mAwardedLevel, mLevel);
     }
 
