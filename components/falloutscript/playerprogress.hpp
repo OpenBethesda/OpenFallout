@@ -140,6 +140,8 @@ namespace FalloutScript
         std::optional<int> perkRanks(FormId perk) const;
         /// The perks of the character with their ranks, the one gained (or last raised) longest ago first
         std::vector<std::pair<FormId, int>> perksOf(FormId character) const;
+        /// The character's perk list as the game keeps it, from its head: the newest perk first (mPerkListed)
+        std::vector<std::pair<FormId, int>> perkList(FormId character) const;
         /// The characters that have a perk
         std::vector<FormId> perkOwners() const;
 

@@ -374,6 +374,22 @@ namespace FalloutScript
         return perks;
     }
 
+    std::vector<std::pair<FormId, int>> PlayerProgress::perkList(FormId character) const
+    {
+        const std::lock_guard lock(mMutex);
+        std::vector<std::pair<std::uint64_t, std::pair<FormId, int>>> found;
+        for (auto it = mPerks.lower_bound({ character, 0 }); it != mPerks.end() && it->first.first == character; ++it)
+        {
+            const auto place = mPerkListed.find(it->first);
+            found.push_back({ place != mPerkListed.end() ? place->second : 0, { it->first.second, it->second } });
+        }
+        std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<std::pair<FormId, int>> perks;
+        for (const auto& entry : found)
+            perks.push_back(entry.second);
+        return perks;
+    }
+
     std::vector<FormId> PlayerProgress::perkOwners() const
     {
         const std::lock_guard lock(mMutex);

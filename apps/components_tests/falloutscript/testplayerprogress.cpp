@@ -402,6 +402,7 @@ namespace
         progress.addPerk(player, first);
         using Perk = std::pair<FormId, int>;
         EXPECT_THAT(progress.perksOf(player), ElementsAre(Perk{ second, 1 }, Perk{ third, 1 }, Perk{ first, 2 }));
+        EXPECT_THAT(progress.perkList(player), ElementsAre(Perk{ third, 1 }, Perk{ second, 1 }, Perk{ first, 2 }));
         progress.setTeamPerkRank(first, 1);
         progress.setTeamPerkRank(second, 1);
         EXPECT_THAT(progress.teamPerks(), ElementsAre(Perk{ second, 1 }, Perk{ first, 1 }));
@@ -418,6 +419,7 @@ namespace
         FalloutScript::PlayerProgress once;
         reload(progress, once);
         EXPECT_THAT(once.perksOf(player), ElementsAre(Perk{ first, 2 }, Perk{ second, 1 }, Perk{ third, 1 }));
+        EXPECT_THAT(once.perkList(player), ElementsAre(Perk{ first, 2 }, Perk{ second, 1 }, Perk{ third, 1 }));
         EXPECT_THAT(once.teamPerks(), ElementsAre(Perk{ first, 1 }, Perk{ second, 1 }));
         // And the next load turns it round again
         FalloutScript::PlayerProgress twice;
