@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -57,6 +58,13 @@ namespace
         around.roll = [] { return 0; };
         around.skill = [] { return 50.0; };
         return around;
+    }
+
+    /// The events without the blinks of a mine that counts down (it blinks first in the frame it is set off)
+    std::vector<EX::Event> explosions(std::vector<EX::Event> events)
+    {
+        std::erase_if(events, [](const EX::Event& e) { return e.mKind == EX::Event::Kind::Blink; });
+        return events;
     }
 
     TEST(FalloutScriptExplosivesTest, theSettingsOfTheFilesChangeTheRules)
@@ -176,7 +184,7 @@ namespace
             return 0x8000u;
         };
         // inside the radius is the mine's, not multiplied: this one lies in an interior
-        EXPECT_TRUE(laidOnes.update(rules, 0.25, around).empty());
+        EXPECT_TRUE(explosions(laidOnes.update(rules, 0.25, around)).empty());
         EXPECT_DOUBLE_EQ(asked, 100.0);
         EXPECT_DOUBLE_EQ(laidOnes.find(id)->mTimer, 0.25);
         const std::vector<EX::Event> events = laidOnes.update(rules, 0.25, around);
@@ -225,11 +233,11 @@ namespace
         // another mine, a roll below the chance: set off, with the player's delay (0.2 + 50 * 2 / 100 = 1.2)
         EX::Laid second;
         const std::uint32_t other = second.plant(laid(mine()));
-        EXPECT_TRUE(second.update(rules, 0.1, around).empty());
+        EXPECT_TRUE(explosions(second.update(rules, 0.1, around)).empty());
         EXPECT_NEAR(second.find(other)->mTimer, 1.2 - 0.1, 1e-9);
         std::vector<EX::Event> events;
         for (int i = 0; i < 20 && events.empty(); ++i)
-            events = second.update(rules, 0.1, around);
+            events = explosions(second.update(rules, 0.1, around));
         ASSERT_EQ(events.size(), 1u);
         EXPECT_EQ(events[0].mCause, 0x14u);
     }
@@ -255,8 +263,8 @@ namespace
         EX::Laid laidOnes;
         laidOnes.plant(laid(timed()));
         const EX::Rules rules;
-        EXPECT_TRUE(laidOnes.update(rules, 1.0, nobody()).empty());
-        const std::vector<EX::Event> events = laidOnes.update(rules, 0.6, nobody());
+        EXPECT_TRUE(explosions(laidOnes.update(rules, 1.0, nobody())).empty());
+        const std::vector<EX::Event> events = explosions(laidOnes.update(rules, 0.6, nobody()));
         ASSERT_EQ(events.size(), 1u);
         EXPECT_EQ(events[0].mKind, EX::Event::Kind::Explode);
         EXPECT_EQ(events[0].mCause, 0u);
@@ -514,7 +522,8 @@ namespace
         EXPECT_TRUE(in.atEnd());
         ASSERT_EQ(loaded.count(), 1u);
         EXPECT_EQ(loaded.all()[0].mId, thrown);
-        EXPECT_DOUBLE_EQ(loaded.all()[0].mBlink, 0.25);
+        // it blinked when the first frame set it off, and 0.1 of the 0.25 to the next blink has gone since
+        EXPECT_DOUBLE_EQ(loaded.all()[0].mBlink, 0.25 - 0.1);
         EXPECT_TRUE(loaded.all()[0].mLightOn);
         // one that is picked up is no longer laid
         laidOnes.remove(id);
@@ -612,7 +621,7 @@ namespace
         rules.mDelayMin = 5.0;
         EX::Surroundings around = nobody();
         around.character = [](const EX::Placed&, double) { return std::optional<std::uint32_t>(0x8001u); };
-        EXPECT_TRUE(laidOnes.update(rules, 0.5, around).empty());
+        EXPECT_TRUE(explosions(laidOnes.update(rules, 0.5, around)).empty());
         FalloutScript::SaveWriter out;
         EX::writeExplosives(laidOnes, out);
         const std::string bytes = out.take();
@@ -624,7 +633,7 @@ namespace
         // the counting goes on where it was: the people who were near are not asked again
         std::vector<EX::Event> events;
         for (int i = 0; i < 12 && events.empty(); ++i)
-            events = back.update(rules, 0.5, nobody());
+            events = explosions(back.update(rules, 0.5, nobody()));
         ASSERT_EQ(events.size(), 1u);
         EXPECT_EQ(events[0].mCause, 0x8001u);
     }
