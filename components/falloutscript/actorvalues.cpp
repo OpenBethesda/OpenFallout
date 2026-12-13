@@ -527,6 +527,7 @@ namespace FalloutScript
                 return 0.0;
             // Alive again and with its health back in one step: no blow comes in between
             const auto transitions = actors.holdTransitions();
+            values.resurrectBody(call.mReference);
             actors.revive(call.mReference);
             if (intArgument(call, 0) == 1 && values.has3D(call.mReference))
             {

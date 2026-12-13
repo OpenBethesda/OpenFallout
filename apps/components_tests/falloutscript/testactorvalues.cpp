@@ -87,6 +87,7 @@ namespace
         std::optional<double> minFatigue() override { return mMinFatigue; }
         bool takesFatigueLoss(FormId actor) override { return mNoFatigueLoss.count(actor) == 0; }
         void resurrectProcess(FormId actor, bool has3D) override { mResurrected.emplace_back(actor, has3D); }
+        void resurrectBody(FormId actor) override { mBodies.push_back(actor); }
 
         std::set<FormId> mNoProcess;
         std::set<FormId> mDisabled;
@@ -95,6 +96,7 @@ namespace
         std::optional<double> mMinFatigue;
         std::set<FormId> mNoFatigueLoss;
         std::vector<std::pair<FormId, bool>> mResurrected;
+        std::vector<FormId> mBodies;
     };
 
     struct Runner
@@ -820,6 +822,8 @@ namespace
         EXPECT_EQ(setup.mValues.modifier(thePlayer, ActorValue::strength), 0);
         // The guard goes back to a process (0x89FA60-0x89FB49); the player keeps its own (0x89FA54)
         EXPECT_THAT(setup.mLevels.mResurrected, ElementsAre(Pair(guard, true)));
+        // Every call, the player's too, takes the body's saved data first (0x89F7BD-0x89F7FB)
+        EXPECT_THAT(setup.mLevels.mBodies, ElementsAre(guard, thePlayer));
 
         // With 1 a modifier stays and the health is the base all the same
         Runner second;

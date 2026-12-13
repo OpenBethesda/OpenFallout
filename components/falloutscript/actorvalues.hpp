@@ -120,6 +120,10 @@ namespace FalloutScript
         /// ends every active effect on it, 0x883240 -> 0x824970 -> 0x804210: Magic::endAllEffects) or low (section 3
         /// of the process lists, 0x96D450). The host does it; the default leaves the process as it is.
         virtual void resurrectProcess(FormId /*actor*/, bool /*has3D*/) {}
+        /// The start of ResurrectActor for any actor, before the health (0x89F7BD-0x89F7FB): the saved Havok data of
+        /// its body goes (type 0x3D, 0x422C20, and [actor+0x118] is cleared at 0x89F972, so its next 3D takes the pose
+        /// of its animation), and so does what Dismemberment::resurrect forgets. The host does it.
+        virtual void resurrectBody(FormId /*actor*/) {}
         /// The setting fMinFatigue, below which DamageActorValue takes no fatigue: New Vegas has it (0x8811E0, -30 by
         /// default), Fallout 3 has neither the setting nor the floor
         virtual std::optional<double> minFatigue() { return std::nullopt; }
@@ -204,6 +208,11 @@ namespace FalloutScript
         bool isDisabled(FormId actor) const { return mRecords != nullptr && mRecords->isDisabled(actor); }
         bool isChild(FormId actor) const { return mRecords != nullptr && mRecords->isChild(actor); }
         bool has3D(FormId actor) const { return mRecords == nullptr || mRecords->has3D(actor); }
+        void resurrectBody(FormId actor)
+        {
+            if (mRecords != nullptr)
+                mRecords->resurrectBody(actor);
+        }
         void resurrectProcess(FormId actor, bool has3D)
         {
             if (mRecords != nullptr)

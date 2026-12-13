@@ -368,6 +368,21 @@ namespace FalloutScript
         mEntries.erase(actor);
     }
 
+    bool Dismemberment::resurrect(FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mEntries.find(actor);
+        if (found == mEntries.end())
+            return false;
+        Entry& entry = found->second;
+        entry.mMask = 0;
+        entry.mExploded = 0;
+        entry.mCause = DeathCause::none;
+        const bool staged = entry.mCritical != CriticalStage::none;
+        entry.mCritical = CriticalStage::none;
+        return staged;
+    }
+
     void Dismemberment::newFrame()
     {
         const std::lock_guard lock(mMutex);

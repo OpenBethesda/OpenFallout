@@ -534,6 +534,27 @@ namespace
         EXPECT_TRUE(state.actors().empty());
     }
 
+    TEST(FalloutScriptDismemberTest, a_resurrection_takes_the_limbs_the_cause_and_the_stage_but_not_the_killer_or_hour)
+    {
+        // FalloutNV.exe 0x89F7C9-0x89F7FB: the extra 0x5F goes (limbs, burst limbs, cause); [actor+0xC0] and the
+        // process's death hour stay; a stage that is not 0 goes to 0
+        FalloutScript::Dismemberment state;
+        EXPECT_FALSE(state.resurrect(raider));
+        state.markGone(raider, head, true);
+        state.recordDeath(raider, 3, 0x00000014);
+        state.setDeathHour(raider, 12);
+        state.setCriticalStage(raider, 2);
+        EXPECT_TRUE(state.resurrect(raider));
+        EXPECT_EQ(state.mask(raider), 0);
+        EXPECT_EQ(state.exploded(raider), 0);
+        EXPECT_EQ(state.cause(raider), FalloutScript::DeathCause::none);
+        EXPECT_EQ(state.criticalStage(raider), 0);
+        EXPECT_EQ(state.killer(raider), 0x00000014u);
+        EXPECT_EQ(state.deathHour(raider), 12);
+        // already at stage 0: the stage is not set again
+        EXPECT_FALSE(state.resurrect(raider));
+    }
+
     TEST(FalloutScriptDismemberTest, the_state_keeps_what_killed_who_and_when)
     {
         FalloutScript::Dismemberment state;
