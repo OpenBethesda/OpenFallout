@@ -6,6 +6,8 @@
 #include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/playerprogress.hpp>
+#include <components/falloutscript/savecharacters.hpp>
+#include <components/falloutscript/savestate.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
 
 #include <gmock/gmock.h>
@@ -873,6 +875,35 @@ namespace
         EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 0);
         EXPECT_EQ(setup.mState.itemCount(crate, caps), 0);
         EXPECT_EQ(setup.mState.itemCount(crate, outfit), 1);
+    }
+
+    TEST(FalloutScriptActorCommandsTest, the_walk_takes_the_record_factions_then_the_changes_newest_first)
+    {
+        // 0x8B8CA0: the record's factions of rank 0 or more in its order, then the change list (extra 0x5E), whose
+        // new entries go at the head (0x5AE3D0) and whose changed ones stay where they are (0x436F62)
+        constexpr FormId khans = 0x01004010;
+        constexpr FormId kings = 0x01004011;
+        Runner setup;
+        setup.mRecords.mFactions[guard] = { { ncr, 2 }, { legion, -1 } };
+        setup.mState.setFactionRank(guard, khans, 0);
+        setup.mState.setFactionRank(guard, kings, 1);
+        setup.mState.setFactionRank(guard, legion, 1); // rank -1 in the record: it goes with the changes
+        setup.mState.setFactionRank(guard, khans, 3); // stays behind kings
+        setup.mState.setFactionRank(guard, ncr, -1);
+        setup.mState.setFactionRank(guard, ncr, 4); // back at its place in the record
+        std::vector<std::pair<FormId, int>> walk;
+        ASSERT_TRUE(setup.mState.orderedFactions(guard, walk));
+        EXPECT_THAT(walk, ElementsAre(Pair(ncr, 4), Pair(legion, 1), Pair(kings, 1), Pair(khans, 3)));
+        // a save keeps the order
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeActors(setup.mState, out);
+        ActorState loaded(setup.mRecords);
+        FalloutScript::SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        std::vector<std::pair<FormId, int>> again;
+        ASSERT_TRUE(loaded.orderedFactions(guard, again));
+        EXPECT_EQ(again, walk);
     }
 
     TEST(FalloutScriptActorCommandsTest, faction_edits_made_before_the_record_is_read_wait_for_it)

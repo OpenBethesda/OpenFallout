@@ -589,11 +589,19 @@ namespace FalloutScript
         result.clear();
         std::set<FormId> seen;
         for (const auto& [faction, rank] : listed)
+        {
+            if (rank < 0 || !seen.insert(faction).second)
+                continue;
+            if (const auto now = entry.mFactions.find(faction); now != entry.mFactions.end())
+                result.emplace_back(faction, now->second);
+        }
+        for (const FormId faction : entry.mFactionOrder)
             if (const auto now = entry.mFactions.find(faction);
                 now != entry.mFactions.end() && seen.insert(faction).second)
                 result.emplace_back(faction, now->second);
+        // (a save made before the order was kept has the rest in the order of the forms)
         for (const auto& [faction, rank] : entry.mFactions)
-            if (!seen.contains(faction))
+            if (seen.insert(faction).second)
                 result.emplace_back(faction, rank);
         return true;
     }
@@ -649,6 +657,8 @@ namespace FalloutScript
         Holder& entry = holder(actor);
         knowFactions(actor, entry);
         entry.mFactionsChanged = true;
+        if (std::find(entry.mFactionOrder.begin(), entry.mFactionOrder.end(), faction) == entry.mFactionOrder.end())
+            entry.mFactionOrder.insert(entry.mFactionOrder.begin(), faction);
         // A rank below -1 is kept in the exe's list of changes (0x436F20, 0x436F80) and only -1 there takes away a
         // faction the record gives: the actor is in the faction exactly when its record lists it (0x8B8E90). Before
         // the record can be read the edit waits for it (knowFactions).
@@ -728,10 +738,17 @@ namespace FalloutScript
             return false;
         // 0x4370F0: every faction of the change list and of the record, whatever its rank, gets -1, and the list of
         // changes is made even when there is nothing in it (0x42E760)
+        // (the changes there keep their place, 0x437160; each record faction not among them gets a new change at the
+        // head, in the record's order, 0x4371CE-0x437210)
         entry.mFactionsChanged = true;
         for (const auto& [faction, rank] : listed)
             if (faction != 0)
+            {
                 entry.mFactionEdits[faction] = -1;
+                if (std::find(entry.mFactionOrder.begin(), entry.mFactionOrder.end(), faction)
+                    == entry.mFactionOrder.end())
+                    entry.mFactionOrder.insert(entry.mFactionOrder.begin(), faction);
+            }
         for (const auto& [faction, rank] : entry.mFactions)
             entry.mFactionEdits[faction] = -1;
         entry.mFactions.clear();

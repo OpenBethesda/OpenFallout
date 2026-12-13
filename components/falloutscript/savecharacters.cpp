@@ -138,12 +138,21 @@ namespace FalloutScript
             out.count(state.mDeadToCount.size());
             for (const FormId actor : state.mDeadToCount)
                 out.form(actor);
-            // The characters whose factions a script changed (the exe's extra 0x5E is saved with the reference)
-            std::set<FormId> changed;
+            // The characters whose factions a script changed, with the order of the changes (the exe's extra 0x5E is
+            // saved with the reference)
+            std::size_t changed = 0;
             for (const auto& [id, holder] : state.mHolders)
-                if (holder.mFactionsChanged)
-                    changed.insert(id);
-            writeForms(out, changed);
+                changed += holder.mFactionsChanged ? 1 : 0;
+            out.count(changed);
+            for (const auto& [id, holder] : state.mHolders)
+            {
+                if (!holder.mFactionsChanged)
+                    continue;
+                out.form(id);
+                out.count(holder.mFactionOrder.size());
+                for (const FormId faction : holder.mFactionOrder)
+                    out.form(faction);
+            }
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -216,9 +225,21 @@ namespace FalloutScript
                     if (const std::optional<FormId> actor = in.form())
                         deadToCount.push_back(*actor);
                 // (an older save has no marks: its characters count as unchanged)
-                for (const FormId actor : readForms(in))
-                    if (const auto found = holders.find(actor); found != holders.end())
+                const std::size_t changed = in.count(8);
+                for (std::size_t i = 0; i < changed; ++i)
+                {
+                    const std::optional<FormId> actor = in.form();
+                    std::vector<FormId> order;
+                    const std::size_t factions = in.count(4);
+                    for (std::size_t j = 0; j < factions; ++j)
+                        if (const std::optional<FormId> faction = in.form())
+                            order.push_back(*faction);
+                    if (const auto found = actor ? holders.find(*actor) : holders.end(); found != holders.end())
+                    {
                         found->second.mFactionsChanged = true;
+                        found->second.mFactionOrder = std::move(order);
+                    }
+                }
             }
             else
             {

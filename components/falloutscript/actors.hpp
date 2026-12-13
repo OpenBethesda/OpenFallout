@@ -201,10 +201,11 @@ namespace FalloutScript
         /// The factions the actor is in (the form of the faction and the rank), in the order of the forms. False when
         /// the host can not tell yet what the record says.
         bool factions(FormId actor, std::vector<std::pair<FormId, int>>& result);
-        /// The same in the order the exe walks them (0x8B8CA0): the factions of the record in the record's order, then
-        /// the ones scripts added. shortcut: the added ones go in the order of the forms, the exe's in the order of its
-        /// list of changes (extra 0x5E), and where an edit of a listed faction lands in 0x8B8CA0 is UNREAD; upgrade
-        /// once 0x8B8CA0 is read.
+        /// The same in the order the exe walks them (0x8B8CA0): the factions the record gives a rank of 0 or more, in
+        /// the record's order and at the rank scripts left them (0x8B8CCC-0x8B8CE0; one taken away leaves no entry,
+        /// 0x8B8DE5-0x8B8DEF), then the others scripts put the actor in, in the order of the list of changes (extra
+        /// 0x5E), newest first (0x8B8D91-0x8B8DA5; 0x5AE3D0 puts a new change at the head, a change of one that is
+        /// there stays where it is, 0x436F62)
         bool orderedFactions(FormId actor, std::vector<std::pair<FormId, int>>& result);
         /// Whether a script changed the actor's factions at all (the exe's extra 0x5E, which every faction edit makes:
         /// 0x42E760 from 0x5C839D, 0x8B863C, 0x8B8E5D, 0x8B8F5D), kept in a saved game
@@ -262,6 +263,9 @@ namespace FalloutScript
             bool mItemsKnown = false;
             bool mFactionsKnown = false;
             bool mFactionsChanged = false;
+            /// The factions of the exe's list of changes (extra 0x5E), newest first: each faction a script changed, at
+            /// the place of its first change
+            std::vector<FormId> mFactionOrder;
         };
 
         /// What a stack is kept under: the condition (0 to 1000) with the mods over its ten low bits. A copy of full
