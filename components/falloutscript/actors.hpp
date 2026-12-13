@@ -50,6 +50,9 @@ namespace FalloutScript
         /// Biped flag 0x40 of an item of form type 0x18, 0x1A or 0x60 (0x480D90): an item that is not playable
         virtual bool isNonPlayable(FormId /*item*/) { return false; }
         virtual bool isPlayer(FormId /*reference*/) { return false; }
+        /// The actors of section 0 of the process lists (FalloutNV.exe 0x11E0E84: the High ones, in the order 0x96D450
+        /// put them in), which KillAllActors walks with no player test (0x5BE4F0). False when the host keeps no lists.
+        virtual bool highProcessActors(std::vector<FormId>& /*actors*/) { return false; }
     };
 
     /// What scripts do to characters, creatures and containers, as far as nothing else in the game does it yet: the

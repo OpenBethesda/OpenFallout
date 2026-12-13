@@ -213,7 +213,7 @@ namespace OFScript
                 fireWeaponFor(call.mReference, weapon);
             return 0.0;
         });
-        // KillAllActors [killer]: every character of the cells that are loaded dies, the player not (0x5BE4F0)
+        // KillAllActors [killer]: every High actor of the process lists dies (0x5BE4F0)
         mInterpreter.setHandler("KillAllActors", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId killer = FalloutScript::formArgument(call, 0);
             runOnMainThread([this, killer] { killAllActors(killer); });
@@ -527,25 +527,27 @@ namespace OFScript
 
     void FalloutScripts::killAllActors(FalloutScript::FormId killer)
     {
-        // Every character and creature of the loaded cells but the player: the executables go through the list of the
-        // actors that are loaded with a body (0x11E0E80) and kill each as Kill does (0x89D900). A character that a
-        // saved game brought back in a cell that is not loaded is known to the scripts but has no body, so it is not on
-        // that list. One that is disabled or deleted has no body in the world either (the test that the active
-        // references use). Kill skips a child that is not the player (0x89D96E-0x89D985): the child of traitsOf, the
-        // whole test of vfunc 0x1A0 = 0x8D40E0 (race flag 4, "child" in a body model path, a 3D height below 110)
+        // The executables walk section 0 of the process lists (0x11E0E84) with no player test and kill each as Kill
+        // does (0x89D900); no path puts the player there (readers G37 to G57), the lists decide
         std::vector<FalloutScript::FormId> actors;
-        for (const auto& [reference, ptr] : mReferences)
+        if (!highProcessActors(actors))
         {
-            FalloutScript::ActorTraits traits;
-            if (reference != mPlayer && isActorRecord(ptr) && ptr.isInCell() && !leftLoadedCells(reference)
-                && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted()
-                && !(traitsOf(reference, traits) && traits.mChild))
-                actors.push_back(reference);
+            // shortcut: until the host gives the lists (#290's ProcessLists), the enabled characters and creatures of
+            // the loaded cells but the player stand for section 0
+            for (const auto& [reference, ptr] : mReferences)
+                if (reference != mPlayer && isActorRecord(ptr) && ptr.isInCell() && !leftLoadedCells(reference)
+                    && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted())
+                    actors.push_back(reference);
         }
         int killed = 0;
         int dead = 0;
         for (const FalloutScript::FormId reference : actors)
         {
+            // Kill skips a child that is not the player (0x89D96B-0x89D985): the child of traitsOf, the whole test of
+            // vfunc 0x1A0 = 0x8D40E0 (race flag 4, "child" in a body model path, a 3D height below 110)
+            FalloutScript::ActorTraits traits;
+            if (reference != mPlayer && traitsOf(reference, traits) && traits.mChild)
+                continue;
             if (mActors.isDead(reference))
                 ++dead;
             else if (mActors.kill(reference, killer))
