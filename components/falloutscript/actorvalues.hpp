@@ -113,6 +113,13 @@ namespace FalloutScript
         virtual bool isChild(FormId /*actor*/) { return false; }
         /// Whether the actor's 3D is loaded (vfunc 0x1D0): ResurrectActor 1 restores the health only then (0x5BE652)
         virtual bool has3D(FormId /*actor*/) { return true; }
+        /// The end of ResurrectActor for a character or creature other than the player that was cleared (not given its
+        /// health by 1 with its 3D, 0x89FA51-0x89FB49): with a cell that the world holds loaded (0x4511E0) and its 3D,
+        /// it is listed (0x444850) and gets a high process when the cell's load state is 6 (vfunc 0x240), else a
+        /// middle-high one (0x24C); otherwise the level 0x9334B0 asks for: high, middle-high, middle-low (0x248, which
+        /// ends every active effect on it, 0x883240 -> 0x824970 -> 0x804210: Magic::endAllEffects) or low (section 3
+        /// of the process lists, 0x96D450). The host does it; the default leaves the process as it is.
+        virtual void resurrectProcess(FormId /*actor*/, bool /*has3D*/) {}
         /// The setting fMinFatigue, below which DamageActorValue takes no fatigue: New Vegas has it (0x8811E0, -30 by
         /// default), Fallout 3 has neither the setting nor the floor
         virtual std::optional<double> minFatigue() { return std::nullopt; }
@@ -197,6 +204,11 @@ namespace FalloutScript
         bool isDisabled(FormId actor) const { return mRecords != nullptr && mRecords->isDisabled(actor); }
         bool isChild(FormId actor) const { return mRecords != nullptr && mRecords->isChild(actor); }
         bool has3D(FormId actor) const { return mRecords == nullptr || mRecords->has3D(actor); }
+        void resurrectProcess(FormId actor, bool has3D)
+        {
+            if (mRecords != nullptr)
+                mRecords->resurrectProcess(actor, has3D);
+        }
         std::optional<double> minFatigue() const { return mRecords != nullptr ? mRecords->minFatigue() : std::nullopt; }
         bool takesFatigueLoss(FormId actor) const { return mRecords == nullptr || mRecords->takesFatigueLoss(actor); }
 

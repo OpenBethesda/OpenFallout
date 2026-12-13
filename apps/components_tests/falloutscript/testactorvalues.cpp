@@ -86,6 +86,7 @@ namespace
         bool has3D(FormId actor) override { return mNo3D.count(actor) == 0; }
         std::optional<double> minFatigue() override { return mMinFatigue; }
         bool takesFatigueLoss(FormId actor) override { return mNoFatigueLoss.count(actor) == 0; }
+        void resurrectProcess(FormId actor, bool has3D) override { mResurrected.emplace_back(actor, has3D); }
 
         std::set<FormId> mNoProcess;
         std::set<FormId> mDisabled;
@@ -93,6 +94,7 @@ namespace
         std::set<FormId> mNo3D;
         std::optional<double> mMinFatigue;
         std::set<FormId> mNoFatigueLoss;
+        std::vector<std::pair<FormId, bool>> mResurrected;
     };
 
     struct Runner
@@ -816,6 +818,8 @@ namespace
         setup.run(thePlayer, hurt);
         EXPECT_EQ(setup.mValues.current(thePlayer, ActorValue::health), full - 30);
         EXPECT_EQ(setup.mValues.modifier(thePlayer, ActorValue::strength), 0);
+        // The guard goes back to a process (0x89FA60-0x89FB49); the player keeps its own (0x89FA54)
+        EXPECT_THAT(setup.mLevels.mResurrected, ElementsAre(Pair(guard, true)));
 
         // With 1 a modifier stays and the health is the base all the same
         Runner second;
@@ -828,10 +832,12 @@ namespace
         EXPECT_EQ(second.mValues.current(guard, ActorValue::health), full);
         EXPECT_EQ(second.mValues.modifier(guard, ActorValue::health), 20);
         // Without its 3D the actor is cleared as for any other number
+        EXPECT_THAT(second.mLevels.mResurrected, IsEmpty());
         second.mLevels.mNo3D.insert(guard);
         second.run(guard, raised);
         EXPECT_EQ(second.mValues.modifier(guard, ActorValue::health), 0);
         EXPECT_EQ(second.mValues.current(guard, ActorValue::health), full);
+        EXPECT_THAT(second.mLevels.mResurrected, ElementsAre(Pair(guard, false)));
     }
 
     TEST(FalloutScriptActorValueCommandsTest, an_actor_with_no_process_or_disabled_reads_its_base_or_its_record)

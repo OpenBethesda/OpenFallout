@@ -541,7 +541,13 @@ namespace FalloutScript
                 }
             }
             else
-                values.clearActor(call.mReference, call.mReference == call.mHost.player());
+            {
+                const bool player = call.mReference == call.mHost.player();
+                values.clearActor(call.mReference, player);
+                // 0x89FA54: the player keeps its process
+                if (!player)
+                    values.resurrectProcess(call.mReference, values.has3D(call.mReference));
+            }
             return 0.0;
         });
         // The level of the player follows its experience; that of anyone else is the one its record gives (the level of

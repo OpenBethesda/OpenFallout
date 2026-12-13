@@ -160,6 +160,10 @@ namespace FalloutScript
         /// 0x8249D0; what the executable asks of an enchantment, the number at +0x34, is not read, so all of them stay).
         /// Returns how many it ended.
         int dispelAll(FormId actor);
+        /// Ends every effect running on the character, whatever its source, as a process that goes down to middle-low
+        /// does (FalloutNV.exe 0x883240 -> 0x824970, 0x804210 on each active effect; Fallout3.exe 0x718F00 ->
+        /// 0x6B7240). Returns how many it ended.
+        int endAllEffects(FormId actor);
         /// What GetSpellUsageNum answers (0x822EB0): 0 unless an effect of the spell or item other than the usage
         /// monitor runs on the character (enabled or not, 0x822B90 with flag 1); then the sum of the magnitudes (the
         /// float at +0x1C, 0x803DCF) of its usage monitor effects (MGEF 0x14F) that run

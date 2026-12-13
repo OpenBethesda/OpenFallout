@@ -614,6 +614,13 @@ namespace FalloutScript
         });
     }
 
+    int Magic::endAllEffects(FormId actor)
+    {
+        if (actor == 0)
+            return 0;
+        return endEntries(actor, [](const Running&) { return true; });
+    }
+
     double Magic::usage(FormId actor, FormId source)
     {
         const std::lock_guard lock(mMutex);

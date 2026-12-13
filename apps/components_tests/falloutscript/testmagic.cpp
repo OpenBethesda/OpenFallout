@@ -1170,6 +1170,20 @@ namespace
         EXPECT_FALSE(magic.hasEffect(courier, strengthBoost));
     }
 
+    TEST(FalloutScriptMagicTest, a_process_going_down_to_middle_low_ends_every_effect_an_ability_too)
+    {
+        FakeRecords records;
+        Magic magic(records);
+        magic.castOnSelf(courier, blast);
+        magic.castOnSelf(courier, restSpell);
+        magic.addSpell(courier, ability);
+        EXPECT_EQ(magic.endAllEffects(0), 0);
+        EXPECT_EQ(magic.endAllEffects(courier), 3);
+        EXPECT_FALSE(magic.hasEffect(courier, strengthBoost));
+        // The ability stays on the list (0x824970 ends the effects, not the spells)
+        EXPECT_TRUE(magic.hasSpell(courier, ability));
+    }
+
     TEST(FalloutScriptMagicTest, a_spell_cast_with_a_scale_has_the_magnitude_of_each_effect_multiplied)
     {
         Runner run;
