@@ -73,6 +73,25 @@ class RoundFiles(unittest.TestCase):
             failed = round_runner.expectations(text + fault + "\n", 0, False, expect)
             self.assertTrue(any("forbidden" in line for line in failed), fault)
 
+    def test_the_ttw_and_fo3_old_save_rounds_load_a_master_save_that_has_the_player(self):
+        for game in ("ttw", "fo3"):
+            name = f"s4-oldsave-{game}.json"
+            config = round_runner.load_round(ROUNDS / name, Args())
+            self.assertEqual(config["game"], game)
+            self.assertEqual(config["save"], f"${{OPENFALLOUT_ROUND_OLDSAVE_{game.upper()}}}")
+            self.assertEqual(config["extra_args"][-1], "autoplaysaves.omwscripts")
+            self.assertIsNone(config["scenario"])
+            self.assertNotIn("/Users/", (ROUNDS / name).read_text())
+            line = "[10:00:01.000 I] Global[scripts/autoplayprobe.lua]:\tAUTOPLAY\t"
+            text = (line + "digest\tloaded\tCG00=100/- CG03=60/r\n" + line + "player\tloaded\tcell=x level=1\n"
+                    + line + "digest\tcheck ok\n" + line + "save\tautoplay-again\tok\tdir=P\tfiles=a.omwsave\n"
+                    + line + "intro over\tMQ01\treal=120.0\n")
+            expect = round_runner.outcome_expectations(config, config["variants"][0])
+            self.assertEqual(round_runner.expectations(text, 0, False, expect), [], game)
+            # master's saves hold the player: a save without it is not the fixture
+            self.assertNotEqual(
+                round_runner.expectations(text + line + "player\tno digest in this save\n", 0, False, expect), [], game)
+
     def test_the_death_round_judges_five_seconds_from_the_death_to_the_load_by_the_games_own_lines(self):
         config = round_runner.load_round(ROUNDS / "s4-death-nv.json", Args())
         gaps = config["expect_gap"]
