@@ -1,5 +1,6 @@
 #include "scene.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <limits>
@@ -528,8 +529,9 @@ namespace OFWorld
             *cell.getCell());
 
         // (the respawn of the Fallout references is the Fallout scripts' own: iHoursToRespawnCell, FOSV "spawn")
-        insertCell(cell, loadingListener, navigatorUpdateGuard);
+        // before the insert: a cell loaded again pushes what it dropped, and the insert goes in the order of the pushes
         mWorld.getWorldModel().noteCellLoaded(cell);
+        insertCell(cell, loadingListener, navigatorUpdateGuard);
 
         mRendering.addCell(&cell);
 
@@ -1108,6 +1110,19 @@ namespace OFWorld
         const bool isInterior = !cell.isExterior();
         InsertVisitor insertVisitor(cell, loadingListener);
         cell.forEach(insertVisitor);
+        // FalloutNV.exe 0x548230 gives an actor its process (the tail of its section) as it pushes it on the front of
+        // the cell's list (R104): so in the order of the pushes, the back of the list first
+        const WorldModel& model = mWorld.getWorldModel();
+        std::vector<std::pair<std::uint64_t, OFWorld::Ptr>> pushes;
+        pushes.reserve(insertVisitor.mToInsert.size());
+        for (const OFWorld::Ptr& ptr : insertVisitor.mToInsert)
+        {
+            const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+            pushes.emplace_back(ref.isSet() ? model.listKey(ref, isInterior) : ~std::uint64_t(0), ptr);
+        }
+        std::stable_sort(pushes.begin(), pushes.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (std::size_t i = 0; i < pushes.size(); ++i)
+            insertVisitor.mToInsert[i] = pushes[i].second;
         insertVisitor.insert(
             [&](const OFWorld::Ptr& ptr) { addObject(ptr, mWorld, mPagedRefs, *mPhysics, mRendering); });
         insertVisitor.insert([&](const OFWorld::Ptr& ptr) {
