@@ -35,6 +35,10 @@ namespace FalloutScript::NavMeshSearch
     std::optional<float> heightOn(
         const Mesh& mesh, std::uint16_t triangle, const Point& point, float maxAbove, float maxBelow);
 
+    /// The nearest point of a wall (an edge with no triangle across) less than `radius` from `point`, looking from
+    /// `place` through every triangle whose edge is that near (NV 0x6D4570 with a mesh)
+    std::optional<Point> nearestWall(const Meshes& meshes, const Place& place, const Point& point, float radius);
+
     /// The tangents of two circles (NV 0x6BB570): `side` 0 goes around the first anticlockwise, 1 clockwise; each is
     /// the way it goes around the second, and the unit normals of the circles where the tangent meets them
     struct Tangent

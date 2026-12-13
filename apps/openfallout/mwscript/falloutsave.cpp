@@ -150,6 +150,47 @@ namespace FalloutScript
                 host.mTalkingActors[activator] = actor;
         }
 
+        static void writeAshPiles(OFScript::FalloutScripts& host, SaveWriter& out)
+        {
+            const std::lock_guard lock(host.mAshPileMutex);
+            out.count(host.mAshPiles.size());
+            for (const auto& [pile, actor] : host.mAshPiles)
+            {
+                out.form(pile);
+                out.form(actor);
+            }
+        }
+
+        static void readAshPiles(OFScript::FalloutScripts& host, SaveReader& in, std::uint32_t)
+        {
+            const std::size_t count = in.count(8);
+            const std::lock_guard lock(host.mAshPileMutex);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const std::optional<FormId> pile = in.form();
+                const std::optional<FormId> actor = in.form();
+                if (pile && actor)
+                    host.mAshPiles[*pile] = *actor;
+            }
+        }
+
+        static void writeDestroyedCleared(OFScript::FalloutScripts& host, SaveWriter& out)
+        {
+            const std::lock_guard lock(host.mDestroyedMutex);
+            out.count(host.mDestroyedCleared.size());
+            for (const FormId reference : host.mDestroyedCleared)
+                out.form(reference);
+        }
+
+        static void readDestroyedCleared(OFScript::FalloutScripts& host, SaveReader& in, std::uint32_t)
+        {
+            const std::size_t count = in.count(4);
+            const std::lock_guard lock(host.mDestroyedMutex);
+            for (std::size_t i = 0; i < count; ++i)
+                if (const std::optional<FormId> reference = in.form())
+                    host.mDestroyedCleared.insert(*reference);
+        }
+
         /// The containers that scripts gave to vendors to sell from, or took away from them
         static void writeMerchants(OFScript::FalloutScripts& host, SaveWriter& out)
         {
@@ -1283,6 +1324,18 @@ namespace OFScript
         sections.push_back({ "changes", 1, [this](FalloutScript::SaveWriter& out) { Access::writeChanges(*this, out); },
             [this](
                 FalloutScript::SaveReader& in, std::uint32_t version) { Access::readChanges(*this, in, version); } });
+        // The link of an ash pile to its character is saved with the pile (the extra 0x89 is read back at 0x42D911)
+        sections.push_back(
+            { "ashpiles", 1, [this](FalloutScript::SaveWriter& out) { Access::writeAshPiles(*this, out); },
+                [this](FalloutScript::SaveReader& in, std::uint32_t version) {
+                    Access::readAshPiles(*this, in, version);
+                } });
+        // The flag 0x800000 that SetDestroyed 0 took off references whose record has it (0x484650 marks the change)
+        sections.push_back(
+            { "undestroyed", 1, [this](FalloutScript::SaveWriter& out) { Access::writeDestroyedCleared(*this, out); },
+                [this](FalloutScript::SaveReader& in, std::uint32_t version) {
+                    Access::readDestroyedCleared(*this, in, version);
+                } });
         return sections;
     }
 

@@ -387,6 +387,24 @@ namespace OFScript
                     return result;
                 });
         }
+        // NV 0x5A2330 (0x477BA0) and 0x5CE2F0 (0x484650): GetDestroyed reads the form flag that the record starts and
+        // SetDestroyed sets or clears
+        mInterpreter.setHandler("GetDestroyed", [this](FalloutScript::CallContext& call) {
+            return call.mReference != 0 && destroyed(call.mReference) ? 1.0 : 0.0;
+        });
+        mInterpreter.setHandler(
+            "SetDestroyed", [this, done = mInterpreter.handlerOf("SetDestroyed")](FalloutScript::CallContext& call) {
+                const double result = done ? done(call) : 0.0;
+                if (call.mReference != 0)
+                {
+                    const std::lock_guard lock(mDestroyedMutex);
+                    if (FalloutScript::intArgument(call, 0) != 0)
+                        mDestroyedCleared.erase(call.mReference);
+                    else
+                        mDestroyedCleared.insert(call.mReference);
+                }
+                return result;
+            });
         FalloutScript::addReputationCommands(mInterpreter, mReputation,
             [this](const FalloutScript::Reputation::Bump& bump) { reputationChanged(bump); });
         FalloutScript::addObjectStateCommands(mInterpreter, mObjectState, *this);
@@ -1020,6 +1038,18 @@ namespace OFScript
         mStartsToTake.clear();
         mStartTaken.clear();
         {
+            const std::lock_guard lock(mAshPileMutex);
+            mAshPiles.clear();
+        }
+        {
+            const std::lock_guard lock(mDestroyedMutex);
+            mDestroyedCleared.clear();
+        }
+        {
+            const std::lock_guard lock(mActivationChildrenMutex);
+            mActivationChildren.clear();
+        }
+        {
             const std::lock_guard lock(mFatigueLossMutex);
             mFatigueLoss.clear();
         }
@@ -1223,6 +1253,21 @@ namespace OFScript
         raiseItemEvents();
         // The actors that came in or went out since the last frame, before the scripts of the frame look at the world
         updateTriggers();
+        // NV 0x888CB5: the update of each loaded character with 3D (0x888C5A-0x888C88, frame time above 0) asks itself
+        // whether it trespasses (vf 0x44C = 0x8D2A40, Character and PlayerCharacter only, not Creature)
+        if (const FalloutScript::CommandInfo* command = mInterpreter.commands().find("IsTrespassing"))
+        {
+            if (mPlayer != 0)
+                mInterpreter.call(command->mOpcode, mPlayer, true, {});
+            for (const FalloutScript::FormId reference : mTriggerActors)
+            {
+                const auto found = mReferences.find(reference);
+                if (found != mReferences.end() && reference != mPlayer && !leftLoadedCells(reference)
+                    && found->second.getType() == ESM4::Npc::sRecordId
+                    && found->second.getRefData().getBaseNode() != nullptr)
+                    mInterpreter.call(command->mOpcode, reference, true, {});
+            }
+        }
         // The action points of the player come back while V.A.T.S. is not open
         if (mPlayer != 0 && !mVatsOpen)
         {
@@ -1337,6 +1382,7 @@ namespace OFScript
             takeSavedChanges(reference);
             if (!mStartTaken.contains(reference))
                 mStartsToTake.push_back(reference);
+            registerActivationChild(reference);
             if (isCharacterOrCreature(ptr))
                 mTriggerActors.insert(reference);
             else if (ptr.getType() == ESM4::Projectile::sRecordId)
@@ -7791,6 +7837,25 @@ namespace OFScript
             pose.mAngle[i] = actor && i < 2 ? 0.0 : position->rot[i];
         }
         mWorldState.starts().setToNow(reference, pose);
+    }
+
+    void FalloutScripts::registerActivationChild(FalloutScript::FormId reference)
+    {
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
+        if (record == nullptr || record->mActivateParents.empty())
+            return;
+        const std::lock_guard lock(mActivationChildrenMutex);
+        for (const ESM4::Reference::ActivateParent& parent : record->mActivateParents)
+        {
+            const FalloutScript::FormId number = numberOf(parent.mRef);
+            if (number == 0)
+                continue;
+            // 0x41EE98: a child is in the list once; 0x41EF09: a new one goes at the head
+            std::vector<ActivationChild>& children = mActivationChildren[number];
+            if (std::none_of(children.begin(), children.end(),
+                    [reference](const ActivationChild& child) { return child.mChild == reference; }))
+                children.insert(children.begin(), ActivationChild{ reference, parent.mDelay });
+        }
     }
 
     void FalloutScripts::adoptObject(FalloutScript::FormId id, const OFWorld::Ptr& placed, bool run)

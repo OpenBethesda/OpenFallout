@@ -615,37 +615,7 @@ namespace FalloutScript::NavMeshSearch
             for (const auto& [point, place] :
                 { std::pair{ mStart, mCorridor.front().mPlace }, std::pair{ mEnd, mCorridor.back().mPlace } })
             {
-                std::vector<Place> flood{ place };
-                std::optional<Point> nearest;
-                float best = maxFloat;
-                for (std::size_t i = 0; i < flood.size(); ++i)
-                {
-                    const Mesh& m = mesh(flood[i]);
-                    for (unsigned edge = 0; edge < 3; ++edge)
-                    {
-                        const auto [a, b] = edgeEnds(m, flood[i].mTriangle, edge);
-                        if (!(distanceToStretch(point, *a, *b) < r))
-                            continue;
-                        if (m.mTriangles[flood[i].mTriangle].mEdges[edge] == 0xffff)
-                        {
-                            // NV 0x6B9C20, 0x6D4B52: the nearest point of the nearest wall
-                            const Point v = minus(*b, *a);
-                            const float t
-                                = std::clamp(dot(minus(point, *a), v) / std::max(dot(v, v), 1e-12f), 0.f, 1.f);
-                            const Point q = plus(*a, times(v, t));
-                            const float d2 = dot(minus(q, point), minus(q, point));
-                            if (d2 < best)
-                            {
-                                best = d2;
-                                nearest = q;
-                            }
-                            continue;
-                        }
-                        const auto next = across(mMeshes, flood[i], edge);
-                        if (next && std::find(flood.begin(), flood.end(), next->first) == flood.end())
-                            flood.push_back(next->first);
-                    }
-                }
+                const std::optional<Point> nearest = nearestWall(mMeshes, place, point, r);
                 if (!nearest)
                     continue;
                 const Point d = minus(point, *nearest);
@@ -1154,6 +1124,41 @@ namespace FalloutScript::NavMeshSearch
                 entered = next->second;
             }
         }
+    }
+
+    std::optional<Point> nearestWall(const Meshes& meshes, const Place& place, const Point& point, float radius)
+    {
+        std::vector<Place> flood{ place };
+        std::optional<Point> nearest;
+        float best = maxFloat;
+        for (std::size_t i = 0; i < flood.size(); ++i)
+        {
+            const Mesh& m = *meshes(flood[i].mMesh);
+            for (unsigned edge = 0; edge < 3; ++edge)
+            {
+                const auto [a, b] = edgeEnds(m, flood[i].mTriangle, edge);
+                if (!(distanceToStretch(point, *a, *b) < radius))
+                    continue;
+                if (m.mTriangles[flood[i].mTriangle].mEdges[edge] == 0xffff)
+                {
+                    // NV 0x6B9C20, 0x6D4B52: the nearest point of the nearest wall
+                    const Point v = minus(*b, *a);
+                    const float t = std::clamp(dot(minus(point, *a), v) / std::max(dot(v, v), 1e-12f), 0.f, 1.f);
+                    const Point q = plus(*a, times(v, t));
+                    const float d2 = dot(minus(q, point), minus(q, point));
+                    if (d2 < best)
+                    {
+                        best = d2;
+                        nearest = q;
+                    }
+                    continue;
+                }
+                const auto next = across(meshes, flood[i], edge);
+                if (next && std::find(flood.begin(), flood.end(), next->first) == flood.end())
+                    flood.push_back(next->first);
+            }
+        }
+        return nearest;
     }
 
     std::optional<float> heightOn(

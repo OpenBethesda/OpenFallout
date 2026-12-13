@@ -121,10 +121,17 @@ namespace ESM4
         /// XACT: the bit 1 (use the default activation), 4 (open) and 8 (open by default) of ExtraAction (NV 0x414923)
         bool mHasActionFlags = false;
         std::uint32_t mActionFlags = 0;
-        /// XAPD: bit 1, only the parents of XAPR may activate it (FalloutNV.exe 0x41EB60, ExtraActivateRef +0x14)
+        /// XAPD (or the low byte of XACR's flags): bit 1, only the parents of XAPR may activate it (FalloutNV.exe
+        /// 0x41EB60, ExtraActivateRef +0x14)
         std::uint8_t mActivateParentFlags = 0;
-        /// XAPR: the references that may activate it (ExtraActivateRef +0xC, 0x415966; each with a delay)
-        std::vector<ESM::FormId> mActivateParents;
+        /// XAPR and XACR: the references that may activate it, each with the delay of the activation that it passes on
+        /// (ExtraActivateRef +0xC, 0x415966, 0x415AF0)
+        struct ActivateParent
+        {
+            ESM::FormId mRef;
+            float mDelay = 0.f;
+        };
+        std::vector<ActivateParent> mActivateParents;
 
         bool mIsMapMarker = false;
         std::uint16_t mMapMarker{ 0 };

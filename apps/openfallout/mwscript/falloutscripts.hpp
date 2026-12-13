@@ -2504,6 +2504,22 @@ namespace OFScript
         bool playIdle(FalloutScript::FormId reference, std::string_view name, FalloutScript::FormId idle) override;
         bool swapTexture(FalloutScript::FormId reference, std::string_view shape, std::string_view texture) override;
         bool hasOpenState(FalloutScript::FormId reference) override;
+        // An activation that nothing does (SetOpenState, 0x573170 with no activator; falloutinteraction.cpp)
+        Activation activationOf(FalloutScript::FormId reference) override;
+        bool isDestroyedObject(FalloutScript::FormId reference) override;
+        /// GetDestroyed: SetDestroyed's mark, else the record's flag 0x800000 unless SetDestroyed 0 cleared it
+        bool destroyed(FalloutScript::FormId reference);
+        bool refusesActivationWithoutActivator(FalloutScript::FormId reference) override;
+        bool isAshPile(FalloutScript::FormId reference, FalloutScript::FormId& linked) override;
+        std::vector<ActivationChild> activationChildren(FalloutScript::FormId reference) override;
+        void activateBy(FalloutScript::FormId target, FalloutScript::FormId activator) override
+        {
+            activate(target, activator, true);
+        }
+        void playActivationSound(FalloutScript::FormId reference) override;
+        void playOpenCloseSound(FalloutScript::FormId reference, bool open) override;
+        void unlockDoor(FalloutScript::FormId reference) override;
+        void chargeTerminalTheft(FalloutScript::FormId reference) override;
         /// The commands about the world (falloutworld.cpp): the maths, the sky, the cells and the odd corners
         void installWorldRules();
         void updateWorldRules(float frametime);
@@ -3323,6 +3339,17 @@ namespace OFScript
         /// own thread, the conversations from the thread of the frame)
         std::mutex mTalkingActorMutex;
         std::map<FalloutScript::FormId, FalloutScript::FormId> mTalkingActors;
+        /// The ash piles AttachAshPile made and the character each was put at (extra 0x89, which 0x5DBDA4 gives the
+        /// pile; saved)
+        std::mutex mAshPileMutex;
+        std::map<FalloutScript::FormId, FalloutScript::FormId> mAshPiles;
+        /// The references whose XAPR or XACR names a parent, by the parent, the one registered last first (extra 0x54):
+        /// a child is registered as its cell loads (the fix-up 0x416BE0 from the cell's 0x542D40, 0x41EDD0)
+        /// The references that SetDestroyed 0 cleared, whose record's flag 0x800000 no longer counts (saved)
+        std::mutex mDestroyedMutex;
+        std::set<FalloutScript::FormId> mDestroyedCleared;
+        std::mutex mActivationChildrenMutex;
+        std::map<FalloutScript::FormId, std::vector<ActivationChild>> mActivationChildren;
         /// Whether the player sleeps (IsPCSleeping)
         std::atomic<bool> mPlayerSleeping{ false };
         /// Whether the player is being moved into another space (IsPlayerMovingIntoNewSpace), and whether the move is
@@ -3354,6 +3381,9 @@ namespace OFScript
         /// and only the Z of its rotation; never the player's, 0x8A82E0), else the pose of a non-actor that passes
         /// 0x572C80, once in the life of the object
         void takeStart(FalloutScript::FormId reference, const OFWorld::Ptr& ptr);
+        /// A loaded reference with XAPR or XACR goes at the head of the children of each parent it names, once
+        /// (0x416BE0, 0x41EDD0)
+        void registerActivationChild(FalloutScript::FormId reference);
         /// The objects that are loaded and disabled: their OnLoad blocks wait until they are enabled (their GameMode
         /// blocks do not wait), and those enabled since, whose OnLoad blocks run at the start of the next frame
         std::set<FalloutScript::FormId> mLoadWhenEnabled;

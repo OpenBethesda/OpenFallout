@@ -116,11 +116,26 @@ void ESM4::Reference::load(ESM4::Reader& reader)
                     reader.skipSubRecordData();
                     break;
                 }
-                ESM::FormId parent;
-                float delay = 0.f;
-                reader.getFormId(parent);
-                reader.get(delay);
+                ActivateParent parent;
+                reader.getFormId(parent.mRef);
+                reader.get(parent.mDelay);
                 mActivateParents.push_back(parent);
+                break;
+            }
+            case ESM::fourCC("XACR"): // a reference, a delay and the flags (0x41599F)
+            {
+                if (subHdr.dataSize != 12)
+                {
+                    reader.skipSubRecordData();
+                    break;
+                }
+                ActivateParent parent;
+                std::uint32_t flags = 0;
+                reader.getFormId(parent.mRef);
+                reader.get(parent.mDelay);
+                reader.get(flags);
+                mActivateParents.push_back(parent);
+                mActivateParentFlags = static_cast<std::uint8_t>(flags); // 0x415B2E
                 break;
             }
             case ESM::fourCC("XESP"):

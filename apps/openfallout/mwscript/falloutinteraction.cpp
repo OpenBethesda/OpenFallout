@@ -25,18 +25,23 @@
 #include <components/esm4/loadflst.hpp>
 #include <components/esm4/loadfurn.hpp>
 #include <components/esm4/loadhung.hpp>
+#include <components/esm4/loadidlm.hpp>
 #include <components/esm4/loadimod.hpp>
 #include <components/esm4/loadingr.hpp>
 #include <components/esm4/loadkeym.hpp>
 #include <components/esm4/loadmesg.hpp>
 #include <components/esm4/loadmisc.hpp>
+#include <components/esm4/loadmstt.hpp>
 #include <components/esm4/loadnote.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadproj.hpp>
 #include <components/esm4/loadrefr.hpp>
+#include <components/esm4/loadscol.hpp>
 #include <components/esm4/loadslpd.hpp>
+#include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadtact.hpp>
 #include <components/esm4/loadterm.hpp>
+#include <components/esm4/loadtree.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/esm4/loadwrld.hpp>
 #include <components/falloutscript/actorvalues.hpp>
@@ -348,7 +353,7 @@ namespace OFScript
         // 0x573408: only the parents of XAPR may open a door with the bit 1 of XAPD (0x41EB60, 0x41E7B0)
         if ((placed.mActivateParentFlags & 1) != 0
             && std::none_of(placed.mActivateParents.begin(), placed.mActivateParents.end(),
-                [user](ESM::FormId parent) { return parent.toUint32() == user; }))
+                [user](const ESM4::Reference::ActivateParent& parent) { return parent.mRef.toUint32() == user; }))
             return NpcDoor::Refused;
         // 0x573512: the bit 1 of XACT clear gives the activation to the script (0x565870), and the door does not open
         // unless the script activates it (an absent XACT reads 1, 0x41B395)
@@ -2133,5 +2138,174 @@ namespace OFScript
                     rewardExperience(reward);
             }
         }
+    }
+
+    // ---- An activation that nothing does (SetOpenState: 0x573170 with no activator) ----
+
+    FalloutScripts::Activation FalloutScripts::activationOf(FalloutScript::FormId reference)
+    {
+        // The switch on the base's form type (0x573632-0x573655, table 0x5737B4) and the base's own activation (vfunc
+        // 0x124). As in hasOpenState, a reference that is not loaded is none of those with an open state.
+        const OFWorld::Ptr ptr = findReference(reference);
+        if (ptr.isEmpty())
+            return Activation::Other;
+        const unsigned int type = ptr.getType();
+        if (type == ESM4::Activator::sRecordId)
+            return Activation::Activator;
+        if (type == ESM4::Terminal::sRecordId)
+            return Activation::Terminal;
+        if (type == ESM4::Container::sRecordId)
+            return Activation::Container;
+        if (type == ESM4::Door::sRecordId)
+            return Activation::Door;
+        if (type == ESM4::Static::sRecordId || type == ESM4::StaticCollection::sRecordId
+            || type == ESM4::MovableStatic::sRecordId || type == ESM4::Tree::sRecordId)
+            return Activation::Static;
+        if (type == ESM4::IdleMarker::sRecordId)
+            return Activation::IdleMarker;
+        return Activation::Other;
+    }
+
+    bool FalloutScripts::destroyed(FalloutScript::FormId reference)
+    {
+        // 0x477BA0: form flag 0x800000, which the record's flags start (0x55AFEE) and SetDestroyed sets or clears
+        // (0x484650)
+        if (mReferenceState.isDestroyed(reference))
+            return true;
+        {
+            const std::lock_guard lock(mDestroyedMutex);
+            if (mDestroyedCleared.count(reference) != 0)
+                return false;
+        }
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
+        return record != nullptr && (record->mFlags & 0x800000) != 0;
+    }
+
+    bool FalloutScripts::isDestroyedObject(FalloutScript::FormId reference)
+    {
+        // 0x573311-0x57333C: the flag on a reference that is no actor
+        return !isActor(reference) && destroyed(reference);
+    }
+
+    bool FalloutScripts::refusesActivationWithoutActivator(FalloutScript::FormId reference)
+    {
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
+        if (record == nullptr)
+            return false;
+        // 0x5733F5-0x573403 (0x57B460): a door with the record flag 0x100
+        if ((record->mFlags & 0x100) != 0 && mStore.get<ESM4::Door>().search(record->mBaseObj) != nullptr)
+            return true;
+        // 0x573408 (0x41EB60): only its activation parents may activate it, and a missing activator is none of them
+        // (0x4336F0)
+        return (record->mActivateParentFlags & 1) != 0;
+    }
+
+    bool FalloutScripts::isAshPile(FalloutScript::FormId reference, FalloutScript::FormId& linked)
+    {
+        linked = 0;
+        // 0x573194-0x5731B2: the base is the form of [0x11CA27C] or [0x11CA280], DefaultAshPile1 and 2
+        ESM::FormId base;
+        if (!baseOf(reference, base) || (base.toUint32() != masterForm(0x1B) && base.toUint32() != masterForm(0x22)))
+            return false;
+        // 0x5731BA (0x41E310): the character AttachAshPile put it at (extra 0x89)
+        const std::lock_guard lock(mAshPileMutex);
+        if (const auto found = mAshPiles.find(reference); found != mAshPiles.end())
+            linked = found->second;
+        return true;
+    }
+
+    std::vector<FalloutScripts::ActivationChild> FalloutScripts::activationChildren(FalloutScript::FormId reference)
+    {
+        const std::lock_guard lock(mActivationChildrenMutex);
+        const auto found = mActivationChildren.find(reference);
+        return found != mActivationChildren.end() ? found->second : std::vector<ActivationChild>{};
+    }
+
+    void FalloutScripts::playActivationSound(FalloutScript::FormId reference)
+    {
+        // 0x511609-0x51178A: the activator's VNAM ([form+0x78]) once at the reference
+        ESM::FormId base;
+        if (!baseOf(reference, base))
+            return;
+        if (const ESM4::Activator* activator = mStore.get<ESM4::Activator>().search(base))
+            if (!activator->mActivationSound.isZeroOrUnset())
+                playSound(activator->mActivationSound.toUint32(), reference);
+    }
+
+    void FalloutScripts::playOpenCloseSound(FalloutScript::FormId reference, bool open)
+    {
+        // 0x47A688-0x47A6D3: the door's open sound ([door+0x78]) or close sound ([door+0x7C])
+        ESM::FormId base;
+        if (!baseOf(reference, base))
+            return;
+        if (const ESM4::Door* door = mStore.get<ESM4::Door>().search(base))
+        {
+            const ESM::FormId& sound = open ? door->mOpenSound : door->mCloseSound;
+            if (!sound.isZeroOrUnset())
+                playSound(sound.toUint32(), reference);
+        }
+    }
+
+    void FalloutScripts::unlockDoor(FalloutScript::FormId reference)
+    {
+        // 0x5691F0: the lock of the door itself (its XLOC, or one Lock made), else that of the door on the other side
+        const auto hasLock = [this](FalloutScript::FormId door, const ESM4::Reference* record) {
+            return (record != nullptr && record->mIsLocked) || mReferenceState.isLocked(door)
+                || mReferenceState.lockLevel(door) != 0;
+        };
+        const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
+        FalloutScript::FormId lockRef = 0;
+        if (hasLock(reference, record))
+            lockRef = reference;
+        else if (record != nullptr && !record->mDoor.destDoor.isZeroOrUnset())
+        {
+            const FalloutScript::FormId partner = record->mDoor.destDoor.toUint32();
+            if (hasLock(partner, mStore.get<ESM4::Reference>().search(record->mDoor.destDoor)))
+                lockRef = partner;
+        }
+        if (lockRef == 0)
+            return;
+        // 0x430A90 with 0: the locked bit and the count at +0xC go; the level and the key stay
+        mReferenceState.unlock(lockRef);
+        runOnMainThread([this, lockRef] { mLockBreaks.erase(lockRef); });
+    }
+
+    void FalloutScripts::chargeTerminalTheft(FalloutScript::FormId reference)
+    {
+        // 0x5014C9-0x5014D0: its owner (0x567790)
+        const FalloutScript::FormId owner = stampOwnerOf(reference);
+        if (owner == 0 || !mLaw)
+            return;
+        // 0x5014EF-0x5014FC: not a terminal that is unlocked by default (DNAM flag 0x02, [form+0xA5])
+        ESM::FormId base;
+        if (!baseOf(reference, base))
+            return;
+        const ESM4::Terminal* terminal = mStore.get<ESM4::Terminal>().search(base);
+        if (terminal == nullptr || (terminal->mTerminalFlags & 0x02) != 0)
+            return;
+        const ESM::FormId ownerId = ESM::FormId::fromUint32(owner);
+        bool charged = false;
+        if (mStore.get<ESM4::Faction>().search(ownerId) != nullptr)
+            // 0x50152E-0x50153A: a faction that is not evil ([faction+0x34] & 2, 0x47D7C0)
+            charged = !mLaw->evil(owner);
+        else
+        {
+            // 0x50154C-0x501580: the owner's karma (actor value 0x17 of the base form) is neither evil nor very evil
+            // (0x47E040)
+            double karma = 0.0;
+            if (const ESM4::Npc* npc = mStore.get<ESM4::Npc>().search(ownerId))
+                karma = npc->mBaseConfig.fo3.karma;
+            else if (const ESM4::Creature* creature = mStore.get<ESM4::Creature>().search(ownerId))
+                karma = creature->mBaseConfig.fo3.karma;
+            else
+                return;
+            const int kind = FalloutScript::Standing::karmaClass(mLaw->standingSettings(), karma);
+            charged = kind != 2 && kind != 4;
+        }
+        if (!charged)
+            return;
+        // 0x50158C-0x5015A4: fKarmaModStealing, truncated (_ftol2), to the player as RewardKarma gives it (0x94FD30)
+        const double amount = gameSetting("fKarmaModStealing").value_or(-5.0);
+        mProgress.rewardKarma(static_cast<int>(amount));
     }
 }
