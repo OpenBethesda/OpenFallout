@@ -102,7 +102,7 @@ namespace OFBase
         virtual void stopFalloutFollowing(const OFWorld::Ptr& actor) = 0;
         /// StartConversation: the speaker walks up to the target (empty for the player) and talks of the topic
         virtual void startFalloutConversation(
-            const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic)
+            const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack)
             = 0;
         /// The player goes through a load door to `destination` in the cell `cell`: the characters and creatures that
         /// follow the player come through after it

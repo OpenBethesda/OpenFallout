@@ -553,9 +553,11 @@ namespace OFScript
             const FalloutScript::FormId speaker = call.mReference;
             const FalloutScript::FormId target = FalloutScript::formArgument(call, 0);
             const FalloutScript::FormId topic = FalloutScript::formArgument(call, 1);
+            // the 5th argument, head tracking, is 1 when left out (0x5C8781)
+            const bool headTrack = call.mArguments.size() <= 4 || FalloutScript::intArgument(call, 4) == 1;
             if (speaker == 0 || speaker == mPlayer)
                 return 0.0;
-            runOnMainThread([this, speaker, target, topic] {
+            runOnMainThread([this, speaker, target, topic, headTrack] {
                 const OFWorld::Ptr ptr = findReference(speaker);
                 if (ptr.isEmpty())
                     return;
@@ -567,7 +569,7 @@ namespace OFScript
                         return;
                 }
                 if (OFBase::MechanicsManager* mechanics = OFBase::Environment::get().getMechanicsManager())
-                    mechanics->startFalloutConversation(ptr, listener, topic);
+                    mechanics->startFalloutConversation(ptr, listener, topic, headTrack);
             });
             return 0.0;
         });

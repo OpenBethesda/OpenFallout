@@ -281,6 +281,7 @@ namespace OFMechanics
             osg::Vec3f mRequestedAt; // [proc+0xFC]: where the target was at the last path asked for (0x8EA305)
             bool mEnded = false; // [mover+0x70]: the request ended, walked or failed (0x9DE490)
             bool mTalked = false; // step 3: the lines were started
+            bool mHeadTrack = true; // StartConversation's 5th argument; off sets [P+0x1C] 0x100000 (0x8B246C)
         };
         Conversation mConversation;
         /// A package that is done and has nothing after it is over for the actor, and its Change script has been told
@@ -1165,7 +1166,8 @@ namespace OFMechanics
         stopWalking(mind);
     }
 
-    void FalloutActors::startConversation(const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic)
+    void FalloutActors::startConversation(
+        const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack)
     {
         if (!handles(speaker) || speaker == target)
             return;
@@ -1179,6 +1181,7 @@ namespace OFMechanics
         if (!target.isEmpty())
             conversation.mOther = target.getCellRef().getRefNum();
         conversation.mTopic = topic;
+        conversation.mHeadTrack = headTrack;
         // 0x8B2628 to 0x8B264F: 200 when the speaker sits (furniture state 4), else 90
         const int kind = scripts != nullptr ? scripts->furnitureKindOf(speaker) : 0;
         conversation.mRadius = kind >= 10 && kind <= 20 ? 200.f : 90.f;
@@ -3992,8 +3995,9 @@ namespace OFMechanics
                     end();
                     return true;
                 }
-                // 0x607990 (0x608A99 to 0x608B59) turned it to the speaker as the speaker got there
-                if (speaker->mConversation.mStep >= 3 && scripts.furnitureKindOf(mind.mPtr) == 0)
+                // The turn step's first branch (0x8EC72F to 0x8EC868): while the package's flag 0x100000 is clear
+                // (head tracking on) a standing target faces the speaker every frame (0x8BB520)
+                if (speaker->mConversation.mStep >= 3 && c.mHeadTrack && scripts.furnitureKindOf(mind.mPtr) == 0)
                 {
                     const osg::Vec3f at = other.getRefData().getPosition().asVec3();
                     faceToward(
@@ -4008,6 +4012,18 @@ namespace OFMechanics
                 // its own voice stopped (0x8ECB70 to 0x8ECB8C)
                 if (mind.mWalking)
                     stopWalking(mind);
+                // Its second branch (0x8EC86D to 0x8EC9A1): a standing speaker that is not turning (0x8A3B30) faces
+                // the target again only when the target looks more than iActorTurnDegree away from it (0x11CD480)
+                if (!other.isEmpty() && scripts.furnitureKindOf(mind.mPtr) == 0)
+                {
+                    const osg::Vec3f at = other.getRefData().getPosition().asVec3();
+                    const float toward = std::atan2(at.x() - mind.position().x(), at.y() - mind.position().y());
+                    const double away = Misc::normalizeAngle(
+                        static_cast<double>(other.getRefData().getPosition().rot[2]) + osg::PI - toward);
+                    const double degree = osg::PI / 180.0;
+                    if (std::abs(away) > scripts.gameSettingValue("iActorTurnDegree") * degree)
+                        faceToward(frame, mind, toward, duration);
+                }
                 if (!c.mTalked)
                 {
                     c.mTalked = true;
@@ -4087,10 +4103,10 @@ namespace OFMechanics
             if (!mind.mHigh)
                 return true;
 
-            // 0x8EA450 to 0x8EA574: one that stands turns to the target (0x8BB520)
+            // 0x8EA450 to 0x8EA574: one that stands turns to the target (0x8BB520), unless its request ended
             if (mind.mWalking)
                 stopWalking(mind);
-            if (kind == 0)
+            if (kind == 0 && !c.mEnded)
                 faceToward(
                     frame, mind, std::atan2(at.x() - mind.position().x(), at.y() - mind.position().y()), duration);
 

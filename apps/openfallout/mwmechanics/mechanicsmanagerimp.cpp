@@ -161,9 +161,9 @@ namespace OFMechanics
     }
 
     void MechanicsManager::startFalloutConversation(
-        const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic)
+        const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack)
     {
-        mFalloutActors.startConversation(speaker, target, topic);
+        mFalloutActors.startConversation(speaker, target, topic, headTrack);
     }
 
     void MechanicsManager::playerUsesDoor(ESM::RefId cell, const ESM::Position& destination)

@@ -67,8 +67,10 @@ namespace OFMechanics
         void stopFollowing(const OFWorld::Ptr& ptr);
 
         /// StartConversation (NV 0x8B2170): the speaker walks up to the target (empty for the player) and talks of
-        /// `topic` (0 for the greeting); a target that is a character waits for it
-        void startConversation(const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic);
+        /// `topic` (0 for the greeting); a target that is a character waits for it, and faces the speaker when
+        /// `headTrack`
+        void startConversation(
+            const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack);
 
         /// A blow throws the character back: it goes along the ground at `velocity` (units a second), which falls to
         /// nothing over `seconds`, is stopped by what is in its way, and falls (and is hurt by the fall) when the ground
