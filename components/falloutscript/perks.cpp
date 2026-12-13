@@ -179,7 +179,16 @@ namespace FalloutScript
     {
         if (owner == 0)
             return value;
-        const std::vector<std::pair<FormId, int>> perks = mProgress.perksOf(owner);
+        // A teammate of the player goes by the player's team table, and only by it (0x5E58F0: 0x5E5911-0x5E594F); its
+        // entries are of every rank (0x5EB73A-0x5EB7BF has no rank test), and the conditions are the teammate's
+        const std::vector<FormId> mates = mProgress.teammates();
+        const bool teammate = std::find(mates.begin(), mates.end(), owner) != mates.end();
+        std::vector<std::pair<FormId, int>> perks;
+        if (teammate)
+            for (const FormId perk : mProgress.teamTable())
+                perks.emplace_back(perk, 0);
+        else
+            perks = mProgress.perksOf(owner);
         if (perks.empty())
             return value;
 
@@ -195,7 +204,7 @@ namespace FalloutScript
                 if (entry.mType != PerkEntry::EntryPoint || entry.mEntryPoint != entryPoint)
                     continue;
                 // Each rank has the entries of its own
-                if (entry.mRank != std::min(rank, perkInfo.mRanks) - 1)
+                if (!teammate && entry.mRank != std::min(rank, perkInfo.mRanks) - 1)
                     continue;
                 live.push_back(std::move(entry));
             }

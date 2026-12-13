@@ -102,6 +102,38 @@ namespace
         EXPECT_EQ(f.mEngine.apply(EntryPoint::experience, thePlayer, 100), 100);
     }
 
+    TEST(FalloutScriptPerksTest, aTeammateGoesByTheTeamTableOnly)
+    {
+        // 0x5EB73A-0x5EB7BF: each entry of every rank, once for each teammate at the time of the add; 0x5E58F0 reads
+        // that table for a teammate and nothing else, with the teammate's conditions
+        constexpr FormId dog = 0x01000101;
+        Fixture f;
+        PerkInfo info = perk(swiftLearner, "Swift Learner", 2, 2);
+        info.mEntries = { entryPoint(EntryPoint::experience, 2, 10, 0), entryPoint(EntryPoint::experience, 2, 1, 1) };
+        f.mRecords.mPerks[swiftLearner] = info;
+        std::vector<FormId> mates = { raider, dog };
+        f.mProgress.setTeammates([&mates] { return mates; });
+
+        f.mProgress.setTeamPerkRank(swiftLearner, 1);
+        EXPECT_EQ(f.mEngine.apply(EntryPoint::experience, raider, 100), 122);
+        EXPECT_EQ(f.mEngine.apply(EntryPoint::experience, thePlayer, 100), 100);
+        f.mProgress.setTeamPerkRank(swiftLearner, 1); // the same rank: nothing
+        EXPECT_EQ(f.mEngine.apply(EntryPoint::experience, raider, 100), 122);
+        // the player's own perks are not a teammate's
+        f.mProgress.addPerk(thePlayer, swiftLearner);
+        EXPECT_EQ(f.mEngine.apply(EntryPoint::experience, dog, 100), 122);
+        // a removal takes one copy for each teammate there is then
+        mates = { dog };
+        EXPECT_TRUE(f.mProgress.removeTeamPerk(swiftLearner));
+        EXPECT_EQ(f.mEngine.apply(EntryPoint::experience, dog, 100), 111);
+        // one who left the team goes by its own perks again; the copy of the teammate that left stays in the table
+        mates.clear();
+        EXPECT_EQ(f.mEngine.apply(EntryPoint::experience, dog, 100), 100);
+        EXPECT_THAT(f.mProgress.teamTable(), ElementsAre(swiftLearner));
+        f.mProgress.clear();
+        EXPECT_THAT(f.mProgress.teamTable(), IsEmpty());
+    }
+
     TEST(FalloutScriptPerksTest, multipliesWithThePerkAtItsRank)
     {
         Fixture f;

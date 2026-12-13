@@ -467,15 +467,14 @@ namespace OFScript
 
     double LawGlue::adjustDisposition(FormId self, FormId other, double value)
     {
-        // The entry point 14 of the perks (FalloutNV.exe 0x88032F, called with the disposition as a float; the result is cut
-        // and held to 0 to 100 by the caller): the perks of the character that is asked about, or those of the player for one
-        // that is a teammate (0x5E5911 to 0x5E5934), with the other character as the one that the conditions of the entry
-        // see as the target
+        // The entry point 14 of the perks (FalloutNV.exe 0x88032F, called with the disposition as a float; the result
+        // is cut and held to 0 to 100 by the caller): the perks of the character that is asked about, or for one that
+        // is a teammate the player's team table with the teammate's conditions (0x5E5911 to 0x5E5972,
+        // PerkEngine::apply), with the other character as the one that the conditions of the entry see as the target
         if (self == 0 || other == 0)
             return value;
-        const FormId owner = self != mHost.mPlayer && mHost.isTeammate(self) ? mHost.mPlayer : self;
-        return mHost.mPerks.apply(FalloutScript::EntryPoint::disposition, owner, value,
-            FalloutScript::PerkEngine::Context{ other, 0 });
+        return mHost.mPerks.apply(
+            FalloutScript::EntryPoint::disposition, self, value, FalloutScript::PerkEngine::Context{ other, 0 });
     }
 
     int LawGlue::relation(FormId self, FormId other)

@@ -154,6 +154,16 @@ namespace FalloutScript
         bool removeTeamPerk(FormId perk);
         std::vector<std::pair<FormId, int>> teamPerks() const;
 
+        /// The player's teammates now (player+0x5FC, in its order); the host answers, none by default
+        void setTeammates(std::function<std::vector<FormId>()> teammates);
+        std::vector<FormId> teammates() const;
+        /// The perks whose entry points are in the player's team table (+0xADC), which a teammate's numbers go by
+        /// (0x5E58F0): every entry of every rank, once for each teammate there was each time the perk was added or
+        /// changed rank (0x5EB73A-0x5EB7BF), less one for each teammate there was when it was removed
+        /// (0x5EB856-0x5EB8CC). Nothing builds it again after a load (0x95C0A0 re-applies the own list only), so it is
+        /// not saved.
+        std::vector<FormId> teamTable() const;
+
         void addNote(FormId note);
         void removeNote(FormId note);
         bool hasNote(FormId note) const;
@@ -188,6 +198,8 @@ namespace FalloutScript
         std::map<std::pair<FormId, FormId>, std::uint64_t> mPerkOrder;
         std::uint64_t mPerkCount = 0;
         std::vector<std::pair<FormId, int>> mTeamPerks;
+        std::function<std::vector<FormId>()> mTeammates;
+        std::vector<FormId> mTeamTable;
         std::set<FormId> mNotes;
     };
 

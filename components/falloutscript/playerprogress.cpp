@@ -31,6 +31,8 @@ namespace FalloutScript
         mPerks.clear();
         mPerkOrder.clear();
         mPerkCount = 0;
+        mTeamPerks.clear();
+        mTeamTable.clear();
         mNotes.clear();
     }
 
@@ -391,25 +393,58 @@ namespace FalloutScript
     {
         if (perk == 0)
             return;
+        const std::size_t mates = teammates().size();
         const std::lock_guard lock(mMutex);
-        for (auto& [form, held] : mTeamPerks)
-            if (form == perk)
-            {
-                held = rank;
+        const auto found = std::find_if(
+            mTeamPerks.begin(), mTeamPerks.end(), [perk](const auto& entry) { return entry.first == perk; });
+        if (found != mTeamPerks.end())
+        {
+            // The same rank again does nothing (0x9637E9-0x9637F3)
+            if (found->second == rank)
                 return;
-            }
-        mTeamPerks.emplace_back(perk, rank);
+            found->second = rank;
+        }
+        else
+            mTeamPerks.emplace_back(perk, rank);
+        mTeamTable.insert(mTeamTable.end(), mates, perk);
     }
 
     bool PlayerProgress::removeTeamPerk(FormId perk)
     {
+        const std::size_t mates = teammates().size();
         const std::lock_guard lock(mMutex);
         const auto found = std::find_if(
             mTeamPerks.begin(), mTeamPerks.end(), [perk](const auto& entry) { return entry.first == perk; });
         if (found == mTeamPerks.end())
             return false;
         mTeamPerks.erase(found);
+        // Copies the table no longer has stay out, and copies of teammates that left stay in (0x5EB856-0x5EB8CC)
+        for (std::size_t i = 0; i < mates; ++i)
+            if (const auto copy = std::find(mTeamTable.begin(), mTeamTable.end(), perk); copy != mTeamTable.end())
+                mTeamTable.erase(copy);
         return true;
+    }
+
+    void PlayerProgress::setTeammates(std::function<std::vector<FormId>()> teammates)
+    {
+        const std::lock_guard lock(mMutex);
+        mTeammates = std::move(teammates);
+    }
+
+    std::vector<FormId> PlayerProgress::teammates() const
+    {
+        std::function<std::vector<FormId>()> teammates;
+        {
+            const std::lock_guard lock(mMutex);
+            teammates = mTeammates;
+        }
+        return teammates ? teammates() : std::vector<FormId>{};
+    }
+
+    std::vector<FormId> PlayerProgress::teamTable() const
+    {
+        const std::lock_guard lock(mMutex);
+        return mTeamTable;
     }
 
     std::vector<std::pair<FormId, int>> PlayerProgress::teamPerks() const
