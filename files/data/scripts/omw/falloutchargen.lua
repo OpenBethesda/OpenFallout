@@ -798,7 +798,9 @@ local function sync()
     -- The game stands still while a screen is up and the engine hands onFrame a step of 0 then: the time of the frame is
     -- the real one (Mac round 12AZ E)
     local seconds = core.getRealFrameDuration()
-    -- Escape does not leave the Vigor Tester, the book or the screen of the face: the pause menu opens over it
+    -- Escape does not leave the Vigor Tester, the book or the screen of the face: the pause menu opens over it (the book
+    -- has no Escape of its own; FalloutNV.exe 0x70E651-0x70E75A opens the StartMenu, 0x7CB7D0, Fallout3.exe
+    -- 0x628D39-0x628DF3 / 0x683780; nothing is closed or committed)
     if chargen.claimEscape then chargen.claimEscape(special.isOpen() or face.isOpen()) end
     if special.isOpen() and special.update(seconds) then
         -- The screen of the model failed: the page is shown by the stand-in
