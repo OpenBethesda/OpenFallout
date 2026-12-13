@@ -56,6 +56,82 @@ namespace FalloutScript
         return open;
     }
 
+    void OpenStates::turn(FormId reference, AnimationWorld& world, bool door)
+    {
+        const bool open = !restsOpen(reference);
+        if (world.hasGroup(reference, openGroup) && world.hasGroup(reference, closeGroup))
+        {
+            // 0x47A640-0x47A659: nothing while either plays
+            if (world.isGroupPlaying(reference, openGroup) || world.isGroupPlaying(reference, closeGroup))
+                return;
+            if (door)
+                world.playOpenCloseSound(reference, open);
+            rest(reference, open);
+            world.playGroup(reference, open ? openGroup : closeGroup, true);
+            return;
+        }
+        // 0x47A985-0x47AA22: bit 4 turns; the handlers of the base it calls then act only for an actor
+        rest(reference, open);
+    }
+
+    bool OpenStates::activateWithoutActivator(FormId reference, AnimationWorld& world)
+    {
+        using Activation = AnimationWorld::Activation;
+        // 0x573194-0x5731E8: an ash pile with a linked reference passes the activation on
+        FormId linked = 0;
+        const bool ashPile = world.isAshPile(reference, linked);
+        if (ashPile && linked != 0)
+            return activateWithoutActivator(linked, world);
+        // The refusals that do not need an activator (0x573311-0x57333C returns true, 0x5733F5-0x573470 false)
+        if (world.isDestroyedObject(reference))
+            return true;
+        if (world.refusesActivationWithoutActivator(reference))
+            return false;
+        // Open (UNREAD, G40): 0x4213C0 hands extra 0x7C to process vfunc 0x60C and removes it
+        const Activation activation = world.activationOf(reference);
+        if (activation == Activation::Static)
+            return false;
+        if (activation == Activation::IdleMarker)
+            return true;
+        // 0x56A290: the children, the one registered last first, with this reference as their activator (an ash
+        // pile passes on none). Missing feature: a child with a delay is queued on the cell (0x5455C0) and activated
+        // when the time the cell counts passes it (0x56A380); whether that time is game or real time is G45's
+        for (const AnimationWorld::ActivationChild& child : world.activationChildren(reference))
+        {
+            if (child.mDelay > 0)
+                continue;
+            if (ashPile)
+                activateWithoutActivator(child.mChild, world);
+            else
+                world.activateBy(child.mChild, reference);
+        }
+        switch (activation)
+        {
+            case Activation::Activator:
+                // 0x5113F0. Open (UNREAD, G40): what [form+0x80] (WNAM) and [form+0x84] (RNAM, 0x8325B0) do
+                world.playActivationSound(reference);
+                turn(reference, world, false);
+                return true;
+            case Activation::Terminal:
+                // 0x501310. Open (UNREAD, G40): the global test 0x709BC0 that refuses first, and the open terminal's
+                // 0x5015F0 -> 0x50172C, which does not turn it (0x50135C-0x501379)
+                if (stateOf(reference, world) == OpenState::open)
+                    return true;
+                world.chargeTerminalTheft(reference);
+                turn(reference, world, false);
+                return true;
+            case Activation::Door:
+                // 0x518AE3-0x518B48; no teleport and no lock test without an actor (0x5181A2-0x51871E). Open (UNREAD,
+                // G42): a door with a random teleport list (0x5195E0, 0x519810)
+                world.unlockDoor(reference);
+                turn(reference, world, true);
+                return true;
+            default:
+                // CONT 0x516E1C and the others: an activator that is no actor is refused
+                return false;
+        }
+    }
+
     void OpenStates::rest(FormId reference, bool open)
     {
         const std::lock_guard lock(mMutex);
@@ -128,13 +204,17 @@ namespace FalloutScript
         interpreter.setHandler("GetOpenState", [&states, &world](CallContext& call) {
             return call.mReference != 0 ? static_cast<double>(states.stateOf(call.mReference, world)) : 0.0;
         });
-        // FalloutNV.exe 0x5CED30: Open activates the object when its state is above 2 (0x5CED86), Close when below 3
-        // (0x5CEDB6), and with no argument it closes; the activation turns it and plays the group. The name it stores
-        // after (0x578A30: 0x47C850 is a stub, so only extra 0x41) is read when the 3D is built (0x55F970), so an
-        // object at rest is not played again
+        // FalloutNV.exe 0x5CED30 (Fallout3.exe 0x52A0F0): Open activates the object with no activator when its state
+        // is above 2 (0x5CED86), Close when below 3 (0x5CEDB6), so Close also activates a reference of state 0, and
+        // with no argument it closes. The name it stores after (0x578A30: 0x47C850 is a stub, so only extra 0x41) is
+        // read when the 3D is built (0x55F970), so an object at rest is not played again
         interpreter.setHandler("SetOpenState", [&states, &world](CallContext& call) {
-            if (call.mReference != 0)
-                states.request(call.mReference, intArgument(call, 0) != 0, world);
+            if (call.mReference == 0)
+                return 0.0;
+            const bool open = intArgument(call, 0) != 0;
+            const int state = states.stateOf(call.mReference, world);
+            if (open ? state > OpenState::opening : state < OpenState::closed)
+                states.activateWithoutActivator(call.mReference, world);
             return 0.0;
         });
     }

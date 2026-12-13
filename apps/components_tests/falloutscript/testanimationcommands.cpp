@@ -89,7 +89,27 @@ namespace
 
         void finish(FormId reference, const std::string& group) { mPlaying.erase({ reference, group }); }
 
+        Activation activationOf(FormId reference) override
+        {
+            const auto found = mActivation.find(reference);
+            return found != mActivation.end() ? found->second : Activation::Activator;
+        }
+        bool isDestroyedObject(FormId reference) override { return mDestroyed.count(reference) != 0; }
+        bool refusesActivationWithoutActivator(FormId reference) override { return mRefusing.count(reference) != 0; }
+        std::vector<ActivationChild> activationChildren(FormId reference) override { return mChildren[reference]; }
+        void activateBy(FormId target, FormId activator) override { mActivatedBy.emplace_back(target, activator); }
+        void playActivationSound(FormId reference) override { mEvents.push_back("sound " + std::to_string(reference)); }
+        void playOpenCloseSound(FormId, bool open) override { mEvents.push_back(open ? "open sound" : "close sound"); }
+        void unlockDoor(FormId) override { mEvents.push_back("unlock"); }
+        void chargeTerminalTheft(FormId) override { mEvents.push_back("karma"); }
+
         std::set<FormId> mNoOpenState;
+        std::map<FormId, Activation> mActivation;
+        std::set<FormId> mDestroyed;
+        std::set<FormId> mRefusing;
+        std::map<FormId, std::vector<ActivationChild>> mChildren;
+        std::vector<std::pair<FormId, FormId>> mActivatedBy;
+        std::vector<std::string> mEvents;
     };
 
     struct Runner
@@ -539,5 +559,96 @@ namespace
 
         EXPECT_EQ(setup.variable(1), OpenState::closed);
         EXPECT_EQ(setup.variable(2), OpenState::closed);
+    }
+
+    // SetOpenState activates with no activator (FalloutNV.exe 0x5CED86 / 0x5CEDB6 -> 0x573170)
+    using Activation = FalloutScript::AnimationWorld::Activation;
+    constexpr FormId wire = 0x01000300;
+
+    void setOpenState(Runner& setup, int open)
+    {
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(open)) + end());
+        setup.run(builder);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, closing_a_reference_of_state_0_activates_its_children_now)
+    {
+        Runner setup;
+        setup.mAnimations.mNoOpenState.insert(gate);
+        setup.mAnimations.mActivation[gate] = Activation::Other;
+        // the last registered first (0x56A2AF); one with a delay waits for the cell (0x5455C0)
+        setup.mAnimations.mChildren[gate] = { { wire, 0 }, { lever, 2.5f } };
+        // Open does nothing to state 0 (0 is not above 2); Close does
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + command(OpSetOpenState, flag(0)) + end());
+        setup.run(builder);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy, ElementsAre(Pair(wire, gate)));
+        EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_destroyed_object_or_one_only_its_parents_activate_is_left_alone)
+    {
+        for (const bool destroyed : { true, false })
+        {
+            Runner setup;
+            setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+            setup.mAnimations.mChildren[gate] = { { wire, 0 } };
+            (destroyed ? setup.mAnimations.mDestroyed : setup.mAnimations.mRefusing).insert(gate);
+            setOpenState(setup, 1);
+            EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+            EXPECT_THAT(setup.mAnimations.mActivatedBy, IsEmpty());
+            EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::closed);
+        }
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_static_refuses_before_its_children_and_an_idle_marker_is_done)
+    {
+        for (const Activation activation : { Activation::Static, Activation::IdleMarker, Activation::Container })
+        {
+            Runner setup;
+            setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+            setup.mAnimations.mActivation[gate] = activation;
+            setup.mAnimations.mChildren[gate] = { { wire, 0 } };
+            setOpenState(setup, 1);
+            EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+            // only the container (0x5736F0) gets to its children
+            EXPECT_EQ(setup.mAnimations.mActivatedBy.size(), activation == Activation::Container ? 1u : 0u);
+        }
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_door_is_unlocked_and_turns_with_its_sound)
+    {
+        Runner setup;
+        setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+        setup.mAnimations.mActivation[gate] = Activation::Door;
+        // while Open plays, Close (state 2 is below 3) activates it again but the turn waits (0x47A640)
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + command(OpSetOpenState, flag(0)) + end());
+        setup.run(builder);
+        EXPECT_THAT(setup.mAnimations.mEvents, ElementsAre("unlock", "open sound", "unlock"));
+        EXPECT_THAT(setup.mAnimations.mPlayed, ElementsAre(Pair(gate, "Open")));
+        EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::opening);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, an_activator_sounds_and_an_open_terminal_does_not_close)
+    {
+        Runner setup;
+        setup.mAnimations.mActivation[gate] = Activation::Activator;
+        setOpenState(setup, 1);
+        EXPECT_THAT(setup.mAnimations.mEvents, ElementsAre("sound " + std::to_string(gate)));
+        EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::open);
+
+        Runner terminal;
+        terminal.mAnimations.mActivation[gate] = Activation::Terminal;
+        // 0x50135C-0x501379: once open, the terminal goes to 0x5015F0 and is not turned back
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + command(OpSetOpenState, flag(0)) + end());
+        terminal.run(builder);
+        EXPECT_THAT(terminal.mAnimations.mEvents, ElementsAre("karma"));
+        EXPECT_EQ(terminal.mStates.stateOf(gate, terminal.mAnimations), OpenState::open);
     }
 }
