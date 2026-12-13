@@ -87,6 +87,13 @@ namespace
     {
     public:
         std::map<FormId, SpellInfo> mSpells;
+        /// The base of a reference, for its spell list; a reference not here is its own
+        std::map<FormId, FormId> mBases;
+        FormId spellListOf(FormId reference) override
+        {
+            const auto found = mBases.find(reference);
+            return found != mBases.end() ? found->second : reference;
+        }
 
         FakeRecords()
         {
@@ -1168,6 +1175,63 @@ namespace
         EXPECT_EQ(magic.dispelAll(courier), 2);
         EXPECT_EQ(magic.dispel(courier, ability), 1);
         EXPECT_FALSE(magic.hasEffect(courier, strengthBoost));
+    }
+
+    TEST(FalloutScriptMagicTest, the_spell_list_is_the_bases_and_the_effects_are_the_references)
+    {
+        // FalloutNV.exe 0x8C32F0 / 0x8C3400: the list is [ref+0x20]+0x7C, one for every reference of the base; the
+        // effects start and end on the one reference
+        constexpr FormId first = 0x00030001;
+        constexpr FormId second = 0x00030002;
+        constexpr FormId base = 0x00030000;
+        FakeRecords records;
+        records.mBases[first] = base;
+        records.mBases[second] = base;
+        Magic magic(records);
+        EXPECT_TRUE(magic.addSpell(first, ability));
+        EXPECT_TRUE(magic.hasSpell(second, ability));
+        EXPECT_TRUE(magic.hasEffect(first, strengthBoost));
+        EXPECT_FALSE(magic.hasEffect(second, strengthBoost));
+        // listed already: the second reference gets the effect, the list no second copy
+        EXPECT_TRUE(magic.addSpell(second, ability));
+        EXPECT_TRUE(magic.hasEffect(second, strengthBoost));
+        EXPECT_THAT(magic.spells(first), ElementsAre(ability));
+        // the first takes it off the list and loses its effects; the second keeps its own
+        EXPECT_TRUE(magic.removeSpell(first, ability));
+        EXPECT_FALSE(magic.hasSpell(second, ability));
+        EXPECT_FALSE(magic.hasEffect(first, strengthBoost));
+        EXPECT_TRUE(magic.hasEffect(second, strengthBoost));
+        // off the list already, the second still loses what runs on it (0x8C3460-0x8C34DB)
+        EXPECT_TRUE(magic.removeSpell(second, ability));
+        EXPECT_FALSE(magic.hasEffect(second, strengthBoost));
+        EXPECT_FALSE(magic.removeSpell(second, ability));
+    }
+
+    TEST(FalloutScriptMagicTest, a_save_before_version_4_puts_the_references_lists_on_their_base)
+    {
+        constexpr FormId first = 0x00030001;
+        constexpr FormId second = 0x00030002;
+        constexpr FormId base = 0x00030000;
+        FalloutScript::SaveWriter out;
+        out.count(2);
+        out.form(first);
+        out.count(1);
+        out.form(ability);
+        out.form(second);
+        out.count(1);
+        out.form(disease);
+        out.count(0);
+        out.form(0);
+        const std::string bytes = out.take();
+
+        FakeRecords records;
+        records.mBases[first] = base;
+        records.mBases[second] = base;
+        Magic magic(records);
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readMagic(magic, in, 3);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_THAT(magic.spells(second), ElementsAre(ability, disease));
     }
 
     TEST(FalloutScriptMagicTest, a_process_going_down_to_middle_low_ends_every_effect_an_ability_too)

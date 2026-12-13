@@ -121,11 +121,13 @@ namespace FalloutScript
         ScriptRunner scripts;
         std::vector<std::pair<int, double>> changes;
         std::vector<std::pair<FormId, EffectId>> started;
+        const FormId list = mRecords.spellListOf(actor);
         {
             const std::lock_guard lock(mMutex);
-            // One listed already goes on again when it is kept for good and none of its effects but the usage
-            // monitor's runs, enabled or not (0x8C3334-0x8C33E6)
-            if (!mSpells[actor].insert(spell).second
+            // The base's list gets the spell once (0x48D170); the effects start on this reference only. One listed
+            // already goes on again when it is kept for good and none of its effects but the usage monitor's runs on
+            // this reference, enabled or not (0x8C3334-0x8C33E6)
+            if (!mSpells[list].insert(spell).second
                 && (!appliedWhenAdded(info.mType)
                     || std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
                            return running.mActor == actor && running.mSource == spell
@@ -183,11 +185,15 @@ namespace FalloutScript
         ScriptRunner scripts;
         std::vector<std::pair<int, double>> changes;
         std::vector<std::pair<FormId, EffectId>> finished;
+        const FormId list = mRecords.spellListOf(actor);
+        bool removed = false;
         {
             const std::lock_guard lock(mMutex);
-            const auto found = mSpells.find(actor);
-            if (found == mSpells.end() || found->second.erase(spell) == 0)
-                return false;
+            // Off the base's list if it is there (0x48D830 -> 0x48D8D0); what runs on this reference goes either way,
+            // so one whose base lost the spell through another reference still loses its effects (0x8C3460-0x8C34DB).
+            // Other references of the base keep theirs.
+            if (const auto found = mSpells.find(list); found != mSpells.end())
+                removed = found->second.erase(spell) != 0;
             modifier = mModifier;
             scripts = mScripts;
             for (auto it = mRunning.begin(); it != mRunning.end();)
@@ -204,6 +210,7 @@ namespace FalloutScript
                             finished.emplace_back(it->mScript, it->mId);
                     }
                     it = mRunning.erase(it);
+                    removed = true;
                 }
                 else
                     ++it;
@@ -215,20 +222,22 @@ namespace FalloutScript
         if (scripts)
             for (const auto& [script, id] : finished)
                 scripts(actor, script, ScriptStage::Finish, id, 0.0);
-        return true;
+        return removed;
     }
 
     bool Magic::hasSpell(FormId actor, FormId spell)
     {
+        const FormId list = mRecords.spellListOf(actor);
         const std::lock_guard lock(mMutex);
-        const auto found = mSpells.find(actor);
+        const auto found = mSpells.find(list);
         return found != mSpells.end() && found->second.count(spell) != 0;
     }
 
     std::vector<FormId> Magic::spells(FormId actor)
     {
+        const FormId list = mRecords.spellListOf(actor);
         const std::lock_guard lock(mMutex);
-        const auto found = mSpells.find(actor);
+        const auto found = mSpells.find(list);
         return found == mSpells.end() ? std::vector<FormId>()
                                       : std::vector<FormId>(found->second.begin(), found->second.end());
     }
@@ -700,8 +709,12 @@ namespace FalloutScript
                 for (std::size_t j = 0; j < count; ++j)
                     if (const std::optional<FormId> spell = in.form())
                         held.insert(*spell);
+                // Before version 4 the lists were the references': each goes to its base's, joined
                 if (actor)
-                    spells[*actor] = std::move(held);
+                {
+                    std::set<FormId>& list = spells[version < 4 ? magic.mRecords.spellListOf(*actor) : *actor];
+                    list.insert(held.begin(), held.end());
+                }
             }
             std::vector<Magic::Running> running;
             // The effects of one source that are the same magic effect (an ability can have two, with conditions of their

@@ -63,6 +63,10 @@ namespace FalloutScript
         /// The kind of a magic item that is no spell, as the executables number them (0x824A28): 6 an enchantment, 7 an
         /// aid item, 8 an ingredient; -1 for a form that is none of them. A spell has the type of its record.
         virtual int itemKind(FormId /*item*/) { return -1; }
+        /// The form whose spell list the reference has: its base (FalloutNV.exe 0x4181E0 -> 0x7AF430, [ref+0x20], the
+        /// list at +0x7C), shared by every reference of that base and saved with it (change flag 0x10, 0x48DA20). The
+        /// default gives each reference a list of its own.
+        virtual FormId spellListOf(FormId reference) { return reference; }
     };
 
     /// The spells that characters have and the magic effects that are running on them, which HasMagicEffect asks
@@ -241,7 +245,8 @@ namespace FalloutScript
     /// The section of a saved game that holds the spells and the effects that run (version 2 holds the number of each
     /// effect that runs, version 3 its magnitude, whether it is on the character and the spell chosen with
     /// SelectPlayerSpell)
-    constexpr std::uint32_t magicSectionVersion = 3;
+    /// Version 4 keeps the spell lists by the base that holds them (before, by the reference)
+    constexpr std::uint32_t magicSectionVersion = 4;
     void writeMagic(Magic& magic, SaveWriter& out);
     void readMagic(Magic& magic, SaveReader& in, std::uint32_t version);
 
