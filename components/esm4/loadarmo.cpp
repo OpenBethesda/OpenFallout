@@ -126,6 +126,13 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("MOD2"):
                 reader.getZString(mModelMaleWorld);
                 break;
+            case ESM::fourCC("MODD"): // FO3
+            case ESM::fourCC("MOSD"): // FO3
+                if (subHdr.dataSize == 1)
+                    reader.get(subHdr.typeId == ESM::fourCC("MODD") ? mModelFlagsMale : mModelFlagsFemale);
+                else
+                    reader.skipSubRecordData();
+                break;
             case ESM::fourCC("MOD3"):
                 reader.getZString(mModelFemale);
                 break;
@@ -267,8 +274,6 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("EITM"):
             case ESM::fourCC("VMAD"):
             case ESM::fourCC("BIPL"): // FO3
-            case ESM::fourCC("MODD"): // FO3
-            case ESM::fourCC("MOSD"): // FO3
             case ESM::fourCC("MODS"): // FO3
             case ESM::fourCC("MO3S"): // FO3
             case ESM::fourCC("BNAM"): // FONV

@@ -178,6 +178,10 @@ namespace ESM4
 
         std::uint32_t mArmorFlags;
         std::uint32_t mGeneralFlags;
+        // MODD and MOSD (Fallout 3, New Vegas): the flags of the male and female biped model. A non-player character
+        // takes a piece whose model has bit 0 after its head (FalloutNV.exe 0x4AE8F0, 0x4AC66A)
+        std::uint8_t mModelFlagsMale = 0;
+        std::uint8_t mModelFlagsFemale = 0;
         ESM::FormId mScriptId;
         ESM::FormId mRepairList; // REPL, the list of the items that repair it (Fallout 3 and New Vegas)
         std::int32_t mEquipmentType = 0; // ETYP, what it is worn as (New Vegas: 7 body, 8 head), 0 when the record has none

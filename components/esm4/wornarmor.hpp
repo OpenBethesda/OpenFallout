@@ -119,6 +119,7 @@ namespace ESM4
         const Armor* mArmor = nullptr;
         const ESM::Path* mModel = nullptr;
         std::uint32_t mSlots = 0;
+        std::uint8_t mModelFlags = 0; // MODD or MOSD of the model
     };
 
     struct WornPieces

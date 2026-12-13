@@ -38,7 +38,7 @@ namespace OFClass
         const std::vector<ESM::FormId>& ids, const std::function<const ESM4::HeadPart*(ESM::FormId)>& find);
 
     /// The models that make up a character of Fallout 3 or New Vegas, as the records name them (paths under meshes), in
-    /// the order body, head, hair, worn pieces. The race has the body (upper body, left hand, right hand) and the head
+    /// the order of falloutNpcParts. The race has the body (upper body, left hand, right hand) and the head
     /// (head, ears, mouth, teeth, tongue, eyes) of each sex; the character has a hair and may have more parts of the
     /// head. A piece of armour or clothing is the model of the sex of the character (the male one when there is no
     /// female one) and takes the place of the parts of the race at the biped slots that it covers: the upper body, a
@@ -82,8 +82,12 @@ namespace OFClass
     /// picture of each: the race gives the part of its body, head and eyes a picture (the ICON), the hair record gives
     /// the hair its picture. The eyes of the character get theirs from the record of the eyes it names, which the
     /// caller reads.
+    /// They are in the order FalloutNV.exe puts them on a character as its cell loads (Fallout 3 the same): the
+    /// slots 0 to 19 (the race's body in 2 to 4), then the head (race parts, hair, eyes, head parts), then the pieces
+    /// whose model has flag bit 0, unless `player`, which takes those with the other slots.
     FalloutNpcParts falloutNpcParts(const ESM4::Race& race, bool isFemale, const ESM4::Hair* hair,
-        const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor);
+        const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor,
+        bool player = false);
 
     /// The model of the head of the race for the sex (the first part of the head, as opposed to the ears, mouth, teeth,
     /// tongue and eyes), as the race names it; empty when it names none. The face texture of a character belongs to it.
