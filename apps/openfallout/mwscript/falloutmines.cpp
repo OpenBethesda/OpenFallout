@@ -389,11 +389,13 @@ namespace OFScript
             mLaid.disableAllMines();
             return 0.0;
         });
-        // DetonatePlacedExplosives (0x5DDF90): the explosives that the actor laid, whose record detonates, go off
+        // DetonatePlacedExplosives (0x5DDF90): the explosives that the actor laid, whose record detonates, go off; with
+        // no reference nothing does (0x5DDF97)
         mInterpreter.setHandler("DetonatePlacedExplosives", [this](FalloutScript::CallContext& call) {
-            const FalloutScript::FormId owner = call.mReference != 0 ? call.mReference : mPlayer;
+            if (call.mReference == 0)
+                return 0.0;
             const std::lock_guard lock(mExplosivesMutex);
-            mLaid.detonate(owner);
+            mLaid.detonate(call.mReference);
             return 0.0;
         });
         // GetPlantedExplosive: laid explosives of the port are not objects of the world, so there is no reference to give

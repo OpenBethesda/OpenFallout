@@ -153,7 +153,7 @@ namespace
         config.flags = 0x80;
         config.levelOrMult = 500;
         EXPECT_EQ(ESM4::levelFromConfig(config, 5), 2); // 2.5
-        EXPECT_EQ(ESM4::levelFromConfig(config, 1), 1); // 0.5, and nothing is below level 1
+        EXPECT_EQ(ESM4::levelFromConfig(config, 1), 0); // 0.5 is cut to 0, with no floor (0x47DFD7)
         config.levelOrMult = 1250;
         EXPECT_EQ(ESM4::levelFromConfig(config, 3), 3); // 3.75
     }

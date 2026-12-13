@@ -161,6 +161,7 @@ namespace FalloutScript
 
     public:
         PerkEngine(PerkRecords& records, PlayerProgress& progress, ActorValues& values);
+        ~PerkEngine();
 
         /// Whether the conditions hold for the context
         using ConditionCheck = std::function<bool(const std::vector<ESM4::TargetCondition>&, const ConditionContext&)>;
@@ -171,6 +172,10 @@ namespace FalloutScript
         /// health is gone, or one that costs health has come), so that the one who lived on it can be found dead or
         /// fallen
         void setHealthLowered(std::function<void(FormId owner)> callback);
+        /// Gives a teammate the spell of a team perk's ability entry, or takes it away (actor vfunc 0x3E0 = 0x8C32F0,
+        /// 0x3E4 = 0x8C3400, from 0x5E9EE0 / 0x5E9F20): AddSpell's and RemoveSpell's rules (Magic::addSpell,
+        /// Magic::removeSpell)
+        void setTeamAbility(std::function<void(FormId teammate, FormId spell, bool add)> handler);
 
         /// The other reference of an exchange that a number is worked out for: the character that is hit when the
         /// owner strikes, the attacker when the owner is the one that is hit; the weapon of the exchange (the item
@@ -231,6 +236,10 @@ namespace FalloutScript
         ConditionCheck mConditions;
         std::function<void(FormId, int)> mQuestSetter;
         std::function<void(FormId)> mHealthLowered;
+        std::function<void(FormId, FormId, bool)> mTeamAbility;
+
+        /// A team perk's ability and quest-stage entries for the teammates (0x5EB6A0 / 0x5EB800, team branch)
+        void teamEntries(FormId perk, const std::vector<FormId>& teammates, bool add);
 
         std::mutex mMutex;
         /// Held while a refresh checks what is applied and applies what is missing, so that two refreshes of a

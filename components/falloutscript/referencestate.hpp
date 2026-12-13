@@ -42,7 +42,8 @@ namespace FalloutScript
         bool isLocked(FormId reference);
         /// The lock level; 0 when the reference has none
         int lockLevel(FormId reference);
-        /// Locks the reference; a level of 0 or more is its new lock level, else the lock keeps the level it had
+        /// Locks the reference; a level other than 0 is its new lock level as a byte (FalloutNV.exe 0x5CC08B), 0 keeps
+        /// the level it had
         void lock(FormId reference, int level);
         void unlock(FormId reference);
 

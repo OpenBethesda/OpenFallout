@@ -3,6 +3,8 @@
 #include <components/falloutscript/animationcommands.hpp>
 #include <components/falloutscript/animgroups.hpp>
 #include <components/falloutscript/objects.hpp>
+#include <components/falloutscript/savestate.hpp>
+#include <components/falloutscript/saveworld.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
 
 #include <gmock/gmock.h>
@@ -85,7 +87,44 @@ namespace
             return true;
         }
 
+        bool hasOpenState(FormId reference) override { return mNoOpenState.count(reference) == 0; }
+
         void finish(FormId reference, const std::string& group) { mPlaying.erase({ reference, group }); }
+
+        Activation activationOf(FormId reference) override
+        {
+            const auto found = mActivation.find(reference);
+            return found != mActivation.end() ? found->second : Activation::Activator;
+        }
+        bool isDestroyedObject(FormId reference) override { return mDestroyed.count(reference) != 0; }
+        bool refusesActivationWithoutActivator(FormId reference) override { return mRefusing.count(reference) != 0; }
+        std::vector<ActivationChild> activationChildren(FormId reference) override { return mChildren[reference]; }
+        void activateBy(FormId target, FormId activator) override { mActivatedBy.emplace_back(target, activator); }
+        void playActivationSound(FormId reference) override { mEvents.push_back("sound " + std::to_string(reference)); }
+        void playOpenCloseSound(FormId, bool open) override { mEvents.push_back(open ? "open sound" : "close sound"); }
+        void unlockDoor(FormId) override { mEvents.push_back("unlock"); }
+        void chargeTerminalTheft(FormId) override { mEvents.push_back("karma"); }
+        void forgetActivationWatchers(FormId reference) override { mWatchersForgotten.push_back(reference); }
+        bool interfaceSwitchingModes() override { return mSwitchingModes; }
+        void switchRadioStation(FormId, bool open) override { mEvents.push_back(open ? "radio on" : "radio off"); }
+        bool linkRandomTeleport(FormId reference) override { return mNoDestination.count(reference) == 0; }
+        FormId queueCellOf(FormId reference) override
+        {
+            const auto found = mCell.find(reference);
+            return found != mCell.end() ? found->second : 0;
+        }
+
+        std::set<FormId> mNoOpenState;
+        std::map<FormId, Activation> mActivation;
+        std::set<FormId> mDestroyed;
+        std::set<FormId> mRefusing;
+        std::map<FormId, std::vector<ActivationChild>> mChildren;
+        std::vector<std::pair<FormId, FormId>> mActivatedBy;
+        std::vector<std::string> mEvents;
+        std::map<FormId, FormId> mCell;
+        std::vector<FormId> mWatchersForgotten;
+        bool mSwitchingModes = false;
+        std::set<FormId> mNoDestination;
     };
 
     struct Runner
@@ -138,7 +177,8 @@ namespace
         return arguments(1).add(intArg(value));
     }
 
-    TEST(FalloutScriptAnimationCommandsTest, an_idle_is_played_by_its_name_or_its_form)
+    // The idle is named by its editor id, a string; a form does nothing (FalloutNV.exe 0x5CB35A)
+    TEST(FalloutScriptAnimationCommandsTest, an_idle_is_played_by_its_name_and_not_by_a_form)
     {
         Runner run;
         FalloutScript::Value named;
@@ -151,9 +191,8 @@ namespace
         // On no one, or with nothing to play, it does nothing
         run.mInterpreter.call(0x1190, 0, false, { named });
         run.mInterpreter.call(0x1190, gate, true, {});
-        ASSERT_EQ(run.mAnimations.mIdles.size(), 2u);
+        ASSERT_EQ(run.mAnimations.mIdles.size(), 1u);
         EXPECT_EQ(run.mAnimations.mIdles[0], std::make_tuple(gate, std::string("SitDown"), FormId(0)));
-        EXPECT_EQ(run.mAnimations.mIdles[1], std::make_tuple(gate, std::string(), FormId(0x3BCC)));
     }
 
     TEST(FalloutScriptAnimationCommandsTest, a_texture_name_without_an_extension_is_a_dds_file)
@@ -503,6 +542,23 @@ namespace
         EXPECT_EQ(setup.variable(2), OpenState::closing);
     }
 
+    TEST(FalloutScriptAnimationCommandsTest, a_base_that_is_no_activator_terminal_container_or_door_has_state_0)
+    {
+        // 0x47A490 from 0x47B250
+        Runner setup;
+        setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+        setup.mAnimations.mNoOpenState.insert(gate);
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + setTo(var('s', 1), callToken(OpGetOpenState, arguments(0))) + end());
+        builder.variable(1, integerVariable, "state");
+
+        setup.run(builder);
+
+        EXPECT_EQ(setup.variable(1), OpenState::none);
+        EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+    }
+
     // The switches of the reactor room (CG04) have no Open and no Close, and their script tests for a closed state
     TEST(FalloutScriptAnimationCommandsTest, a_switch_without_open_and_close_reads_as_closed)
     {
@@ -518,5 +574,244 @@ namespace
 
         EXPECT_EQ(setup.variable(1), OpenState::closed);
         EXPECT_EQ(setup.variable(2), OpenState::closed);
+    }
+
+    // SetOpenState activates with no activator (FalloutNV.exe 0x5CED86 / 0x5CEDB6 -> 0x573170)
+    using Activation = FalloutScript::AnimationWorld::Activation;
+    constexpr FormId wire = 0x01000300;
+
+    void setOpenState(Runner& setup, int open)
+    {
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(open)) + end());
+        setup.run(builder);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, closing_a_reference_of_state_0_activates_its_children_now)
+    {
+        Runner setup;
+        setup.mAnimations.mNoOpenState.insert(gate);
+        setup.mAnimations.mActivation[gate] = Activation::Other;
+        // the last registered first (0x56A2AF); one with a delay waits for the cell (0x5455C0)
+        setup.mAnimations.mChildren[gate] = { { wire, 0 }, { lever, 2.5f } };
+        // Open does nothing to state 0 (0 is not above 2); Close does
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + command(OpSetOpenState, flag(0)) + end());
+        setup.run(builder);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy, ElementsAre(Pair(wire, gate)));
+        EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_destroyed_object_or_one_only_its_parents_activate_is_left_alone)
+    {
+        for (const bool destroyed : { true, false })
+        {
+            Runner setup;
+            setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+            setup.mAnimations.mChildren[gate] = { { wire, 0 } };
+            (destroyed ? setup.mAnimations.mDestroyed : setup.mAnimations.mRefusing).insert(gate);
+            setOpenState(setup, 1);
+            EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+            EXPECT_THAT(setup.mAnimations.mActivatedBy, IsEmpty());
+            EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::closed);
+        }
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_static_refuses_before_its_children_and_an_idle_marker_is_done)
+    {
+        for (const Activation activation : { Activation::Static, Activation::IdleMarker, Activation::Container })
+        {
+            Runner setup;
+            setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+            setup.mAnimations.mActivation[gate] = activation;
+            setup.mAnimations.mChildren[gate] = { { wire, 0 } };
+            setOpenState(setup, 1);
+            EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+            // only the container (0x5736F0) gets to its children
+            EXPECT_EQ(setup.mAnimations.mActivatedBy.size(), activation == Activation::Container ? 1u : 0u);
+        }
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_door_is_unlocked_and_turns_with_its_sound)
+    {
+        Runner setup;
+        setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+        setup.mAnimations.mActivation[gate] = Activation::Door;
+        // while Open plays, Close (state 2 is below 3) activates it again but the turn waits (0x47A640)
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + command(OpSetOpenState, flag(0)) + end());
+        setup.run(builder);
+        EXPECT_THAT(setup.mAnimations.mEvents, ElementsAre("unlock", "open sound", "unlock"));
+        EXPECT_THAT(setup.mAnimations.mPlayed, ElementsAre(Pair(gate, "Open")));
+        EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::opening);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, an_activator_sounds_and_an_open_terminal_does_not_close)
+    {
+        Runner setup;
+        setup.mAnimations.mActivation[gate] = Activation::Activator;
+        setOpenState(setup, 1);
+        // 0x8325B0 after the turn: open, so its station (if any) starts
+        EXPECT_THAT(setup.mAnimations.mEvents, ElementsAre("sound " + std::to_string(gate), "radio on"));
+        EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::open);
+        EXPECT_THAT(setup.mAnimations.mWatchersForgotten, ElementsAre(gate));
+
+        Runner terminal;
+        terminal.mAnimations.mActivation[gate] = Activation::Terminal;
+        // 0x50135C-0x501379: once open, the terminal goes to 0x5015F0 and is not turned back
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpSetOpenState, flag(1))
+            + command(OpSetOpenState, flag(0)) + end());
+        terminal.run(builder);
+        EXPECT_THAT(terminal.mAnimations.mEvents, ElementsAre("karma"));
+        EXPECT_EQ(terminal.mStates.stateOf(gate, terminal.mAnimations), OpenState::open);
+    }
+
+    // The children activated after a delay (FalloutNV.exe 0x56A290 queues on the cell 0x5455C0, the cell's tick
+    // 0x54C740 -> 0x56A380 activates them)
+    constexpr FormId cell = 0x01000400;
+    constexpr FormId bulb = 0x01000500;
+
+    void closeTheGateWithDelayedChildren(Runner& setup)
+    {
+        setup.mAnimations.mNoOpenState.insert(gate);
+        setup.mAnimations.mActivation[gate] = Activation::Other;
+        setup.mAnimations.mChildren[gate] = { { wire, 0 }, { lever, 2.5f }, { bulb, 1 } };
+        setup.mAnimations.mCell[gate] = cell;
+        setOpenState(setup, 0);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_delayed_child_is_activated_by_its_parent_when_the_cells_time_reaches_it)
+    {
+        Runner setup;
+        closeTheGateWithDelayedChildren(setup);
+        auto& activated = setup.mAnimations.mActivatedBy;
+        EXPECT_THAT(activated, ElementsAre(Pair(wire, gate)));
+        EXPECT_TRUE(setup.mStates.waitsOnDelayedChildren(gate));
+
+        setup.mStates.tickDelayedChildren(cell, 0.5f, setup.mAnimations);
+        EXPECT_EQ(activated.size(), 1u);
+        // 0.5 < 1 <= 1.0: the delay is reached on this frame
+        setup.mStates.tickDelayedChildren(cell, 0.5f, setup.mAnimations);
+        EXPECT_THAT(activated, ElementsAre(Pair(wire, gate), Pair(bulb, gate)));
+        setup.mStates.tickDelayedChildren(cell, 1, setup.mAnimations);
+        EXPECT_EQ(activated.size(), 2u);
+        // Another cell's tick is not this one's
+        setup.mStates.tickDelayedChildren(0x01000401, 5, setup.mAnimations);
+        EXPECT_EQ(activated.size(), 2u);
+        setup.mStates.tickDelayedChildren(cell, 0.5f, setup.mAnimations);
+        EXPECT_THAT(activated, ElementsAre(Pair(wire, gate), Pair(bulb, gate), Pair(lever, gate)));
+        // No delay is ahead: it has left the queue, unflagged (0x56A43C)
+        EXPECT_FALSE(setup.mStates.waitsOnDelayedChildren(gate));
+        setup.mStates.tickDelayedChildren(cell, 10, setup.mAnimations);
+        EXPECT_EQ(activated.size(), 3u);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, activating_a_queued_parent_again_does_not_start_its_time_over)
+    {
+        Runner setup;
+        closeTheGateWithDelayedChildren(setup);
+        setup.mStates.tickDelayedChildren(cell, 2, setup.mAnimations);
+        // Open from closed: the gate has state 0, so only Close activates; call the activation itself
+        EXPECT_TRUE(setup.mStates.activateWithoutActivator(gate, setup.mAnimations) == false);
+        setup.mStates.tickDelayedChildren(cell, 0.5f, setup.mAnimations);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy,
+            ElementsAre(Pair(wire, gate), Pair(bulb, gate), Pair(wire, gate), Pair(lever, gate)));
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_cell_without_runtime_data_queues_and_flags_nothing)
+    {
+        Runner setup;
+        setup.mAnimations.mNoOpenState.insert(gate);
+        setup.mAnimations.mActivation[gate] = Activation::Other;
+        setup.mAnimations.mChildren[gate] = { { lever, 1 } };
+        setOpenState(setup, 0);
+        EXPECT_FALSE(setup.mStates.waitsOnDelayedChildren(gate));
+        setup.mStates.tickDelayedChildren(0, 5, setup.mAnimations);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy, IsEmpty());
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_released_cell_loses_its_queue_and_a_load_queues_the_flagged_parent_anew)
+    {
+        Runner setup;
+        closeTheGateWithDelayedChildren(setup);
+        setup.mStates.tickDelayedChildren(cell, 2, setup.mAnimations);
+        setup.mStates.releaseCell(cell);
+        setup.mStates.tickDelayedChildren(cell, 5, setup.mAnimations);
+        EXPECT_EQ(setup.mAnimations.mActivatedBy.size(), 2u);
+        // The flag stays (0x5451B2 does not touch the references) and is saved; the sum is not
+        EXPECT_TRUE(setup.mStates.waitsOnDelayedChildren(gate));
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeOpenStates(setup.mStates, out);
+        FalloutScript::OpenStates loaded;
+        FalloutScript::SaveReader in(out.bytes());
+        FalloutScript::readOpenStates(loaded, in, FalloutScript::openStatesSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_TRUE(loaded.waitsOnDelayedChildren(gate));
+        // 0x42DBB4 starts the sum over and 0x5627C0 queues it again: the delays count from the load, so the bulb,
+        // done before the save, is activated a second time
+        loaded.referenceLoaded(gate, setup.mAnimations);
+        loaded.tickDelayedChildren(cell, 2, setup.mAnimations);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy, ElementsAre(Pair(wire, gate), Pair(bulb, gate), Pair(bulb, gate)));
+        loaded.tickDelayedChildren(cell, 0.5f, setup.mAnimations);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy.back(), Pair(lever, gate));
+        // A parent that is not flagged is not queued by a load
+        loaded.referenceLoaded(wire, setup.mAnimations);
+        EXPECT_FALSE(loaded.waitsOnDelayedChildren(wire));
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_parent_leaves_the_cell_only_once_the_cell_has_counted_for_it)
+    {
+        Runner setup;
+        closeTheGateWithDelayedChildren(setup);
+        // A sum of 0 keeps it in the old cell's queue (0x56A250)
+        setup.mStates.leaveCell(gate, cell);
+        EXPECT_TRUE(setup.mStates.waitsOnDelayedChildren(gate));
+        setup.mStates.tickDelayedChildren(cell, 0.5f, setup.mAnimations);
+        setup.mStates.leaveCell(gate, cell);
+        EXPECT_FALSE(setup.mStates.waitsOnDelayedChildren(gate));
+        setup.mStates.tickDelayedChildren(cell, 5, setup.mAnimations);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy, ElementsAre(Pair(wire, gate)));
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_terminal_refuses_while_the_interface_switches_modes)
+    {
+        Runner setup;
+        setup.mAnimations.mActivation[gate] = Activation::Terminal;
+        setup.mAnimations.mSwitchingModes = true;
+        setOpenState(setup, 1);
+        EXPECT_THAT(setup.mAnimations.mEvents, IsEmpty());
+        EXPECT_EQ(setup.mStates.stateOf(gate, setup.mAnimations), OpenState::closed);
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, a_random_teleport_door_with_no_destination_refuses_before_its_lock)
+    {
+        Runner setup;
+        setup.mAnimations.mGroups[gate] = { "Open", "Close" };
+        setup.mAnimations.mActivation[gate] = Activation::Door;
+        setup.mAnimations.mNoDestination.insert(gate);
+        setOpenState(setup, 1);
+        EXPECT_THAT(setup.mAnimations.mEvents, IsEmpty());
+        EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
+    }
+
+    TEST(FalloutScriptAnimationCommandsTest, the_parent_queued_last_is_ticked_first)
+    {
+        // 0x5455C0 puts the new parent at the head (0x5AE3D0) and the tick walks from the head (0x54C834)
+        Runner setup;
+        for (const FormId parent : { gate, lever })
+        {
+            setup.mAnimations.mNoOpenState.insert(parent);
+            setup.mAnimations.mActivation[parent] = Activation::Other;
+            setup.mAnimations.mCell[parent] = cell;
+        }
+        setup.mAnimations.mChildren[gate] = { { wire, 1 } };
+        setup.mAnimations.mChildren[lever] = { { bulb, 1 } };
+        setup.mStates.activateWithoutActivator(gate, setup.mAnimations);
+        setup.mStates.activateWithoutActivator(lever, setup.mAnimations);
+        setup.mStates.tickDelayedChildren(cell, 1, setup.mAnimations);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy, ElementsAre(Pair(bulb, lever), Pair(wire, gate)));
     }
 }

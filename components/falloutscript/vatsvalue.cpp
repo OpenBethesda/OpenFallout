@@ -115,7 +115,8 @@ namespace FalloutScript::VatsValue
 
     double threatRatio(double own, double other)
     {
-        return own > 0.0 ? other / own : 0.0;
+        // The actor's threat over the other's, with no guard (0x5A4D15, 0x5A4D3F `fdivr`)
+        return own / other;
     }
 
     double sideAngle(Side side)
@@ -160,9 +161,29 @@ namespace FalloutScript::VatsValue
         return partOrTargetHeight - playerHeight;
     }
 
-    bool isAttackKind(std::uint32_t kind)
+    bool isAttackKind(std::uint32_t kind, Game game)
     {
-        // The table at 0x66DE14 (one byte for each kind from 0 to 0x15): the kinds 0 to 8, 0x10, 0x11 and 0x13 to 0x15
+        // The table at 0x66DE14 (one byte for each kind from 0 to 0x15): the kinds 0 to 8, 0x10, 0x11 and 0x13 to 0x15;
+        // Fallout3.exe 0x5A19B0-0x5A19BD takes 0 to 8
+        if (game == Game::Fallout3)
+            return kind <= 8;
         return kind <= 8 || kind == 0x10 || kind == 0x11 || (kind >= 0x13 && kind <= 0x15);
+    }
+
+    std::uint32_t noAttackKind(Game game)
+    {
+        return game == Game::Fallout3 ? 0x10 : 0x16;
+    }
+
+    std::uint32_t attackKindForWeaponType(std::int32_t type, Game game)
+    {
+        // Both jump tables (NV 0x66DC30, FO3 0x5A1950) send the types 0 to 11 to the same kinds; NV adds 13 -> 0x13
+        // (0x66DC20), its 12 and anything outside 0..13 are none (0x66DBA6)
+        static constexpr std::uint8_t kinds[12] = { 0, 1, 2, 3, 3, 4, 4, 4, 5, 6, 7, 8 };
+        if (type >= 0 && type < 12)
+            return kinds[type];
+        if (game == Game::NewVegas && type == 13)
+            return 0x13;
+        return noAttackKind(game);
     }
 }

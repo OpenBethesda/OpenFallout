@@ -3,6 +3,7 @@
 #include <components/falloutscript/actors.hpp>
 #include <components/falloutscript/actorvalues.hpp>
 #include <components/falloutscript/equipment.hpp>
+#include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/playerprogress.hpp>
 #include <components/falloutscript/vanillacommands.hpp>
@@ -57,6 +58,11 @@ namespace
         std::map<FormId, ItemInfo> mInfo;
         std::map<FormId, std::vector<FormId>> mStartingArmor;
         bool mStartingKnown = true;
+        std::set<FormId> mNoProcess;
+
+        bool hasHighProcess(FormId reference) override { return mNoProcess.count(reference) == 0; }
+        std::set<FormId> mKeys;
+        bool isBoundObject(FormId form) override { return mInfo.count(form) != 0 || mKeys.count(form) != 0; }
 
         bool startingArmor(FormId actor, std::vector<FormId>& armor) override
         {
@@ -298,11 +304,27 @@ namespace
 
         EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 25);
         EXPECT_DOUBLE_EQ(setup.mEquipment.damageThreshold(guard), 4);
-        EXPECT_DOUBLE_EQ(setup.mEquipment.upperBodyRating(guard), 20);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
 
         setup.mEquipment.unequip(guard, vest);
         EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 5);
-        EXPECT_DOUBLE_EQ(setup.mEquipment.upperBodyRating(guard), 0);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 0);
+    }
+
+    TEST(FalloutScriptEquipmentTest, get_armor_rating_upper_body_answers_the_class_of_the_upper_body_armor)
+    {
+        // FalloutNV.exe 0x514410: general flag 0x80 or 0x08 gives 2; Fallout3.exe 0x4B4F80 tests 0x80 only
+        Wardrobe setup;
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x08;
+        setup.mEquipment.equip(guard, vest);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
+
+        FalloutScript::Wear::Settings fallout3;
+        fallout3.mFallout3 = true;
+        setup.mEquipment.setWearSettings([&fallout3]() -> const FalloutScript::Wear::Settings& { return fallout3; });
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x80;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
     }
 
     TEST(FalloutScriptEquipmentTest, only_what_a_character_carries_and_can_be_worn_goes_on)
@@ -393,7 +415,7 @@ namespace
         EXPECT_THAT(setup.mEquipment.armor(guard), ElementsAre(vest, helmet));
         EXPECT_TRUE(setup.mEquipment.isEquipped(guard, vest));
         EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 25);
-        EXPECT_DOUBLE_EQ(setup.mEquipment.upperBodyRating(guard), 20);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
         EXPECT_THAT(setup.mEquipment.takeChanges(), IsEmpty());
 
         // A change of clothes starts from what was worn
@@ -597,6 +619,45 @@ namespace
         return arguments(1).add(refArg(item));
     }
 
+    TEST(FalloutScriptEquipmentCommandsTest, get_armor_rating_is_damage_resist_with_a_set_value_in_place_of_the_armor)
+    {
+        // 0x8803A0: a value SetActorValue stored replaces the worn-armor sum; the modifiers are added either way
+        Runner setup;
+        FalloutScript::ActorValues values;
+        FalloutScript::addEquipmentCommands(setup.mInterpreter, setup.mSetup.mEquipment, nullptr, &values);
+        const auto rating = [&setup] { return setup.mInterpreter.call(0x1051, guard, true, {}); };
+        setup.mSetup.mEquipment.equip(guard, vest);
+        EXPECT_EQ(rating(), 20.0);
+        values.modify(guard, FalloutScript::ActorValue::damageResist, 5);
+        EXPECT_EQ(rating(), 25.0);
+        values.setBase(guard, FalloutScript::ActorValue::damageResist, 3);
+        EXPECT_EQ(rating(), 8.0);
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, the_animation_type_goes_through_the_table_of_the_games)
+    {
+        // DNAM 5 is 5 and 8 is 7 in the table 0x118A838
+        Runner setup;
+        const auto type = [&setup] { return setup.mInterpreter.call(0x106C, guard, true, {}); };
+        // An actor with a process and no weapon is 1 (0x5A0A6F)
+        EXPECT_EQ(type(), 1.0);
+        setup.mSetup.mEquipment.equip(guard, pistol);
+        EXPECT_EQ(type(), 5.0);
+        setup.mSetup.mEquipment.equip(guard, rifle);
+        EXPECT_EQ(type(), 7.0);
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, an_actor_without_a_high_process_has_no_weapon_type_or_health)
+    {
+        Runner setup;
+        setup.mSetup.mEquipment.equip(guard, pistol);
+        setup.mSetup.mRecords.mNoProcess = { guard };
+        EXPECT_EQ(setup.mInterpreter.call(0x106C, guard, true, {}), 0.0);
+        EXPECT_EQ(setup.mInterpreter.call(OpGetWeaponHealthPerc, guard, true, {}), 0.0);
+        setup.mSetup.mRecords.mNoProcess.clear();
+        EXPECT_EQ(setup.mInterpreter.call(OpGetWeaponHealthPerc, guard, true, {}), 100.0);
+    }
+
     TEST(FalloutScriptEquipmentCommandsTest, a_script_equips_and_takes_off_what_the_character_carries)
     {
         Runner setup;
@@ -685,8 +746,21 @@ namespace
         setup.mEquipment.wear(guard, vest, 200);
         EXPECT_NEAR(setup.mEquipment.armorRating(guard), 15, 1e-9);
         EXPECT_NEAR(setup.mEquipment.damageThreshold(guard), 3, 1e-9); // 3 * 0.75 = 2.25: the next whole number up
-        EXPECT_NEAR(setup.mEquipment.upperBodyRating(guard), 15, 1e-9);
         EXPECT_EQ(setup.mEquipment.wornArmor(guard).front().mCondition, 250);
+    }
+
+    TEST(FalloutScriptEquipmentWearTest, get_armor_rating_is_held_to_the_most_the_setting_allows)
+    {
+        // FalloutNV.exe 0x8D243D-0x8D2492: min(sum, fMaxArmorRating) when the setting is above 0, else the sum
+        Wardrobe setup;
+        FalloutScript::Wear::Settings settings;
+        settings.mMaxRating = 30;
+        setup.mEquipment.setWearSettings([&settings]() -> const FalloutScript::Wear::Settings& { return settings; });
+        ASSERT_EQ(setup.mEquipment.equip(guard, armoredSuit), Equipment::Outcome::Equipped);
+        EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 40);
+        EXPECT_DOUBLE_EQ(setup.mEquipment.cappedArmorRating(guard), 30);
+        settings.mMaxRating = 0;
+        EXPECT_DOUBLE_EQ(setup.mEquipment.cappedArmorRating(guard), 40);
     }
 
     TEST(FalloutScriptEquipmentWearTest, fallout_3_armor_gives_less_all_the_way_down_to_a_fifth)
@@ -728,6 +802,100 @@ namespace
         EXPECT_EQ(stacks[1].mCount, 2);
         ASSERT_EQ(setup.mState.conditions(guard, stimpak).size(), 1u);
         EXPECT_EQ(setup.mState.conditions(guard, stimpak).front().mCondition, 1000);
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, a_weapon_given_by_add_item_is_at_0_999_of_its_health)
+    {
+        // FalloutNV.exe 0x5B4DCD-0x5B4DE4: a weapon of a type below 10 that is the argument itself; others are whole
+        Runner setup;
+        setup.mSetup.mRecords.mInfo[pistol].mHealth = 500;
+        setup.mSetup.mRecords.mInfo[ghost] = { ItemKind::Weapon, 0, 10, 0, 0 };
+        setup.mSetup.mRecords.mInfo[ghost].mHealth = 100;
+        setup.mSetup.mRecords.mInfo[vest].mHealth = 400;
+        const auto add = [&setup](FormId item, int count) {
+            setup.mInterpreter.call(0x1002, guard, true,
+                { FalloutScript::Value{ static_cast<double>(item) },
+                    FalloutScript::Value{ static_cast<double>(count) } });
+        };
+        add(pistol, 2);
+        add(ghost, 1);
+        add(vest, 1);
+        const std::vector<ActorState::ConditionStack> pistols = setup.mSetup.mState.conditions(guard, pistol);
+        ASSERT_EQ(pistols.size(), 2u);
+        EXPECT_EQ(pistols[0].mCondition, 1000); // the one the wardrobe gave
+        EXPECT_EQ(pistols[1].mCondition, 999);
+        EXPECT_EQ(pistols[1].mCount, 2);
+        for (const FormId whole : { ghost, vest })
+            for (const ActorState::ConditionStack& stack : setup.mSetup.mState.conditions(guard, whole))
+                EXPECT_EQ(stack.mCondition, 1000);
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, add_item_health_percent_adds_only_an_inventory_object)
+    {
+        // FalloutNV.exe 0x5D8F65-0x5D8F82: vfunc 0xE4; a form the records do not know as an item adds nothing
+        Runner setup;
+        constexpr FormId unknown = 0x0100F00D;
+        setup.mInterpreter.call(0x11BC, guard, true,
+            { FalloutScript::Value{ static_cast<double>(unknown) }, FalloutScript::Value{ 2 },
+                FalloutScript::Value{ 0.5 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, unknown), 0);
+        setup.mInterpreter.call(0x11BC, guard, true,
+            { FalloutScript::Value{ static_cast<double>(stimpak) }, FalloutScript::Value{ 2 },
+                FalloutScript::Value{ 0.5 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, stimpak), 3);
+        // A key is an inventory object that itemInfo does not describe
+        constexpr FormId key = 0x0100F00E;
+        setup.mSetup.mRecords.mKeys.insert(key);
+        setup.mInterpreter.call(0x11BC, guard, true,
+            { FalloutScript::Value{ static_cast<double>(key) }, FalloutScript::Value{ 1 }, FalloutScript::Value{ 1 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, key), 1);
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, remove_item_takes_off_what_is_worn_even_when_copies_stay)
+    {
+        // 0x5B50F2 to 0x5B511x: the worn mark goes before any copy does
+        Runner setup;
+        setup.mSetup.mState.addItem(guard, pistol, 1);
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mInterpreter.call(
+            0x1052, guard, true, { FalloutScript::Value{ static_cast<double>(pistol) }, FalloutScript::Value{ 1 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, pistol), 1);
+        EXPECT_FALSE(setup.mSetup.mEquipment.isEquipped(guard, pistol));
+        // nothing to take: nothing comes off
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mInterpreter.call(
+            0x1052, guard, true, { FalloutScript::Value{ static_cast<double>(pistol) }, FalloutScript::Value{ 0 } });
+        EXPECT_TRUE(setup.mSetup.mEquipment.isEquipped(guard, pistol));
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, remove_item_of_a_form_list_takes_off_each_worn_member)
+    {
+        // 0x5B4FAC runs the one-item path for each member, so the worn mark of each goes too
+        constexpr FormId kit = 0x0100F010;
+        struct Lists : FalloutScript::FormListRecords
+        {
+            bool formListEntries(FormId list, std::vector<FormId>& entries) override
+            {
+                if (list != kit)
+                    return false;
+                entries = { pistol, vest };
+                return true;
+            }
+            bool baseFormOf(FormId, FormId&) override { return false; }
+        } records;
+        FalloutScript::FormLists lists(records);
+        Runner setup;
+        FalloutScript::addActorCommands(setup.mInterpreter, setup.mSetup.mState, &lists);
+        FalloutScript::addEquipmentCommands(setup.mInterpreter, setup.mSetup.mEquipment, &lists);
+        setup.mSetup.mState.addItem(guard, pistol, 1); // one more than the one the wardrobe gives
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        ASSERT_EQ(setup.mSetup.mEquipment.equip(guard, vest), Equipment::Outcome::Equipped);
+        setup.mInterpreter.call(
+            0x1052, guard, true, { FalloutScript::Value{ static_cast<double>(kit) }, FalloutScript::Value{ 1 } });
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, pistol), 1);
+        EXPECT_EQ(setup.mSetup.mState.itemCount(guard, vest), 0);
+        EXPECT_FALSE(setup.mSetup.mEquipment.isEquipped(guard, pistol));
+        EXPECT_FALSE(setup.mSetup.mEquipment.isEquipped(guard, vest));
     }
 
     TEST(FalloutScriptEquipmentWearTest, the_commands_of_the_weapon_in_the_hands_follow_the_executable)

@@ -758,9 +758,9 @@ namespace
         npc.mBaseConfig.fo3.levelOrMult = 12;
         EXPECT_EQ(ESM4::actorLevel(npc, playerLevel), 12);
 
-        // a level of 0 or less is level 1
+        // a level of 0 stays 0 (0x47DFD7); the levelled-list pick counts it as 1 itself
         npc.mBaseConfig.fo3.levelOrMult = 0;
-        EXPECT_EQ(ESM4::actorLevel(npc, playerLevel), 1);
+        EXPECT_EQ(ESM4::actorLevel(npc, playerLevel), 0);
 
         // the multiplier of the level of the player is in thousandths, kept between the limits
         npc.mBaseConfig.fo3.flags = ESM4::Npc::FO3_PCLevelMult;

@@ -18,6 +18,8 @@ namespace FalloutScript
             const char* mParameters; // as New Vegas has them
             bool mInFallout3;
             const char* mFallout3Parameters; // null when they are the same
+            bool mCondition; // New Vegas has a condition function for it
+            bool mFallout3Condition;
         };
 
         constexpr Entry entries[] = {
@@ -38,6 +40,7 @@ namespace FalloutScript
             info.mShortName = entry.mShortName;
             info.mNeedsReference = entry.mNeedsReference;
             info.mFlags = entry.mFlags;
+            info.mCondition = game == Game::Fallout3 ? entry.mFallout3Condition : entry.mCondition;
             const char* parameters = game == Game::Fallout3 && entry.mFallout3Parameters != nullptr
                 ? entry.mFallout3Parameters
                 : entry.mParameters;

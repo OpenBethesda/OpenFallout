@@ -15,6 +15,12 @@
 
 namespace FalloutScript
 {
+    class ActorValues;
+    class FormLists;
+}
+
+namespace FalloutScript
+{
     class ActorState;
     class Interpreter;
 
@@ -43,6 +49,8 @@ namespace FalloutScript
         double mWeight = 0;
         /// Weapons and armor: the most health a copy has (the record's health; 0 for an item that does not wear out)
         double mHealth = 0;
+        /// Armor: the general flags byte of BMDT (0x80 heavy); GetArmorRatingUpperBody reads it
+        std::uint8_t mGeneralFlags = 0;
     };
 
     /// The biped flags that armor covers a body part with that the rest of this component has to know by name
@@ -74,6 +82,9 @@ namespace FalloutScript
             (void)armor;
             return true;
         }
+        /// Whether the reference is an actor with a high process (FalloutNV.exe vfunc 0x100 and 0x8D8520 non-null: in
+        /// a loaded cell). GetWeaponAnimType and GetWeaponHealthPerc answer 0 without one.
+        virtual bool hasHighProcess(FormId /*reference*/) { return true; }
     };
 
     /// What characters hold and wear: one weapon and its ammunition, and any armor whose body parts do not overlap. An
@@ -149,6 +160,8 @@ namespace FalloutScript
         void setWearSettings(WearSettings settings);
         /// Gives copies of an item with a share of its health (1 is whole); an item that does not wear out is whole
         void addWithHealth(FormId actor, FormId item, int count, double fraction);
+        ItemRecords& records() { return mRecords; }
+        ActorState& state() { return mState; }
         /// The health of the weapon in the hands in percent, 100 for the hands
         double weaponPercent(FormId actor);
         /// What SetWeaponHealthPerc and ModWeaponHealthPerc do to the weapon in the hands (0xA20..: the executable lowers
@@ -176,8 +189,12 @@ namespace FalloutScript
         /// The rating and damage threshold of all that is worn, and of what covers the upper body. A piece that is worn
         /// below half its health gives less in New Vegas, below its whole in Fallout 3 (`Wear::armorFactor`).
         double armorRating(FormId actor);
+        /// GetArmorRating: the rating held to fMaxArmorRating when that is above 0 (FalloutNV.exe 0x8D243D-0x8D2492)
+        double cappedArmorRating(FormId actor);
         double damageThreshold(FormId actor);
-        double upperBodyRating(FormId actor);
+        /// GetArmorRatingUpperBody (FalloutNV.exe eval 0x5A2CE0, Fallout3.exe 0x5126F0): 0 when no armor covers the
+        /// upper body, 2 when its general flags have 0x80 or 0x08 (0x514410; Fallout 3 0x80 only, 0x4B4F80), else 1
+        int upperBodyClass(FormId actor);
 
         /// Whether the weapon is out of its holster
         bool weaponDrawn(FormId actor);
@@ -256,7 +273,10 @@ namespace FalloutScript
     /// Gives the commands about what characters hold and wear to the interpreter: EquipItem, UnequipItem, GetEquipped,
     /// IsWeaponOut, GetWeaponAnimType, GetArmorRating and GetArmorRatingUpperBody. Those that the command table does
     /// not have are left out.
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment);
+    /// `lists`: as for addActorCommands, so that RemoveItem of a form list takes each member off first
+    /// With values, GetArmorRating answers as the exe's DamageResist (see the handler); without, the worn armor alone
+    void addEquipmentCommands(
+        Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr, ActorValues* values = nullptr);
 }
 
 #endif
