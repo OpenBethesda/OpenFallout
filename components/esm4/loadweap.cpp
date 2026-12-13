@@ -363,6 +363,8 @@ void ESM4::Weapon::load(ESM4::Reader& reader)
             case ESM::fourCC("MO3S"): // FO3
             case ESM::fourCC("MODD"): // FO3
                                       // case ESM::fourCC("MOSD"): // FO3
+                reader.skipSubRecordData();
+                break;
             case ESM::fourCC("DEST"):
             case ESM::fourCC("DSTD"):
             case ESM::fourCC("DMDL"):

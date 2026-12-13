@@ -581,4 +581,21 @@ namespace
         const ESM4::Weapon other = loadVersionedRecord<ESM4::Weapon>("WEAP", 1.34f, 15, subRecord("WMI1", "abcdefgh"));
         EXPECT_TRUE(other.mModForm[0].isZeroOrUnset());
     }
+
+    TEST(ESM4ActorRecordsTest, aWeaponSkipsItsModelDataAndReadsItsDestructionAndTheSubrecordsAfter)
+    {
+        std::string header;
+        append<std::int32_t>(header, 150); // health
+        append<std::uint8_t>(header, 0); // no stage
+        append<std::uint8_t>(header, 0);
+        append<std::uint16_t>(header, 0);
+        const ESM4::Weapon weapon = loadVersionedRecord<ESM4::Weapon>("WEAP", 1.34f, 15,
+            subRecord("MODT", bytePattern(24, 1)) + subRecord("MODS", bytePattern(9, 2))
+                + subRecord("MO2T", bytePattern(12, 3)) + subRecord("MO4T", bytePattern(12, 4))
+                + subRecord("MODD", bytePattern(1, 5)) + subRecord("DEST", header) + zString("EDID", "Rifle"));
+
+        EXPECT_TRUE(weapon.mDestruction.mPresent);
+        EXPECT_EQ(weapon.mDestruction.mHeader.mHealth, 150);
+        EXPECT_EQ(weapon.mEditorId, "Rifle");
+    }
 }
