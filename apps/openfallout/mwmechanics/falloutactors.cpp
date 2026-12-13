@@ -3940,7 +3940,7 @@ namespace OFMechanics
                 return false;
             // 0x8DA44B: the speaker sees the player (0x88C600: byte +0x1C of its detection record of the player, the
             // result of the line-of-sight test 0x88B880 at its last detection update, which runs every frame)
-            if (!scripts.lineOfSight(speaker.mPtr, player))
+            if (!scripts.hasLineOfSight(speaker.mPtr, player))
                 return false;
             // 0x8DA47F: the player follows no package of type 6 (the player follows none here)
             // 0x8DA49B to 0x8DA4B6: life state 0 or 4

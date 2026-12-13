@@ -1664,7 +1664,7 @@ namespace OFScript
         void setVatsOpen(bool open);
         bool vatsOpen() const { return mVatsOpen; }
         /// GetLineOfSight (NV 0x59C990, the test 0x88B880) from one reference to another, on the main thread
-        bool lineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target);
+        bool hasLineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target);
         /// What GetVATSValue reads: the mode of V.A.T.S. (VatsValue::Mode) and the action it describes. Any thread.
         void setVatsValue(int mode, const FalloutScript::VatsValue::Action& action);
         void clearVatsValue();

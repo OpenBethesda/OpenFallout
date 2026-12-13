@@ -543,7 +543,7 @@ namespace OFScript
 
     void FalloutScripts::updateWorldRules(float frametime) { mWorldState.update(frametime); }
 
-    bool FalloutScripts::lineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target)
+    bool FalloutScripts::hasLineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target)
     {
         FalloutScript::World::SightFacts facts;
         if (mWorldHost == nullptr || !mWorldHost->sightFacts(referenceOf(viewer), referenceOf(target), facts))
