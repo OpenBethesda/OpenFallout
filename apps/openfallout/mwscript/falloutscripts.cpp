@@ -1535,7 +1535,7 @@ namespace OFScript
                 order.push_back(worldIdOf(reference));
             OFBase::Environment::get().getWorldModel()->loadChanges(order);
         }
-        // vf 0x174 (0x572B60) with the zero vector: the pose the object has now, after the moves of the load
+        // vf 0x88: the start of the objects of the cells that loaded (takeStart)
         std::vector<FalloutScript::FormId> starts;
         starts.swap(mStartsToTake);
         for (const FalloutScript::FormId reference : starts)
@@ -7770,12 +7770,25 @@ namespace OFScript
         const bool actor = isCharacterOrCreature(ptr);
         if (actor ? mWorldState.starts().find(reference).has_value() : !movableBase(reference))
             return;
-        const ESM::Position& position = ptr.getRefData().getPosition();
+        // vf 0x88 runs at the record's pose: a cell's objects before its saved changes (0x54302E, then 0x543049), a
+        // load's before its saved poses (0x843B5A, then 0x848B15). A made object has no record and is where it was
+        // made (0x469FA1).
+        const ESM::Position* position = &ptr.getRefData().getPosition();
+        if (ptr.getCellRef().hasContentFile())
+        {
+            const ESM::FormId id = worldIdOf(reference);
+            if (const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(id))
+                position = &record->mPos;
+            else if (const ESM4::ActorCharacter* record = mStore.get<ESM4::ActorCharacter>().search(id))
+                position = &record->mPos;
+            else if (const ESM4::ActorCreature* record = mStore.get<ESM4::ActorCreature>().search(id))
+                position = &record->mPos;
+        }
         FalloutScript::World::Pose pose;
         for (std::size_t i = 0; i < 3; ++i)
         {
-            pose.mPosition[i] = position.pos[i];
-            pose.mAngle[i] = actor && i < 2 ? 0.0 : position.rot[i];
+            pose.mPosition[i] = position->pos[i];
+            pose.mAngle[i] = actor && i < 2 ? 0.0 : position->rot[i];
         }
         mWorldState.starts().setToNow(reference, pose);
     }
