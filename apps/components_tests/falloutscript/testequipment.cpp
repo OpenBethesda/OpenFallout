@@ -619,6 +619,21 @@ namespace
         return arguments(1).add(refArg(item));
     }
 
+    TEST(FalloutScriptEquipmentCommandsTest, get_armor_rating_is_damage_resist_with_a_set_value_in_place_of_the_armor)
+    {
+        // 0x8803A0: a value SetActorValue stored replaces the worn-armor sum; the modifiers are added either way
+        Runner setup;
+        FalloutScript::ActorValues values;
+        FalloutScript::addEquipmentCommands(setup.mInterpreter, setup.mSetup.mEquipment, nullptr, &values);
+        const auto rating = [&setup] { return setup.mInterpreter.call(0x1051, guard, true, {}); };
+        setup.mSetup.mEquipment.equip(guard, vest);
+        EXPECT_EQ(rating(), 20.0);
+        values.modify(guard, FalloutScript::ActorValue::damageResist, 5);
+        EXPECT_EQ(rating(), 25.0);
+        values.setBase(guard, FalloutScript::ActorValue::damageResist, 3);
+        EXPECT_EQ(rating(), 8.0);
+    }
+
     TEST(FalloutScriptEquipmentCommandsTest, the_animation_type_goes_through_the_table_of_the_games)
     {
         // DNAM 5 is 5 and 8 is 7 in the table 0x118A838

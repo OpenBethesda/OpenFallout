@@ -5,6 +5,7 @@
 #include <iterator>
 
 #include "actors.hpp"
+#include "actorvalues.hpp"
 #include "arguments.hpp"
 #include "wear.hpp"
 
@@ -597,7 +598,7 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists)
+    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists, ActorValues* values)
     {
         interpreter.setHandler("EquipItem", [&equipment](CallContext& call) {
             equipment.equip(call.mReference, formArgument(call, 0));
@@ -690,8 +691,19 @@ namespace FalloutScript
             const std::uint32_t type = equipment.weaponAnimationType(call.mReference);
             return type < std::size(numbers) ? static_cast<double>(numbers[type]) : 0.0;
         });
-        interpreter.setHandler("GetArmorRating", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.cappedArmorRating(call.mReference) : 0.0;
+        // AV 0x12 through ActorValueOwner slot 3 (eval 0x5A0150 -> 0x8805F0): slot 1 (0x8803A0) is the value
+        // SetActorValue stored (the list at actor+0xE0, 0x880660; not a skill, 0x88040B-0x880428), else the capped
+        // worn-armor sum (0x8D22B0); the modifiers are added on top either way (0x907380, 0x92CE00)
+        interpreter.setHandler("GetArmorRating", [&equipment, values](CallContext& call) {
+            const FormId actor = call.mReference;
+            if (actor == 0)
+                return 0.0;
+            if (values == nullptr)
+                return equipment.cappedArmorRating(actor);
+            constexpr int resist = ActorValue::damageResist;
+            const double modifiers = values->unclamped(actor, resist) - values->base(actor, resist);
+            return (values->hasBase(actor, resist) ? values->base(actor, resist) : equipment.cappedArmorRating(actor))
+                + modifiers;
         });
         interpreter.setHandler("GetArmorRatingUpperBody", [&equipment](CallContext& call) {
             return call.mReference != 0 ? equipment.upperBodyClass(call.mReference) : 0.0;

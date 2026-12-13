@@ -35,6 +35,7 @@ namespace FalloutScript
         constexpr int healRate = 15;
         constexpr int health = 16;
         constexpr int meleeDamage = 17;
+        constexpr int damageResist = 18;
         /// The resistances that the endurance gives (part E.1.7 of fallout-rules.md)
         constexpr int poisonResist = 19;
         constexpr int radResist = 20;

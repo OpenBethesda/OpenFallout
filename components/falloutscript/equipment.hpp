@@ -15,6 +15,7 @@
 
 namespace FalloutScript
 {
+    class ActorValues;
     class FormLists;
 }
 
@@ -273,7 +274,9 @@ namespace FalloutScript
     /// IsWeaponOut, GetWeaponAnimType, GetArmorRating and GetArmorRatingUpperBody. Those that the command table does
     /// not have are left out.
     /// `lists`: as for addActorCommands, so that RemoveItem of a form list takes each member off first
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr);
+    /// With values, GetArmorRating answers as the exe's DamageResist (see the handler); without, the worn armor alone
+    void addEquipmentCommands(
+        Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr, ActorValues* values = nullptr);
 }
 
 #endif
