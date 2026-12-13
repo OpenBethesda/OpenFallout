@@ -113,7 +113,8 @@ namespace FalloutScript
 
     bool spineYAboveGround(float value)
     {
-        return value > 0.f;
+        // NaN is a body with no spine bone, which NV 0x5A078B answers 1 for
+        return std::isnan(value) || value > 0.f;
     }
 
     int procedureStageCount(int packageType)

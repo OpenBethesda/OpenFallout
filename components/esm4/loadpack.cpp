@@ -111,7 +111,13 @@ void ESM4::AIPackage::load(ESM4::Reader& reader)
                 else
                 {
                     reader.get(mTarget); // TES4
-                    reader.skipSubRecordData(subHdr.dataSize - sizeof(mTarget));
+                    std::uint32_t rest = subHdr.dataSize - sizeof(mTarget);
+                    if (rest >= sizeof(mTargetRadius))
+                    {
+                        reader.get(mTargetRadius);
+                        rest -= sizeof(mTargetRadius);
+                    }
+                    reader.skipSubRecordData(rest);
                     // Only a reference (0) and an object ID (1) are form IDs; 2 is an object type.
                     if (mTarget.type == 0 || mTarget.type == 1)
                         reader.adjustFormId(mTarget.target);
@@ -218,8 +224,23 @@ void ESM4::AIPackage::load(ESM4::Reader& reader)
             case ESM::fourCC("PKAM"): // FO3
             case ESM::fourCC("PUID"): // FO3
             case ESM::fourCC("PKW3"): // FO3
+                reader.skipSubRecordData();
+                break;
+            case ESM::fourCC("PLD2"):
+            {
+                if (subHdr.dataSize != sizeof(PLDT))
+                {
+                    reader.skipSubRecordData();
+                    break;
+                }
+                PLDT location;
+                reader.get(location);
+                if (location.type != 5)
+                    reader.adjustFormId(location.location);
+                mLocation2 = location;
+                break;
+            }
             case ESM::fourCC("PTD2"): // FO3
-            case ESM::fourCC("PLD2"): // FO3
             case ESM::fourCC("PKFD"): // FO3
             case ESM::fourCC("SLSD"): // FO3
             case ESM::fourCC("SCVR"): // FO3

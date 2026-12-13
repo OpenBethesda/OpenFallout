@@ -8,14 +8,19 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 #include <osg/BoundingBox>
+#include <osg/Matrix>
 #include <osg/Quat>
 #include <osg/Timer>
 #include <osg/ref_ptr>
 
+#include <components/falloutscript/grabrules.hpp>
 #include <components/vfs/pathutil.hpp>
 
 #include "../mwworld/ptr.hpp"
@@ -42,6 +47,8 @@ namespace Resource
 }
 
 class btCollisionWorld;
+class btDiscreteDynamicsWorld;
+class btSequentialImpulseConstraintSolver;
 class btBroadphaseInterface;
 class btDefaultCollisionConfiguration;
 class btCollisionDispatcher;
@@ -55,9 +62,17 @@ namespace ESMTerrain
     class LandObject;
 }
 
+namespace osg
+{
+    class MatrixTransform;
+}
+
 namespace OFPhysics
 {
     class HeightField;
+    class Ragdoll;
+    struct RagdollData;
+    class GrabSpring;
     class Object;
     class Actor;
     struct CharacterShape;
@@ -103,8 +118,12 @@ namespace OFPhysics
         osg::Vec3f mLastStuckPosition;
         const float mWaterlevel;
         const float mHalfExtentsZ;
+        const float mStepHeight;
         float mOldHeight;
         unsigned int mStuckFrames;
+        /// It ran into another actor in its last step (as the character proxy's characterInteraction of FalloutNV.exe,
+        /// 0xC6F500, which the controller update 0xC73170 clears first)
+        bool mTouchedActor = false;
         const bool mFlying;
         const bool mWasOnGround;
         const bool mWaterCollision;
@@ -167,14 +186,66 @@ namespace OFPhysics
 
         void addObject(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView mesh, osg::Quat rotation,
             int collisionType = CollisionType_World);
-        /// The player's body on character physics (moved by the movement solver)
+        /// The character body of the player, a character or a creature (the capsule of the character controller, moved
+        /// by the movement solver while the actor is active)
         void addCharacter(const OFWorld::Ptr& ptr, const CharacterShape& shape);
 
-        /// A solid body for a person whose class has no creature stats, so it is not an actor of the physics: an
-        /// upright cylinder that stands on the position of the object (the half extents are those of its box). It
-        /// collides as an actor does, so the player walks around it, can not step onto it and walks out of it when
-        /// they start inside it, and a ray or a projectile that meets it finds the object.
-        void addActorBody(const OFWorld::Ptr& ptr, const osg::Vec3f& halfExtents, osg::Quat rotation);
+        /// The ragdoll of a body that is down (fallout-rules.md A.K3): the rigid bodies and constraints of the
+        /// skeleton file `model`, started from the pose of the bones that `findBone` gives by name. False when the file
+        /// has none.
+        bool startRagdoll(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView model,
+            const std::function<osg::ref_ptr<osg::MatrixTransform>(std::string_view)>& findBone);
+        void stopRagdoll(const OFWorld::Ptr& ptr);
+        bool hasRagdoll(const OFWorld::ConstPtr& ptr) const;
+
+        /// What the player's grab needs to know of the body of a reference before it starts (fallout-rules.md "Grab"):
+        /// its first body (NV 0x4B52F0), whether Havok moves it (not keyframed or fixed, 0x95FF99), the mass of that
+        /// body (0x4B5400) and of all of them (0x62C300), its layer, and whether a constraint ties it to another
+        struct GrabBody
+        {
+            bool mHasBody = false;
+            bool mDynamic = false;
+            float mMass = 0.f;
+            float mMass3D = 0.f;
+            unsigned mLayer = 0;
+            bool mJoined = false;
+        };
+        /// The body of `ptr`: its ragdoll, or the bodies of its model `model`
+        GrabBody grabBody(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView model);
+        /// The player holds the body of `ptr` at the point `anchor` (its ragdoll; for an object, the bodies of its
+        /// model, which Havok moves from now on and which the reference follows until they come to rest)
+        bool startGrab(const OFWorld::Ptr& ptr, VFS::Path::NormalizedView model,
+            const std::function<osg::ref_ptr<osg::MatrixTransform>(std::string_view)>& findBone,
+            const osg::Vec3f& anchor, const FalloutScript::Grab::Spring& spring);
+        /// Where the held point is pulled to
+        void setGrabTarget(const osg::Vec3f& target);
+        struct GrabHold
+        {
+            OFWorld::Ptr mPtr; // empty when nothing is held
+            float mStretch = 0.f; // from the held point to where it is pulled
+            float mMass = 0.f; // of the held body
+            float mHeaviestTouched = 0.f; // the heaviest body the held body touches (a fixed one weighs 0, 0xC8645D)
+            bool mPulled = false; // a ragdoll, or a model flagged Complex (BSX 8): the helper pulls it (0x960C92)
+        };
+        GrabHold grabHold() const;
+        /// The speed of the held body gains the stretch of the spring times `factor` (NV 0x960F2D: every body of a
+        /// ragdoll or of a model flagged Articulated, BSX 0x80, through 0x62B8D0; else the held body, 0x561690)
+        void pullGrab(float factor);
+        /// The hold ends (NV 0x961280); the body keeps the speed it has
+        void releaseGrab();
+        /// Where the references of the objects whose bodies Havok moves are to stand after the last step, with whether
+        /// the bodies came to rest (then the object is solid again where it lies, once the reference is put there)
+        struct BodyPlace
+        {
+            OFWorld::Ptr mPtr;
+            osg::Vec3f mPosition;
+            osg::Vec3f mRotation;
+            bool mRested = false;
+        };
+        std::vector<BodyPlace> takeObjectBodyPlaces();
+        /// The reference stands where its body is: the node of the body goes back to its place in the model, and a
+        /// body that came to rest is solid again
+        void placedObjectBody(const OFWorld::Ptr& ptr, bool rested);
 
         int addProjectile(
             const OFWorld::Ptr& caster, const osg::Vec3f& position, VFS::Path::NormalizedView mesh, bool computeRadius);
@@ -218,6 +289,9 @@ namespace OFPhysics
             int collisionMask) const; ///< get handles this object collides with
         std::vector<ContactPoint> getCollisionsPoints(
             const OFWorld::ConstPtr& ptr, int collisionGroup, int collisionMask) const;
+        /// The objects of the groups of the mask that a box touches, as an actor's body would
+        std::vector<OFWorld::Ptr> getObjectsInBox(
+            const osg::Vec3f& centre, const osg::Quat& rotation, const osg::Vec3f& halfExtents, int mask) const;
         osg::Vec3f traceDown(const OFWorld::Ptr& ptr, const osg::Vec3f& position, float maxHeight);
 
         /// @param ignore Optional, a list of Ptr to ignore in the list of results. targets are actors to filter for,
@@ -234,6 +308,10 @@ namespace OFPhysics
         bool getLineOfSight(const OFWorld::ConstPtr& actor1, const OFWorld::ConstPtr& actor2) const override;
 
         bool isOnGround(const OFWorld::Ptr& actor);
+        /// The contacts of the actor's body within the character proxy's keep-contact tolerance (0.1 Havok units,
+        /// hkpCharacterProxyCinfo +0x28 from 0x101E2BC at 0xC6CDFC): whether one is on the Havok material ELEVATOR (15)
+        /// by NifBullet::setContactMaterials; none when there is no contact
+        std::optional<bool> touchesElevator(const OFWorld::ConstPtr& actor) const;
 
         bool canMoveToWaterSurface(const OFWorld::ConstPtr& actor, const float waterlevel);
 
@@ -304,6 +382,10 @@ namespace OFPhysics
         void updateWater();
 
         void prepareSimulation(bool willSimulate, std::vector<Simulation>& simulations);
+        /// One step of the ragdolls: what is near them is copied into their world, the water pushes them, they move,
+        /// and the bones follow
+        void stepRagdolls(float dt);
+        std::optional<float> waterHeightAt(const btVector3& position) const;
 
         std::unique_ptr<btBroadphaseInterface> mBroadphase;
         std::unique_ptr<btDefaultCollisionConfiguration> mCollisionConfiguration;
@@ -345,8 +427,51 @@ namespace OFPhysics
             std::unique_ptr<btTriangleMesh> mMesh;
             std::unique_ptr<btCollisionShape> mShape;
             std::unique_ptr<btCollisionObject> mObject;
+            float mHeight = 0.f;
+            float mSize = 0.f;
+            int mX = 0;
+            int mY = 0;
         };
         std::map<std::pair<int, int>, WaterTile> mWaterTiles;
+
+        // The world of the ragdolls (destroyed after them: they are declared after it)
+        std::unique_ptr<btDefaultCollisionConfiguration> mRagdollConfiguration;
+        std::unique_ptr<btCollisionDispatcher> mRagdollDispatcher;
+        std::unique_ptr<btBroadphaseInterface> mRagdollBroadphase;
+        std::unique_ptr<btSequentialImpulseConstraintSolver> mRagdollSolver;
+        std::unique_ptr<btDiscreteDynamicsWorld> mRagdollWorld;
+        std::map<std::string, std::shared_ptr<const RagdollData>, std::less<>> mRagdollData;
+        struct RagdollEntry
+        {
+            std::unique_ptr<Ragdoll> mRagdoll;
+            OFWorld::Ptr mPtr;
+            /// The bodies of an object that the player grabbed: the reference follows them, and the static collision
+            /// of the object is put aside until they come to rest. The node of the first body in the frame of the
+            /// reference and in that of its parent, as the model has them.
+            bool mObject = false;
+            osg::Matrix mBoneInReference;
+            osg::Matrix mBoneLocal;
+            std::string mLabel;
+            float mAge = 0.f;
+            bool mRested = false;
+            /// Where the reference was, and its heading, when the bodies last went with it
+            osg::Vec3f mAt;
+            float mHeading = 0.f;
+        };
+        std::unordered_map<const OFWorld::LiveCellRefBase*, RagdollEntry> mRagdolls;
+        /// Takes the bodies of an object out (the object is solid again and its node back in its place)
+        void endObjectBody(RagdollEntry& entry);
+        void eraseRagdoll(const OFWorld::LiveCellRefBase* ref);
+        std::unique_ptr<GrabSpring> mGrabSpring;
+        OFWorld::Ptr mGrabbed;
+        std::vector<BodyPlace> mObjectPlaces;
+        /// The copies of what is near the ragdolls, by the object of the world of the living they copy
+        struct RagdollMirror
+        {
+            std::unique_ptr<btCollisionObject> mObject;
+            const btCollisionShape* mShape = nullptr;
+        };
+        std::unordered_map<const btCollisionObject*, RagdollMirror> mRagdollMirrors;
 
         std::unique_ptr<OFRender::DebugDrawer> mDebugDrawer;
 

@@ -2,12 +2,15 @@
 #define GAME_MWBASE_MECHANICSMANAGER_H
 
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <components/esm/formid.hpp>
+#include <components/esm/position.hpp>
+#include <components/esm/refid.hpp>
 
 #include "../mwworld/ptr.hpp"
 
@@ -76,6 +79,9 @@ namespace OFBase
         /// The player was made anew or loaded: its actor is made for it again
         virtual void playerLoaded() = 0;
 
+        /// A save is being loaded: the actors that get a High process meanwhile keep their saved places (NV 0x848CA0)
+        virtual void setGameLoading(bool loading) = 0;
+
         /// The actor the world keeps for the reference (the player, or a Fallout character or creature of a cell in the
         /// scene); null for anything else
         virtual OFMechanics::Actor* getActor(const OFWorld::Ptr& ptr) = 0;
@@ -94,10 +100,24 @@ namespace OFBase
         /// Makes the actor follow the target (a character or the player), keeping within `distance` units of it
         virtual void startFalloutFollowing(const OFWorld::Ptr& actor, const OFWorld::Ptr& target, float distance) = 0;
         virtual void stopFalloutFollowing(const OFWorld::Ptr& actor) = 0;
+        /// StartConversation: the speaker walks up to the target (empty for the player) and talks of the topic
+        virtual void startFalloutConversation(
+            const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack)
+            = 0;
+        /// The player goes through a load door to `destination` in the cell `cell`: the characters and creatures that
+        /// follow the player come through after it
+        virtual void playerUsesDoor(ESM::RefId cell, const ESM::Position& destination) = 0;
+        /// The followers that are still on their way through a door come out now (before a save game is written)
+        virtual void finishFollowerArrivals() = 0;
         /// The packages of the character are looked at again (EvaluatePackage, AddScriptPackage and the others)
         virtual void evaluateFalloutPackages(const OFWorld::Ptr& actor) = 0;
         /// A blow throws the character back at `velocity`, which falls to nothing over `seconds`
         virtual void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) = 0;
+        /// PlaceAtMe made the character: it fades in (NV 0x8BCD20)
+        virtual void fadeInFallout(const OFWorld::Ptr& actor) = 0;
+        /// MoveToMarkerWithFade: an actor with a High process runs `move` about a second later (NV 0x8FE9E0); false
+        /// for any other actor, for which `move` is not kept
+        virtual bool fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move) = 0;
         /// The package the character follows now (unset for none)
         virtual ESM::FormId falloutPackageOf(const OFWorld::Ptr& actor) const = 0;
         virtual void setFalloutPackageDuration(const OFWorld::Ptr& actor, double hundredths) = 0;

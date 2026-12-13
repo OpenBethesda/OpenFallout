@@ -314,8 +314,8 @@ namespace OFRender
         if (eyes != nullptr)
             images.mEyes = loadFalloutImage(OFClass::falloutTexturePath(eyes->mIcon));
 
-        const OFClass::FalloutNpcParts parts
-            = OFClass::falloutNpcParts(*race, isFemale, hair, headParts, OFClass::ESM4Npc::getEquippedArmor(mPtr));
+        const OFClass::FalloutNpcParts parts = OFClass::falloutNpcParts(*race, isFemale, hair, headParts,
+            OFClass::ESM4Npc::getEquippedArmor(mPtr), mPtr == OFBase::Environment::get().getWorld()->getPlayerPtr());
         images.mHat = parts.mHatOn;
         // What the armor adds to the sound of the steps: power armor has its own, other heavy armor the common one
         setArmorSoundKind(OFSound::armorSoundKind(mPtr));

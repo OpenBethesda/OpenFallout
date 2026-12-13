@@ -3,9 +3,21 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
+#include <components/esm4/loadalch.hpp>
+#include <components/esm4/loadammo.hpp>
 #include <components/esm4/loadarmo.hpp>
+#include <components/esm4/loadbook.hpp>
+#include <components/esm4/loadccrd.hpp>
+#include <components/esm4/loadcmny.hpp>
 #include <components/esm4/loadflst.hpp>
+#include <components/esm4/loadimod.hpp>
+#include <components/esm4/loadingr.hpp>
+#include <components/esm4/loadkeym.hpp>
+#include <components/esm4/loadligh.hpp>
+#include <components/esm4/loadmisc.hpp>
+#include <components/esm4/loadnote.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/falloutscript/perks.hpp>
 #include <components/falloutscript/wear.hpp>
@@ -95,12 +107,41 @@ namespace OFScript
 
     bool FalloutScripts::isQuestItem(FalloutScript::FormId item)
     {
+        return hasQuestItemFlag(item);
+    }
+
+    bool FalloutScripts::hasQuestItemFlag(FalloutScript::FormId item)
+    {
+        // The form flag 0x400 of any item (form vfunc 0x94 = 0x401190)
         const ESM::RefId record = refId(item);
-        if (const ESM4::Weapon* weapon = mStore.get<ESM4::Weapon>().search(record))
-            return (weapon->mFlags & questItemFlag) != 0;
-        if (const ESM4::Armor* armor = mStore.get<ESM4::Armor>().search(record))
-            return (armor->mFlags & questItemFlag) != 0;
-        return false;
+        std::optional<std::uint32_t> flags;
+        const auto look = [&]<typename T>() {
+            if (!flags)
+                if (const T* found = mStore.get<T>().search(record))
+                    flags = found->mFlags;
+        };
+        look.template operator()<ESM4::Weapon>();
+        look.template operator()<ESM4::Armor>();
+        look.template operator()<ESM4::Ammunition>();
+        look.template operator()<ESM4::Potion>();
+        look.template operator()<ESM4::MiscItem>();
+        look.template operator()<ESM4::Book>();
+        look.template operator()<ESM4::Ingredient>();
+        look.template operator()<ESM4::Key>();
+        look.template operator()<ESM4::Note>();
+        look.template operator()<ESM4::ItemMod>();
+        look.template operator()<ESM4::Light>();
+        look.template operator()<ESM4::CaravanCard>();
+        look.template operator()<ESM4::CaravanMoney>();
+        return flags && (*flags & questItemFlag) != 0;
+    }
+
+    bool FalloutScripts::isNonPlayable(FalloutScript::FormId item)
+    {
+        // The biped flag 0x40 of an armor (0x480D90 for form types 0x18, 0x1A and 0x60: ARMO, and CLOT and ARMA, which
+        // are never items in the files of these games)
+        const ESM4::Armor* armor = mStore.get<ESM4::Armor>().search(refId(item));
+        return armor != nullptr && (armor->mGeneralFlags & ESM4::Armor::FO3_NonPlayable) != 0;
     }
 
     bool FalloutScripts::repairsWith(FalloutScript::FormId item, FalloutScript::FormId other)

@@ -233,6 +233,10 @@ void OFState::StateManager::saveGame(std::string_view description, const Slot* s
 
     try
     {
+        // (a save game does not keep the followers that are on their way through a door: they come out first; a door
+        // whose cell is not found fails the save, as any other error of it does)
+        OFBase::Environment::get().getMechanicsManager()->finishFollowerArrivals();
+
         const auto start = std::chrono::steady_clock::now();
 
         if (!character)
@@ -468,12 +472,21 @@ void OFState::StateManager::loadGame(
     const Character* character, const std::filesystem::path& filepath, std::optional<ESM::MissingContentAnswer> answer)
 {
     mLastLoadRefused = false;
+    // NV 0x847FFC sets the loading bit at the start of the loader, 0x848AE6 and 0x848C72 clear it at its ends
+    struct GameLoading
+    {
+        GameLoading() { OFBase::Environment::get().getMechanicsManager()->setGameLoading(true); }
+        ~GameLoading() { OFBase::Environment::get().getMechanicsManager()->setGameLoading(false); }
+    } gameLoading;
     try
     {
         cleanup();
         // What the save holds of Fallout is read over this; a save without it (made by a game of Morrowind) leaves the
         // quests as they begin
         OFBase::Environment::get().getFalloutScripts()->reset();
+        // NV 0x847DF0 marks nothing while it loads (0x8482B7 to 0x848AD9): the save's own order is put back by its
+        // section of the changes
+        const OFWorld::WorldModel::ChangeTrackingPause pauseChanges(*OFBase::Environment::get().getWorldModel());
 
         Log(Debug::Info) << "Reading save file " << filepath.filename();
 

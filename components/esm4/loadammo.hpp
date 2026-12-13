@@ -35,6 +35,9 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "destruction.hpp"
+#include "objectbounds.hpp"
+
 namespace ESM4
 {
     class Reader;
@@ -61,6 +64,7 @@ namespace ESM4
         std::uint32_t mFlags; // from the header, see enum type RecordFlag for details
 
         std::string mEditorId;
+        ObjectBounds mBounds; // OBND
         std::string mFullName;
         std::string mShortName;
         std::string mAbbrev;
@@ -82,6 +86,8 @@ namespace ESM4
         ESM::FormId mScript;
 
         Data mData;
+
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

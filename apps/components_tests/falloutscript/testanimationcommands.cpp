@@ -45,7 +45,7 @@ namespace
         std::map<FormId, std::set<std::string>> mGroups;
         std::set<std::pair<FormId, std::string>> mPlaying;
         std::vector<std::pair<FormId, std::string>> mPlayed;
-        std::vector<bool> mRestarted;
+        std::vector<std::optional<int>> mFlags;
         std::vector<std::tuple<FormId, std::string, FormId>> mIdles;
         std::vector<std::tuple<FormId, std::string, std::string>> mSwapped;
 
@@ -55,11 +55,11 @@ namespace
             return found != mGroups.end() && found->second.count(std::string(group)) != 0;
         }
 
-        bool playGroup(FormId reference, std::string_view group, bool restart) override
+        bool playGroup(FormId reference, std::string_view group, std::optional<int> flag) override
         {
             if (!hasGroup(reference, group))
                 return false;
-            mRestarted.push_back(restart);
+            mFlags.push_back(flag);
             mPlayed.emplace_back(reference, std::string(group));
             mPlaying.emplace(reference, std::string(group));
             return true;
@@ -247,6 +247,20 @@ namespace
         EXPECT_FALSE(FalloutScript::isGroupVariant("Forwards", "Forward"));
     }
 
+    TEST(FalloutScriptAnimationGroupsTest, the_power_actions_are_the_groups_of_category_6_in_the_weapon_slot)
+    {
+        // NV 0x5F2670: the entries 92 to 101, 168 and 169 of 0x11977D8
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("AttackPower"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("attackcustom5power"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("AttackForwardPower_A"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("Counter"));
+        EXPECT_TRUE(FalloutScript::isPowerActionGroup("stomp"));
+        // PipBoy is of the category but plays in slot 2; an attack that is not a power attack is not
+        EXPECT_FALSE(FalloutScript::isPowerActionGroup("PipBoy"));
+        EXPECT_FALSE(FalloutScript::isPowerActionGroup("AttackLeft"));
+        EXPECT_FALSE(FalloutScript::isPowerActionGroup(""));
+    }
+
     TEST(FalloutScriptAnimationCommandsTest, a_script_plays_a_group_on_its_object)
     {
         Runner setup;
@@ -287,7 +301,7 @@ namespace
         EXPECT_EQ(setup.variable(2), 0);
     }
 
-    TEST(FalloutScriptAnimationCommandsTest, the_flag_of_a_group_starts_it_over)
+    TEST(FalloutScriptAnimationCommandsTest, the_flag_of_a_group_goes_to_the_host_as_it_is)
     {
         Runner setup;
         setup.mAnimations.mGroups[gate] = { "Left", "Forward" };
@@ -297,7 +311,7 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_THAT(setup.mAnimations.mRestarted, ElementsAre(false, true, true));
+        EXPECT_THAT(setup.mAnimations.mFlags, ElementsAre(0, 1, 5));
     }
 
     TEST(FalloutScriptAnimationCommandsTest, a_group_the_table_does_not_have_plays_nothing)

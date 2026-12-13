@@ -43,9 +43,12 @@ namespace FalloutScript
         bool inCombat(FormId actor) const { return target(actor) != 0; }
         /// Whether someone fights the target
         bool isFought(FormId target) const;
-        /// What the actor fought last, whether it fights it still or not (0 when it never fought); the games keep it in
-        /// the process of the actor and tell it with GetOwnerLastTarget. Of the moment: not in a saved game.
+        /// The actor the attacker struck last (0 when none), which GetOwnerLastTarget tells: NV 0x89A760 copies the hit
+        /// into the attacker's process (0x8A51F0, vfunc 0x780 = 0x92C540, +0x254) and nothing clears it but the next
+        /// hit (0x8A5230). Of the moment: not in a saved game.
         FormId lastTarget(FormId actor) const;
+        /// The attacker struck the victim (the host checks the processes: 0x89A7A7, 0x8A51F0)
+        void noteStruck(FormId attacker, FormId victim);
 
         /// The actors that fight the target, in the order of their forms
         std::vector<FormId> attackersOf(FormId target) const;
@@ -147,7 +150,7 @@ namespace FalloutScript
 
         mutable std::mutex mMutex;
         std::map<FormId, FormId> mTargets;
-        std::map<FormId, FormId> mLastTargets;
+        std::map<FormId, FormId> mLastStruck;
         std::set<FormId> mAlert;
         std::set<FormId> mUnconscious;
         std::map<FormId, float> mWakeTimers;

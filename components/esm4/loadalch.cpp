@@ -43,6 +43,12 @@ void ESM4::Potion::load(ESM4::Reader& reader)
         const ESM4::SubRecordHeader& subHdr = reader.subRecordHeader();
         switch (subHdr.typeId)
         {
+            case ESM::fourCC("OBND"):
+                if (subHdr.dataSize == sizeof(mBounds))
+                    reader.get(mBounds);
+                else
+                    reader.skipSubRecordData();
+                break;
             case ESM::fourCC("EDID"):
                 reader.getZString(mEditorId);
                 break;
@@ -120,24 +126,25 @@ void ESM4::Potion::load(ESM4::Reader& reader)
             case ESM::fourCC("ZNAM"):
                 reader.getFormId(mDropSound);
                 break;
+            case ESM::fourCC("DEST"):
+            case ESM::fourCC("DSTD"):
+            case ESM::fourCC("DMDL"):
+            case ESM::fourCC("DMDT"):
+            case ESM::fourCC("DMDS"):
+            case ESM::fourCC("DSTF"): // Destructible: health, stages and their models
+                readDestructionSubRecord(reader, mDestruction);
+                break;
             case ESM::fourCC("MODT"): // Model data
             case ESM::fourCC("MODC"):
             case ESM::fourCC("MODS"):
             case ESM::fourCC("MODF"): // Model data end
             case ESM::fourCC("KSIZ"):
             case ESM::fourCC("KWDA"):
-            case ESM::fourCC("OBND"):
             case ESM::fourCC("ETYP"): // FO3
             case ESM::fourCC("DESC"):
             case ESM::fourCC("DAMC"): // Destructible
-            case ESM::fourCC("DEST"):
             case ESM::fourCC("DMDC"):
-            case ESM::fourCC("DMDL"):
-            case ESM::fourCC("DMDT"):
-            case ESM::fourCC("DMDS"):
             case ESM::fourCC("DSTA"):
-            case ESM::fourCC("DSTD"):
-            case ESM::fourCC("DSTF"): // Destructible end
             case ESM::fourCC("DNAM"): // FO4
             case ESM::fourCC("PTRN"): // FO4
             case ESM::fourCC("CUSD"): // FO4

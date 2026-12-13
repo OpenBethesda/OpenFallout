@@ -86,9 +86,10 @@ namespace OFScript
 
     FalloutScript::FormId FalloutScripts::ownerOf(FalloutScript::FormId reference)
     {
-        // An item is owned by the one that holds it (the holder that its script found last)
+        // NV 0x5DEAA0 reads the containing object of the script ([ebp+0x14]), not the reference: the holder that the
+        // item's script found last, none for a script that is not an item's
         const auto found = mItemHolders.find(reference);
-        return found != mItemHolders.end() ? found->second : reference;
+        return found != mItemHolders.end() ? found->second : 0;
     }
 
     bool FalloutScripts::fatigue(FalloutScript::FormId actor, double& current, double& permanent)

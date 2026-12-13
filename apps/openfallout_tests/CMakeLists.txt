@@ -20,7 +20,6 @@ file(GLOB UNITTEST_SRC_FILES
     mwworld/testcellwater.cpp
     mwworld/testworldspacestart.cpp
 
-    mwclass/testesm4npcbody.cpp
     mwclass/testesm4npcparts.cpp
 
 
@@ -35,6 +34,8 @@ file(GLOB UNITTEST_SRC_FILES
 
     mwmechanics/testfalloutpackages.cpp
 
+    mwphysics/testgrabspring.cpp
+
     mwrender/testclipcullnode.cpp
     mwrender/testfalloutanimation.cpp
     mwrender/testfalloutface.cpp
@@ -45,6 +46,7 @@ file(GLOB UNITTEST_SRC_FILES
 
     mwscript/testactorvaluetext.cpp
     mwscript/testgameoptions.cpp
+    mwscript/testplaceatme.cpp
 
     mwsound/testfalloutsound.cpp
     mwsound/testfalloutmusic.cpp

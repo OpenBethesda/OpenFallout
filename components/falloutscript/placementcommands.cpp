@@ -76,26 +76,28 @@ namespace FalloutScript
             return std::remainder(bearing - self.mAngle[2], 2 * pi) * 180.0 / pi;
         }
 
-        void moveToMarker(PlacementWorld& world, CallContext& call)
+        void moveToMarker(PlacementWorld& world, CallContext& call, bool withFade)
         {
             const FormId target = formArgument(call, 0);
             if (call.mReference == 0 || target == 0)
                 return;
             const std::array<double, 3> offset{ finite(argument(call, 1)), finite(argument(call, 2)),
                 finite(argument(call, 3)) };
-            world.moveTo(call.mReference, target, offset);
+            if (withFade)
+                world.moveToWithFade(call.mReference, target, offset);
+            else
+                world.moveTo(call.mReference, target, offset);
         }
     }
 
     void addPlacementCommands(Interpreter& interpreter, PlacementWorld& world)
     {
         interpreter.setHandler("MoveToMarker", [&world](CallContext& call) {
-            moveToMarker(world, call);
+            moveToMarker(world, call, false);
             return 0.0;
         });
-        // The same without the fade of the screen, which is the host's to show when it has one
         interpreter.setHandler("MoveToMarkerWithFade", [&world](CallContext& call) {
-            moveToMarker(world, call);
+            moveToMarker(world, call, true);
             return 0.0;
         });
         interpreter.setHandler("GetPos", [&world](CallContext& call) {

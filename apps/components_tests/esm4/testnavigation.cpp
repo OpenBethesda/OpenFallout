@@ -222,8 +222,8 @@ namespace
     {
         const std::string data = subRecord("NVMI", bytePattern(8, 1)) + zString("EDID", "AfterTheNavMeshInfo");
 
-        const std::pair<float, int> games[]
-            = { { 0.94f, 15 }, { 1.32f, 15 }, { 1.34f, 15 }, { 1.7f, 44 }, { 1.f, 131 } };
+        // (Fallout 3 and New Vegas are read: readsTheNavMeshesOfFalloutWithTheirNeighboursAndDoors)
+        const std::pair<float, int> games[] = { { 1.7f, 44 }, { 1.f, 131 } };
         for (const auto& [header, form] : games)
         {
             const ESM4::Navigation navigation
@@ -294,6 +294,82 @@ namespace
 
         EXPECT_TRUE(navigation.mPreferredPaths.empty());
         EXPECT_EQ(navigation.mEditorId, "Next");
+    }
+
+    // The NVMI of Fallout 3 and New Vegas (NV 0x6B4B50)
+    std::string falloutInfo(std::uint32_t mesh, std::uint32_t flags, const std::string& island = {})
+    {
+        std::string data;
+        append(data, flags);
+        append(data, mesh);
+        append<std::uint32_t>(data, 0x00000a01); // the cell
+        append<std::uint32_t>(data, 7);
+        for (const float coordinate : { 10.f, 20.f, 30.f })
+            append(data, coordinate);
+        data += island;
+        append(data, 0.25f); // the cost
+        return data;
+    }
+
+    // An island (NV 0x69C8F0): the box, the counts, three vertices and one triangle
+    std::string islandOf()
+    {
+        std::string data;
+        for (const float value : { 0.f, 0.f, 0.f, 100.f, 100.f, 6.f })
+            append(data, value);
+        append<std::uint16_t>(data, 3);
+        append<std::uint16_t>(data, 1);
+        for (const float value : { 0.f, 0.f, 0.f, 100.f, 0.f, 0.f, 0.f, 100.f, 6.f })
+            append(data, value);
+        for (const std::uint16_t index : { 0, 1, 2 })
+            append(data, index);
+        return data;
+    }
+
+    TEST(ESM4NavigationTest, readsTheNavMeshesOfFalloutWithTheirNeighboursAndDoors)
+    {
+        std::string links;
+        append<std::uint32_t>(links, 0x00000802);
+        links += formIds({ 0x00000803 }) + formIds({ 0x00000804, 0x00000805 }) + formIds({ 0x00000901 });
+        const ESM4::Navigation navigation = loadVersionedRecord<ESM4::Navigation>("NAVI", 1.34f, 15,
+            valueSubRecord<std::uint32_t>("NVER", 11) + subRecord("NVMI", falloutInfo(0x00000801, 0))
+                + subRecord("NVMI", falloutInfo(0x00000802, 0x20, islandOf())) + subRecord("NVCI", links));
+
+        EXPECT_EQ(navigation.mVersion, 11u);
+        ASSERT_EQ(navigation.mFalloutInfo.size(), 2u);
+        const ESM4::Navigation::FalloutInfo& island = navigation.mFalloutInfo[1];
+        EXPECT_EQ(island.mNavMesh.toUint32(), 0x802u);
+        EXPECT_EQ(island.mFlags, 0x20u);
+        EXPECT_EQ(island.mSpace.toUint32(), 0xa01u);
+        EXPECT_EQ(island.mGrid, 7u);
+        EXPECT_EQ(island.mCentre[2], 30.f);
+        ASSERT_TRUE(island.mIsland.has_value()); // NV 0x69C8F0
+        EXPECT_EQ(island.mIsland->mMax[2], 6.f);
+        ASSERT_EQ(island.mIsland->mVertices.size(), 3u);
+        EXPECT_EQ(island.mIsland->mVertices[2][1], 100.f);
+        ASSERT_EQ(island.mIsland->mTriangles.size(), 1u);
+        EXPECT_EQ(island.mIsland->mTriangles[0][2], 2u);
+        EXPECT_FALSE(navigation.mFalloutInfo[0].mIsland.has_value());
+        EXPECT_EQ(island.mCost, 0.25f); // after the island
+        ASSERT_EQ(island.mNeighbours.size(), 1u);
+        EXPECT_EQ(island.mNeighbours[0].toUint32(), 0x803u);
+        ASSERT_EQ(island.mNeighboursToo.size(), 2u);
+        ASSERT_EQ(island.mDoors.size(), 1u);
+        EXPECT_EQ(island.mDoors[0].toUint32(), 0x901u);
+        EXPECT_TRUE(navigation.mFalloutInfo[0].mDoors.empty());
+        EXPECT_TRUE(navigation.mNavMeshInfo.empty());
+
+        // version 10 has no second list of neighbours
+        std::string older;
+        append<std::uint32_t>(older, 0x00000801);
+        older += formIds({ 0x00000802 }) + formIds({ 0x00000902 });
+        const ESM4::Navigation ten = loadVersionedRecord<ESM4::Navigation>("NAVI", 0.94f, 15,
+            valueSubRecord<std::uint32_t>("NVER", 10) + subRecord("NVMI", falloutInfo(0x00000801, 0))
+                + subRecord("NVCI", older));
+        ASSERT_EQ(ten.mFalloutInfo.size(), 1u);
+        ASSERT_EQ(ten.mFalloutInfo[0].mDoors.size(), 1u);
+        EXPECT_EQ(ten.mFalloutInfo[0].mDoors[0].toUint32(), 0x902u);
+        EXPECT_TRUE(ten.mFalloutInfo[0].mNeighboursToo.empty());
     }
 
     TEST(ESM4NavigationTest, doesNotReadASubrecordItDoesNotKnow)

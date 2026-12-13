@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 
 #include <osg/Math>
@@ -31,6 +32,57 @@ namespace OFMechanics
                 : std::clamp(static_cast<float>(locationRadius), falloutSmallestRoam, falloutLargestRoam);
         return std::clamp(
             static_cast<float>(std::max(locationRadius, 0)), falloutSmallestArrival, falloutLargestArrival);
+    }
+
+    int falloutTravelRadius(
+        std::int32_t locationRadius, const FalloutTravelTarget& target, std::int32_t minimum, bool& plain)
+    {
+        using Kind = FalloutTravelTarget::Kind;
+        plain = false;
+        int r = locationRadius;
+        if (r == 0) // 0x676B1F
+        {
+            switch (target.mKind)
+            {
+                case Kind::Marker:
+                case Kind::Furniture:
+                    r = 20; // 0x676BB8
+                    plain = true;
+                    break;
+                case Kind::Actor:
+                    if (target.mAsleep)
+                    {
+                        r = 90; // 0x676C1A
+                        plain = true;
+                    }
+                    else
+                        r = static_cast<int>(target.mHalfSize) + 20; // 0x676C37 to 0x676C47
+                    break;
+                case Kind::Other:
+                    r = std::max(static_cast<int>(target.mHalfSize) + (target.mNoMargin ? 0 : 20), 0); // 0x676C8C
+                    break;
+                case Kind::None:
+                    break;
+            }
+        }
+        // 0x676CD2 to 0x676D02: a marker with a radius of its own of up to 20 takes no slack either
+        if (target.mKind == Kind::Marker && locationRadius >= 0 && locationRadius <= 20)
+            plain = true;
+        if (r == 0)
+            r = minimum; // 0x676D06 to 0x676D18
+        return r;
+    }
+
+    bool falloutTravelDone(const osg::Vec3f& feet, float height, const osg::Vec3f& place, float radius, bool plain,
+        float bodyRadius, bool lying)
+    {
+        osg::Vec3f d = feet - place; // 0x8B2FD0
+        const float h = height == 0.f ? 128.f : height; // 0x8B3001 to 0x8B3017
+        if (feet.z() - 30.f < place.z() && place.z() < feet.z() + h + 30.f) // 0x8B3038 to 0x8B305B
+            d.z() = 0.f;
+        if (!plain)
+            radius += std::max(bodyRadius * (lying ? 2.f : 1.f), 32.f); // 0x8B3086 to 0x8B30CA
+        return d.length2() <= radius * radius; // 0x4B5470
     }
 
     int falloutChooseCandidate(
@@ -81,6 +133,11 @@ namespace OFMechanics
         constexpr float shortest = 3.f;
         constexpr float longest = 12.f;
         return shortest + (longest - shortest) * unit(random);
+    }
+
+    bool falloutFollowTravels(bool hasLocation2, std::int32_t kind, std::uint32_t location)
+    {
+        return hasLocation2 && (kind == 6 || ((kind == 0 || kind == 4 || kind == 5) && location != 0));
     }
 
     float falloutFollowDistance(std::int32_t packageDistance)
@@ -146,79 +203,78 @@ namespace OFMechanics
         return static_cast<float>(Misc::normalizeAngle(angle + std::copysign(change, difference)));
     }
 
-    osg::Vec3f falloutStepToward(const osg::Vec3f& from, const osg::Vec3f& to, float distance)
+    osg::Vec3f falloutControlVelocity(float heading, float forward, float side, float speed)
     {
-        const osg::Vec3f way = to - from;
-        const float length = way.length();
-        if (length <= distance || length == 0.f)
-            return to;
-        return from + way * (distance / length);
+        const osg::Vec2f input(std::clamp(side, -1.f, 1.f), std::clamp(forward, -1.f, 1.f));
+        const float amount = std::min(1.f, input.length());
+        if (amount < 1e-3f || speed <= 0.f)
+            return osg::Vec3f();
+        const osg::Vec3f ahead(std::sin(heading), std::cos(heading), 0.f);
+        const osg::Vec3f right(std::cos(heading), -std::sin(heading), 0.f);
+        osg::Vec3f way = ahead * input.y() + right * input.x();
+        way.normalize();
+        return way * (speed * amount);
     }
 
-    bool falloutSegmentBlocked(const osg::Vec3f& from, const osg::Vec3f& to, const FalloutRayProbe& ray,
-        std::initializer_list<float> heights)
+    bool falloutObjectTypeMatches(const FalloutObjectFacts& facts, std::uint32_t code)
     {
-        const osg::Vec3f way = to - from;
-        const float length = way.length();
-        // (a segment that is only a little long is looked at too: the walk ends with the part of a step that is left, and a
-        // wall may stand in it)
-        if (length < 1e-3f)
+        // the rows of the byte table 0x67A130 by form type (asm 0x679E00..0x67A0D5)
+        const auto any = [code](std::initializer_list<std::uint32_t> codes) {
+            for (const std::uint32_t c : codes)
+                if (c == code)
+                    return true;
             return false;
-        const osg::Vec3f direction = way / length;
-        for (const float height : heights)
+        };
+        if (code == 0)
+            return false;
+        switch (facts.mFormType)
         {
-            const osg::Vec3f start = from + osg::Vec3f(0.f, 0.f, height) - direction;
-            if (ray(start, direction, length + 1.f) < length)
-                return true;
-        }
-        return false;
-    }
-
-    bool falloutStraightWalkable(const osg::Vec3f& from, const osg::Vec3f& to, const FalloutFloorProbe& floor,
-        const FalloutWayProbe& blocked, float step, float stepHeight, float longest)
-    {
-        const osg::Vec2f across(to.x() - from.x(), to.y() - from.y());
-        const float length = across.length();
-        if (length > longest)
-            return false;
-        // The feet on the floor where the walk starts
-        const std::optional<float> start = floor(from.x(), from.y(), from.z());
-        if (!start)
-            return false;
-        osg::Vec3f last(from.x(), from.y(), *start);
-        if (length < 1.f)
-            return true;
-        const osg::Vec2f direction = across / length;
-        for (float along = step;; along += step)
-        {
-            const float at = std::min(along, length);
-            const float x = from.x() + direction.x() * at;
-            const float y = from.y() + direction.y() * at;
-            const std::optional<float> height = floor(x, y, last.z());
-            if (!height || std::abs(*height - last.z()) > stepHeight)
+            case 0x15: // ACTI
+                return code == 1;
+            case 0x18: // ARMO
+                return any({ 2, 0x13, 0x14 });
+            case 0x19: // BOOK
+                return code == 3;
+            case 0x1A: // CLOT
+                return any({ 4, 0x14 });
+            case 0x1B: // CONT
+                return code == 5;
+            case 0x1C: // DOOR
+                return code == 6;
+            case 0x1D: // INGR
+                return code == 7 || (code == 0x12 && facts.mFood);
+            case 0x2F: // ALCH
+                return code == 0x11 || (code == 0x12 && facts.mFood);
+            case 0x1E: // LIGH
+                return code == 8;
+            case 0x1F: // MISC
+            case 0x32:
+            case 0x67:
+            case 0x6C:
+            case 0x73:
+            case 0x74:
+                return code == 9;
+            case 0x26: // FLOR
+                return code == 10;
+            case 0x27: // FURN
+                return code == 11;
+            case 0x28: // WEAP: 0x6450C0 is the types 0..2, 0x4C0C30 the types 3..13
+                return any({ 0xC, 0x13, 0x14 }) || (code == 0x16 && facts.mWeaponType <= 2)
+                    || (code == 0x17 && facts.mWeaponType >= 3 && facts.mWeaponType <= 13);
+            case 0x29: // AMMO
+                return any({ 0xD, 0x13, 0x14 });
+            case 0x2A: // NPC_
+                return any({ 0xE, 0x1C });
+            case 0x2B: // CREA
+                return any({ 0xF, 0x1C });
+            case 0x2E: // KEYM
+                return code == 0x10;
+            case 0x14: // SPEL: 0x406090 range Self, 0x405FE0 Touch, 0x405F30 Target (0x84E3A0, 0x405E40)
+                return code == 0x18 || (code == 0x19 && (facts.mEffectRanges & 4) != 0)
+                    || (code == 0x1A && (facts.mEffectRanges & 2) != 0)
+                    || (code == 0x1B && (facts.mEffectRanges & 1) != 0);
+            default:
                 return false;
-            const osg::Vec3f next(x, y, *height);
-            if (blocked(last, next))
-                return false;
-            last = next;
-            // The floor that the walk ends on is the destination's floor: a lower floor under a place upstairs or on a
-            // platform goes to its coordinates and no further (the actor would arrive under it and never be there)
-            if (at >= length)
-                return std::abs(last.z() - to.z()) <= stepHeight;
         }
-    }
-
-    bool falloutYields(FalloutYield& state, bool nearPlayer, bool inTheWay, float duration, float patience)
-    {
-        // A step that would bring the actor within the distance blocks it before it is near the player
-        if (!nearPlayer && !inTheWay)
-            state = FalloutYield();
-        if (state.mPassing || !inTheWay)
-            return false;
-        state.mWaited += duration;
-        if (state.mWaited < patience)
-            return true;
-        state.mPassing = true;
-        return false;
     }
 }

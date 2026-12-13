@@ -102,6 +102,29 @@ namespace FalloutScript
         {
             return std::nullopt;
         }
+
+        /// The least that damage leaves of the fatigue (fMinFatigue, FalloutNV.exe 0x8811F6); none for a game that has
+        /// no such floor (Fallout 3)
+        virtual std::optional<double> fatigueFloor() { return std::nullopt; }
+        /// Whether the actor has an AI process (it is in a loaded cell): without one GetActorValue gives the base as a
+        /// whole number (FalloutNV.exe 0x8805FC)
+        virtual bool hasProcess(FormId /*actor*/) { return true; }
+        /// Whether the reference is disabled (form flag 0x800): GetActorValue then reads its record (0x59C533)
+        virtual bool isDisabled(FormId /*actor*/) { return false; }
+        /// Whether the character is a child (actor vfunc 0x1A0): a child other than the player is never killed by a
+        /// loss of health (0x89D961-0x89D985), and its health takes no damage from DamageActorValue (0x5BDFAF)
+        virtual bool isChild(FormId /*actor*/) { return false; }
+        /// Whether the actor's 3D is loaded (vfunc 0x1D0): ResurrectActor 1 restores the health only then (0x5BE652)
+        virtual bool has3D(FormId /*actor*/) { return true; }
+        /// The setting fMinFatigue, below which DamageActorValue takes no fatigue: New Vegas has it (0x8811E0, -30 by
+        /// default), Fallout 3 has neither the setting nor the floor
+        virtual std::optional<double> minFatigue() { return std::nullopt; }
+        /// Whether a loss of fatigue reaches the actor (vfunc 0x38C, asked by ModActorValue 0x880C79, ForceActorValue
+        /// 0x880E09 and DamageActorValue 0x881139): true for a character; for a creature the byte [+0x1B4] (0x8D44B0)
+        /// that its 3D load sets (0x56B7FE from 0x8D4AB0): whether the root of its model, or the first child down from
+        /// it for up to 4 levels, has a Havok collision object (0x4A8B00: [node+0x1C] answers vfunc 0x38 only for the
+        /// bhkNiCollisionObject classes, 0x6815C0)
+        virtual bool takesFatigueLoss(FormId /*actor*/) { return true; }
     };
 
     /// The actor values of characters and creatures, as far as nothing else in the game keeps them yet. An actor value
@@ -129,6 +152,10 @@ namespace FalloutScript
         /// What a reference has of an actor value until a script sets it: 5 for each of the SPECIAL attributes, a full
         /// health, fatigue, speed and condition of the head and limbs, an average skill and nothing else
         static double startingValue(int value);
+
+        /// Who is told of each actor whose values this changes, as it changes (the changes map of a save, 0x8457B0).
+        /// It is called with the state locked, so it must not ask the state. Set before scripts run.
+        void setChangeListener(std::function<void(FormId)> listener) { mChangeListener = std::move(listener); }
 
         /// Forgets everything, as for a new game
         void clear();
@@ -185,6 +212,7 @@ namespace FalloutScript
         ActorValueRecords* mRecords;
         mutable std::mutex mMutex;
         std::map<std::pair<FormId, int>, Entry> mEntries;
+        std::function<void(FormId)> mChangeListener;
         /// What the records said, once they could: by actor, then by actor value
         mutable std::map<FormId, std::map<int, double>> mFromRecords;
     };

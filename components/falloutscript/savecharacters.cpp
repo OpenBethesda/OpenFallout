@@ -127,6 +127,24 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.i32(change.mCount);
             }
+            // Version 3: the owners of copies (extra 0x21)
+            std::size_t owning = 0;
+            for (const auto& [id, holder] : state.mHolders)
+                if (!holder.mOwned.empty())
+                    ++owning;
+            out.count(owning);
+            for (const auto& [id, holder] : state.mHolders)
+            {
+                if (holder.mOwned.empty())
+                    continue;
+                out.form(id);
+                out.count(holder.mOwned.size());
+                for (const auto& [item, owners] : holder.mOwned)
+                {
+                    out.form(item);
+                    writeCounts(out, owners);
+                }
+            }
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -181,6 +199,23 @@ namespace FalloutScript
                 if (holder && item)
                     changes.push_back({ *holder, *item, amount });
             }
+            // (a save before version 3 has no owners of copies: none carries one)
+            if (version >= 3)
+            {
+                const std::size_t owning = in.count(8);
+                for (std::size_t i = 0; i < owning; ++i)
+                {
+                    const std::optional<FormId> id = in.form();
+                    const std::size_t items = in.count(8);
+                    for (std::size_t j = 0; j < items; ++j)
+                    {
+                        const std::optional<FormId> item = in.form();
+                        std::map<FormId, int> owners = readCounts(in);
+                        if (id && item && holders.contains(*id))
+                            holders[*id].mOwned[*item] = std::move(owners);
+                    }
+                }
+            }
 
             const std::lock_guard lock(state.mMutex);
             state.mHolders = std::move(holders);
@@ -218,9 +253,11 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.boolean(change.mWorn);
             }
+            // The exe saves the byte at player+0x7C7 too (0x959798) and reads it back from save version 0x10 (0x95AA52)
+            out.boolean(equipment.mPowerArmorTraining);
         }
 
-        static void read(Equipment& equipment, SaveReader& in, std::uint32_t)
+        static void read(Equipment& equipment, SaveReader& in, std::uint32_t version)
         {
             std::map<FormId, Equipment::Worn> all;
             const std::size_t count = in.count(18);
@@ -250,10 +287,12 @@ namespace FalloutScript
                 if (actor && item)
                     changes.push_back({ *actor, *item, worn });
             }
+            const bool powerArmorTraining = version >= 2 && in.boolean();
 
             const std::lock_guard lock(equipment.mMutex);
             equipment.mWorn = std::move(all);
             equipment.mChanges = std::move(changes);
+            equipment.mPowerArmorTraining = powerArmorTraining;
         }
     };
 

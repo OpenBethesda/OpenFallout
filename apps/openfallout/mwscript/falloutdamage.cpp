@@ -263,6 +263,13 @@ namespace OFScript
             }
             runOnMainThread([this, actor = call.mReference, pile] {
                 const FalloutScript::FormId made = placeAtMe(actor, pile, 1, 0, 0);
+                // 0x5DBDA4: the pile is linked to the character (extra 0x89), which an activation of the pile passes
+                // on to (0x5731B4)
+                if (made != 0)
+                {
+                    const std::lock_guard lock(mAshPileMutex);
+                    mAshPiles[made] = actor;
+                }
                 Log(Debug::Info) << "AttachAshPile: " << FalloutScript::hex(made) << " (the form "
                                  << FalloutScript::hex(pile) << ") is put at " << FalloutScript::hex(actor);
             });

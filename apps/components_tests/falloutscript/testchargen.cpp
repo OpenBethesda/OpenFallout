@@ -466,6 +466,8 @@ namespace
                                } };
         Chargen mChargen;
         int mOpened = 0;
+        std::vector<FormId> mSexChanged;
+        std::vector<bool> mNewFace;
 
         explicit Runner(Game game = Game::NewVegas)
             : mCommands(FalloutScript::vanillaCommands(game))
@@ -473,7 +475,20 @@ namespace
             , mChargen(game)
         {
             FalloutScript::addExtenderCommands(mCommands, game);
-            FalloutScript::addChargenCommands(mInterpreter, mChargen, [this] { ++mOpened; });
+            // The player (base 0x7) and a woman (0x01000200, base 0x01000100) are characters; 0x01000300 is a creature
+            FalloutScript::addChargenCommands(
+                mInterpreter, mChargen, [this] { ++mOpened; },
+                [](FormId reference) -> std::optional<FalloutScript::CharacterBase> {
+                    if (reference == 0x14)
+                        return FalloutScript::CharacterBase{ 0x7, false };
+                    if (reference == 0x01000200)
+                        return FalloutScript::CharacterBase{ 0x01000100, true };
+                    return std::nullopt;
+                },
+                [this](FormId reference, bool newFace) {
+                    mSexChanged.push_back(reference);
+                    mNewFace.push_back(newFace);
+                });
         }
 
         void run(const ScriptBuilder& builder)
@@ -727,35 +742,54 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptChargenCommandsTest, the_sex_of_the_player_is_changed_by_sex_change_on_the_player_only)
+    // NV 0x5C65A0
+    TEST(FalloutScriptChargenCommandsTest, sex_change_turns_the_sex_of_a_character_or_of_the_player)
     {
         Runner setup;
         ScriptBuilder builder;
         const std::uint16_t player = builder.form(0x14);
-        const std::uint16_t other = builder.form(0x01000200);
-        builder.code(scriptName() + begin(BlockType::OnActivate)
-            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), other)
+        const std::uint16_t woman = builder.form(0x01000200);
+        builder.code(scriptName()
+            + begin(BlockType::OnActivate)
+            // a character changes its own base: the woman becomes a man, the player stays as it was
+            + command(OpSexChange, arguments(2).add(Bytes().u16(0)).add(intArg(1)), woman)
+            // the sex it has already does nothing
+            + command(OpSexChange, arguments(2).add(Bytes().u16(0)).add(intArg(1)), woman)
+            // with no number the player's sex turns over, from the record's (male)
             + command(OpSexChange, arguments(0), player) + end());
         setup.run(builder);
-        // neither a character that is not the player nor a call with no sex changes anything
-        EXPECT_EQ(setup.mChargen.female(), std::nullopt);
+        EXPECT_EQ(setup.mChargen.baseFemale(0x01000100), std::optional<bool>(false));
+        EXPECT_EQ(setup.mChargen.female(), std::optional<bool>(true));
+        EXPECT_THAT(setup.mSexChanged, ElementsAre(FormId(0x01000200), FormId(0x14)));
+        // a character never gets a new face (0x5C66E3); the player with no face argument keeps its own (0x5C65CC)
+        EXPECT_THAT(setup.mNewFace, ElementsAre(false, false));
 
+        // a creature (and anything that is not a character) changes the player; any number but 1 is male
         Runner again;
-        ScriptBuilder female;
-        const std::uint16_t you = female.form(0x14);
-        female.code(scriptName() + begin(BlockType::OnActivate)
-            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), you) + end());
-        again.run(female);
-        EXPECT_EQ(again.mChargen.female(), std::optional<bool>(true));
+        ScriptBuilder other;
+        const std::uint16_t beast = other.form(0x01000300);
+        other.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), beast)
+            + command(OpSexChange, arguments(2).add(Bytes().u16(2)).add(intArg(1)), beast) + end());
+        again.run(other);
+        EXPECT_EQ(again.mChargen.female(), std::optional<bool>(false));
+        EXPECT_THAT(again.mSexChanged, ElementsAre(FormId(0x14), FormId(0x14)));
+        // the player with a face argument of 1 takes the face of a preset
+        EXPECT_THAT(again.mNewFace, ElementsAre(true, true));
+    }
 
-        Runner male;
-        ScriptBuilder back;
-        const std::uint16_t me = back.form(0x14);
-        back.code(scriptName() + begin(BlockType::OnActivate)
-            + command(OpSexChange, arguments(2).add(Bytes().u16(1)).add(intArg(1)), me)
-            + command(OpSexChange, arguments(2).add(Bytes().u16(0)).add(intArg(1)), me) + end());
-        male.run(back);
-        EXPECT_EQ(male.mChargen.female(), std::optional<bool>(false));
+    TEST(FalloutScriptChargenCommandsTest, the_sex_given_to_a_base_comes_back_with_the_save)
+    {
+        Chargen chargen(Game::NewVegas);
+        chargen.setBaseFemale(0x01000100, true);
+        FalloutScript::SaveWriter out;
+        chargen.write(out);
+        Chargen loaded(Game::NewVegas);
+        FalloutScript::SaveReader in(out.bytes());
+        loaded.read(in, FalloutScript::chargenSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(loaded.baseFemale(0x01000100), std::optional<bool>(true));
+        EXPECT_EQ(loaded.baseFemale(0x01000101), std::nullopt);
     }
 
     TEST(FalloutScriptChargenCommandsTest, the_parameters_of_a_menu_are_kept_with_it)

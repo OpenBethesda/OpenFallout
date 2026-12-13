@@ -462,3 +462,13 @@ Game Settings
 
    If enabled, focused object selection will account for terrain.
    The default behavior matches Morrowind, allowing objects partially or totally submerged in terrain to gain focus.
+
+.. omw-setting::
+   :title: redeemed content
+   :type: int
+   :range: 0 to 15
+   :default: 0
+
+   The codes of the New Vegas pre-order packs that scripts redeemed with RedeemCode, as a mask:
+   Classic 1, Tribal 2, Caravan 4, Mercenary 8. It is kept here for every saved game, as FalloutNV.exe keeps
+   it in uiRedeemedContent:GamePlay of its own INI file. RevokeCode clears a code.

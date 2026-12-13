@@ -452,9 +452,10 @@ namespace FalloutScript::World
         const std::lock_guard lock(mMutex);
         if (const auto found = mPoses.find(reference); found != mPoses.end())
             return found->second;
-        std::optional<Pose> pose = recorded;
-        if (!pose && current)
-            pose = current();
+        // Made from where the reference is now (0x430780); the record's place stands in where the world cannot say
+        std::optional<Pose> pose = current ? current() : std::nullopt;
+        if (!pose)
+            pose = recorded;
         if (pose)
             mPoses.emplace(reference, *pose);
         return pose;
@@ -464,6 +465,19 @@ namespace FalloutScript::World
     {
         const std::lock_guard lock(mMutex);
         mPoses[reference] = now;
+    }
+
+    std::optional<Pose> StartingPoses::find(FormId reference)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mPoses.find(reference);
+        return found != mPoses.end() ? std::optional<Pose>(found->second) : std::nullopt;
+    }
+
+    void StartingPoses::forget(FormId reference)
+    {
+        const std::lock_guard lock(mMutex);
+        mPoses.erase(reference);
     }
 
     double degreesOf(double radians)
@@ -544,10 +558,17 @@ namespace FalloutScript::World
         return size <= 0 ? controllerDefault : size;
     }
 
-    std::string codeKey(std::string_view code)
+    std::uint32_t codeBit(std::string_view code)
     {
-        std::string result(code);
-        std::transform(result.begin(), result.end(), result.begin(), lower);
-        return result;
+        std::string lowered(code);
+        std::transform(lowered.begin(), lowered.end(), lowered.begin(), lower);
+        std::uint32_t bit = 1;
+        for (const std::string_view known : { "classic", "tribal", "caravan", "mercenary" })
+        {
+            if (lowered == known)
+                return bit;
+            bit <<= 1;
+        }
+        return 0;
     }
 }

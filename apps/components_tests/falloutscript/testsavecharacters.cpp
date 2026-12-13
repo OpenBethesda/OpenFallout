@@ -124,6 +124,35 @@ namespace
         EXPECT_FALSE(loaded.takeChanges().empty());
     }
 
+    TEST(FalloutScriptSaveCharactersTest, the_owners_of_copies_come_back_and_an_older_save_has_none)
+    {
+        Records records;
+        ActorState state(records);
+        state.addItem(guard, stimpak, 3);
+        state.stampOwner(guard, stimpak, raider, 2);
+        SaveWriter out;
+        FalloutScript::writeActors(state, out);
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(loaded.owners(guard, stimpak), (std::map<FormId, int>{ { raider, 2 } }));
+
+        // Version 2 ended before the owners: the same items, with no owner
+        ActorState plain(records);
+        plain.addItem(guard, stimpak, 3);
+        SaveWriter older;
+        FalloutScript::writeActors(plain, older);
+        std::string bytes = older.bytes();
+        bytes.resize(bytes.size() - 4); // the count of the owners (0)
+        ActorState fromOlder(records);
+        SaveReader olderIn(bytes);
+        FalloutScript::readActors(fromOlder, olderIn, 2);
+        EXPECT_TRUE(olderIn.atEnd());
+        EXPECT_EQ(fromOlder.itemCount(guard, stimpak), 3);
+        EXPECT_TRUE(fromOlder.owners(guard, stimpak).empty());
+    }
+
     TEST(FalloutScriptSaveCharactersTest, a_death_that_waits_keeps_the_weapon_of_the_blow_that_killed)
     {
         Records records;
@@ -203,6 +232,7 @@ namespace
         EXPECT_EQ(equipment.equip(guard, cartridge), Equipment::Outcome::Equipped);
         EXPECT_EQ(equipment.equip(guard, vest), Equipment::Outcome::Equipped);
         equipment.setWeaponDrawn(guard, true);
+        equipment.setPowerArmorTraining(true);
 
         // The items are those of the actors section, which is read first
         SaveWriter items;
@@ -214,15 +244,26 @@ namespace
         SaveReader itemsIn(items.bytes());
         FalloutScript::readActors(otherState, itemsIn, FalloutScript::actorsSectionVersion);
         SaveReader in(out.bytes());
-        FalloutScript::readEquipment(loaded, in, 1);
+        FalloutScript::readEquipment(loaded, in, FalloutScript::equipmentSectionVersion);
         EXPECT_TRUE(in.atEnd());
         EXPECT_EQ(loaded.weapon(guard), pistol);
         EXPECT_EQ(loaded.ammo(guard), cartridge);
         EXPECT_THAT(loaded.armor(guard), ElementsAre(vest));
         EXPECT_TRUE(loaded.weaponDrawn(guard));
+        EXPECT_TRUE(loaded.powerArmorTraining());
         SaveWriter again;
         FalloutScript::writeEquipment(loaded, again);
         EXPECT_EQ(again.bytes(), out.bytes());
+
+        // A save of version 1 ends before the power armor flag, and the player has no training then
+        const std::string& bytes = out.bytes();
+        SaveReader oldIn(std::string_view(bytes).substr(0, bytes.size() - 1));
+        Equipment fromOld(records, otherState);
+        fromOld.setPowerArmorTraining(true);
+        FalloutScript::readEquipment(fromOld, oldIn, 1);
+        EXPECT_TRUE(oldIn.atEnd());
+        EXPECT_EQ(fromOld.weapon(guard), pistol);
+        EXPECT_FALSE(fromOld.powerArmorTraining());
     }
 
     TEST(FalloutScriptSaveCharactersTest, the_actor_values_that_scripts_changed_come_back)
@@ -583,7 +624,7 @@ namespace
         SaveReader itemsIn(items.bytes());
         FalloutScript::readActors(otherState, itemsIn, FalloutScript::actorsSectionVersion);
         SaveReader wornIn(worn.bytes());
-        FalloutScript::readEquipment(loaded, wornIn, 1);
+        FalloutScript::readEquipment(loaded, wornIn, FalloutScript::equipmentSectionVersion);
         SaveReader wearIn(wear.bytes());
         FalloutScript::readItemWear(otherState, loaded, otherReferences, wearIn, 1);
         EXPECT_TRUE(wearIn.atEnd());

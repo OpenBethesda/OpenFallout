@@ -29,6 +29,7 @@ namespace OFMechanics
         void drop(const OFWorld::CellStore* cellStore) override;
         void update(float duration, bool paused) override;
         void playerLoaded() override;
+        void setGameLoading(bool loading) override { mProcessLists.setGameLoading(loading); }
 
         Actor* getActor(const OFWorld::Ptr& ptr) override;
         PlayerCharacter* getPlayerCharacter() override;
@@ -41,9 +42,15 @@ namespace OFMechanics
         bool isAIActive() override;
 
         void startFalloutFollowing(const OFWorld::Ptr& actor, const OFWorld::Ptr& target, float distance) override;
+        void startFalloutConversation(
+            const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack) override;
         void stopFalloutFollowing(const OFWorld::Ptr& actor) override;
+        void playerUsesDoor(ESM::RefId cell, const ESM::Position& destination) override;
+        void finishFollowerArrivals() override;
         void evaluateFalloutPackages(const OFWorld::Ptr& actor) override;
         void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) override;
+        void fadeInFallout(const OFWorld::Ptr& actor) override;
+        bool fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move) override;
         ESM::FormId falloutPackageOf(const OFWorld::Ptr& actor) const override;
         void setFalloutPackageDuration(const OFWorld::Ptr& actor, double hundredths) override;
 

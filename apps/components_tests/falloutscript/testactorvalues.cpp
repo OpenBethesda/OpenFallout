@@ -727,4 +727,27 @@ namespace
         EXPECT_FALSE(values.levelOf(guard, 4));
         EXPECT_FALSE(values.levelOf(0, 4));
     }
+
+    class FloorRecords : public FalloutScript::ActorValueRecords
+    {
+    public:
+        bool initialValues(FormId, std::vector<std::pair<int, double>>&) override { return true; }
+        std::optional<double> fatigueFloor() override { return -30.0; }
+    };
+
+    TEST(FalloutScriptActorValuesTest, damage_to_fatigue_stops_at_the_floor_of_new_vegas)
+    {
+        FloorRecords records;
+        ActorValues values(&records);
+        values.setBase(guard, ActorValue::fatigue, 50);
+        values.damage(guard, ActorValue::fatigue, 100);
+        EXPECT_EQ(values.current(guard, ActorValue::fatigue), -30.0);
+        // at the floor, more damage does nothing (0x88120E)
+        values.damage(guard, ActorValue::fatigue, 10);
+        EXPECT_EQ(values.current(guard, ActorValue::fatigue), -30.0);
+        // other values have no floor
+        values.setBase(guard, ActorValue::health, 50);
+        values.damage(guard, ActorValue::health, 100);
+        EXPECT_EQ(values.current(guard, ActorValue::health), -50.0);
+    }
 }

@@ -81,7 +81,6 @@ namespace
         bool mPad = false;
         bool mPadOff = false;
         bool mGore = false;
-        int mDlc = 0;
         std::uint8_t mControls = 0;
         bool mFirst = true;
         int mExits = 0;
@@ -171,7 +170,6 @@ namespace
         bool padConnected() override { return mPad; }
         bool padDisabled() override { return mPadOff; }
         bool goreDisabled() override { return mGore; }
-        int dlcCount() override { return mDlc; }
         std::uint8_t playerControlsDisabled() override { return mControls; }
         bool playerFirstPerson() override { return mFirst; }
         void exitGame() override { ++mExits; }
@@ -361,12 +359,35 @@ namespace
         now.mPosition = { 7, 8, 9 };
         runner.mWorld.mRecorded[door] = old;
         runner.mWorld.mNow[door] = now;
-        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 1.0);
-        runner.call("SetAtStart", door);
+        // The first question makes the start from where the door is (0x572B30)
         EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 7.0);
+        now.mPosition = { 3, 3, 3 };
+        runner.mWorld.mNow[door] = now;
+        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 7.0);
+        runner.call("SetAtStart", door);
+        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 3.0);
         // A reference that is nowhere keeps no start
         runner.call("SetAtStart", guard);
         EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+    }
+
+    // An actor's start is in its own fields (0x87D600, 0x8A8290): asking makes none, and SetAtStart writes an extra
+    // they never read
+    TEST(FalloutScriptWorldCommandsTest, an_actor_has_no_start_until_the_world_gives_it_one)
+    {
+        Runner runner;
+        World::Pose pose;
+        pose.mPosition = { 4, 5, 6 };
+        runner.mWorld.mActors.insert(guard);
+        runner.mWorld.mRecorded[guard] = pose;
+        runner.mWorld.mNow[guard] = pose;
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+        runner.call("SetAtStart", guard);
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+        World::Pose start;
+        start.mPosition = { 1, 2, 3 };
+        runner.mState.starts().setToNow(guard, start);
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('Z') }), 3.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, a_door_is_open_by_default_as_its_record_or_a_script_says)
@@ -552,19 +573,22 @@ namespace
     {
         Runner runner;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
         runner.mWorld.mPad = true;
         EXPECT_EQ(runner.call("IsWin32"), 0.0);
+        EXPECT_EQ(runner.call("IsXBox"), 1.0);
         runner.mWorld.mPadOff = true;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_small_answers_come_from_the_host)
     {
         Runner runner;
-        runner.mWorld.mDlc = 3;
         runner.mWorld.mGore = true;
         runner.mWorld.mFirst = false;
-        EXPECT_EQ(runner.call("GetDLCCount"), 3.0);
+        // No parameter list: the parser fails and the exec gives 0 (0x5DF970)
+        EXPECT_EQ(runner.call("GetDLCCount"), 0.0);
         EXPECT_EQ(runner.call("IsGoreDisabled"), 1.0);
         EXPECT_EQ(runner.call("IsPC1stPerson"), 0.0);
         EXPECT_EQ(runner.call("IsNoHumanGoreExe"), 0.0);
@@ -763,14 +787,17 @@ namespace
         runner.mWorld.mTypes[door] = signature("DOOR");
         runner.mWorld.mBases[door] = doorBase;
         runner.call("SetMinimalUse", door, { number(1) });
-        EXPECT_TRUE(runner.mState.minimalUse(doorBase));
+        EXPECT_TRUE(runner.mState.minimalUse(doorBase, false));
         runner.call("SetMinimalUse", door, { number(0) });
-        EXPECT_FALSE(runner.mState.minimalUse(doorBase));
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, false));
+        // 0 clears the flag of the record too (the record itself is changed, 0x5DC5E0)
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, true));
+        EXPECT_TRUE(runner.mState.minimalUse(0x77, true));
         // Not for anything that is no door
         runner.mWorld.mTypes[guard] = signature("NPC_");
         runner.mWorld.mBases[guard] = 0x55;
         runner.call("SetMinimalUse", guard, { number(1) });
-        EXPECT_FALSE(runner.mState.minimalUse(0x55));
+        EXPECT_FALSE(runner.mState.minimalUse(0x55, false));
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_demigod_mode_toggles_the_state_and_the_world)
@@ -797,13 +824,15 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_code_is_redeemed_checked_and_revoked_without_regard_to_case)
     {
         Runner runner;
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("ABC-1") }), 0.0);
-        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("other") }), 0.0);
-        EXPECT_EQ(runner.call("RevokeCode", { text("Abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 0.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("CLASSIC") }), 0.0);
+        EXPECT_EQ(runner.call("RedeemCode", { text("CLASSIC") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("tribal") }), 0.0);
+        EXPECT_EQ(runner.call("RevokeCode", { text("Classic") }), 0.0); // no result (0x5DDA00)
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 0.0);
         EXPECT_EQ(runner.call("RedeemCode", { text("") }), 0.0);
+        // Only the four codes of the game (0xA261A0)
+        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_dummy_commands_do_nothing_and_give_zero)

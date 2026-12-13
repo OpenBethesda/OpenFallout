@@ -30,6 +30,12 @@ namespace FalloutScript
         /// Moves the reference to the place of the target, in the cell of the target, with the offsets added to the
         /// position. The reference turns to face as the target does.
         virtual void moveTo(FormId reference, FormId target, const std::array<double, 3>& offset) = 0;
+        /// MoveToMarkerWithFade: the same, but an actor with a High process is moved about a second later
+        /// (FalloutNV.exe 0x5CD24B, 0x8FE9E0); a host without that delay moves it at once
+        virtual void moveToWithFade(FormId reference, FormId target, const std::array<double, 3>& offset)
+        {
+            moveTo(reference, target, offset);
+        }
         /// Puts one coordinate of the reference (axis 0, 1 and 2 for x, y and z) at the value, in the cell it is in (or
         /// the exterior cell that the position belongs to, for a reference that stands outside). The rest of where the
         /// reference stands is left as the world has it when this is done, which is later than the script.

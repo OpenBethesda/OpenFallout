@@ -1,8 +1,10 @@
 #ifndef OPENFALLOUT_COMPONENTS_RESOURCE_BULLETSHAPE_H
 #define OPENFALLOUT_COMPONENTS_RESOURCE_BULLETSHAPE_H
 
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <vector>
 
 #include <osg/Vec3f>
 
@@ -104,6 +106,11 @@ namespace Resource
             delete getTriangleInfoMap();
             delete m_meshInterface;
         }
+
+        /// The Havok material a contact on each triangle gives the character controller
+        /// (NifBullet::setContactMaterials, FalloutNV.exe 0xC6E980), one for all when there is one; empty when the mesh
+        /// has none
+        std::vector<std::uint8_t> mContactMaterials;
     };
 
     // btScaledBvhTriangleMeshShape that auto-deletes the child shape

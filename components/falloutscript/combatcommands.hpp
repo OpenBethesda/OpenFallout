@@ -35,6 +35,17 @@ namespace FalloutScript
         /// StopCombatAlarmOnActor was run for the character, after the fight was ended: what else the alarm held goes (the
         /// crimes it is the victim of or a witness to, and the enemy flags they set; Law::stopAlarm)
         virtual void alarmStopped(FormId /*actor*/) {}
+        /// Whether the reference is a placed character or creature (form types 0x3B and 0x3C), which GetShouldAttack
+        /// asks of its target (0x59ED4D-0x59EE48)
+        virtual bool isCharacter(FormId /*reference*/) { return true; }
+        /// The permanent value of the character's Aggression (actor value 0, 0x8BEA10 -> 0x8BBE20): 0 attacks no one, 1
+        /// enemies, 2 enemies and neutrals, 3 anyone. The default is 1.
+        virtual int aggression(FormId /*actor*/) { return 1; }
+        /// Whether the character's package is a conversation (type 0x1C, 0x9336C0): StartCombat then refuses a target
+        /// that is not the player (0x5C182B-0x5C1858)
+        virtual bool inConversation(FormId /*actor*/) { return false; }
+        /// StartCombat on the player while it talks ends the talk first (0x5C1870-0x5C1894: 0x5C1A00 and 0x96F400)
+        virtual void endPlayerConversation() {}
     };
 
     /// How the actor stands to the target by the factions they are in, in what scripts said or else what the records

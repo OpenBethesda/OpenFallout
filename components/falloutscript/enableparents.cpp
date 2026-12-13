@@ -6,9 +6,11 @@ namespace FalloutScript
 {
     void EnableParents::add(FormId child, FormId parent, bool inversed)
     {
-        if (child == 0 || parent == 0 || child == parent)
+        if (child == 0 || parent == 0)
             return;
-        mChildren[parent].push_back({ child, inversed });
+        mHasParent.insert(child);
+        if (child != parent)
+            mChildren[parent].push_back({ child, inversed });
     }
 
     std::vector<std::pair<FormId, bool>> EnableParents::followers(FormId parent, bool disabled) const

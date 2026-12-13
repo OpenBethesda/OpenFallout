@@ -91,6 +91,7 @@
 #include "../mwrender/vismask.hpp"
 
 #include "../mwclass/door.hpp"
+#include "../mwclass/esm4base.hpp"
 
 #include "../mwphysics/actor.hpp"
 #include "../mwphysics/collisiontype.hpp"
@@ -677,6 +678,8 @@ namespace OFWorld
         if (!reference.getRefData().isEnabled())
         {
             reference.getRefData().enable();
+            // NV 0x573F40 -> 0x484AF0: flag 1 of the changes map
+            mWorldModel.markChanged(reference.getCellRef().getRefNum());
 
             if (mWorldScene->getActiveCells().find(reference.getCell()) != mWorldScene->getActiveCells().end()
                 && reference.getCellRef().getCount())
@@ -704,6 +707,8 @@ namespace OFWorld
             throw std::runtime_error("can not disable player object");
 
         reference.getRefData().disable();
+        // NV 0x574400 -> 0x484AF0 at 0x57449F: flag 1 of the changes map
+        mWorldModel.markChanged(reference.getCellRef().getRefNum());
 
         if (reference.getCellRef().getRefNum().hasContentFile())
         {
@@ -862,6 +867,11 @@ namespace OFWorld
                 throw std::runtime_error("can not delete player object");
 
             ptr.getCellRef().setCount(0);
+            // A made reference leaves the changes map (0x564930 at 0x564997); one of a file gets flag 1 (0x484530)
+            if (ptr.getCellRef().hasContentFile())
+                mWorldModel.markChanged(ptr.getCellRef().getRefNum());
+            else
+                mWorldModel.forgetChanged(ptr.getCellRef().getRefNum());
 
             if (ptr.isInCell()
                 && mWorldScene->getActiveCells().find(ptr.getCell()) != mWorldScene->getActiveCells().end()
@@ -887,12 +897,23 @@ namespace OFWorld
         }
     }
 
+    void World::rebuildObject(const Ptr& ptr)
+    {
+        if (!ptr.isInCell() || !ptr.getRefData().isEnabled() || ptr.mRef->isDeleted()
+            || mWorldScene->getActiveCells().find(ptr.getCell()) == mWorldScene->getActiveCells().end())
+            return;
+        mWorldScene->removeObjectFromScene(ptr, true);
+        mWorldScene->addObjectToScene(ptr);
+    }
+
     OFWorld::Ptr World::moveObject(
         const Ptr& ptr, CellStore* newCell, const osg::Vec3f& position, bool movePhysics, bool keepActive)
     {
         ESM::Position pos = ptr.getRefData().getPosition();
         std::memcpy(pos.pos, &position, sizeof(osg::Vec3f));
         ptr.getRefData().setPosition(pos);
+        // NV 0x575830 at 0x575B5B (flag 2), and 0x573800 at 0x573E7C for another cell (flag 8)
+        mWorldModel.markChanged(ptr.getCellRef().getRefNum());
 
         CellStore* currCell = ptr.isInCell()
             ? ptr.getCell()
@@ -960,6 +981,9 @@ namespace OFWorld
             }
 
             OFBase::Environment::get().getWindowManager()->updateConsoleObjectPtr(ptr, newPtr);
+            // NV 0x573800: into the new cell's list at its front (0x5739C5, 0x573B4A)
+            if (!isPlayer && newPtr.getCellRef().getRefNum().isSet())
+                mWorldModel.notePushed(newPtr.getCellRef().getRefNum());
         }
         if (haveToMove && newPtr.getRefData().getBaseNode())
         {
@@ -1020,6 +1044,8 @@ namespace OFWorld
             mNavigator->removeAgent(getPathfindingAgentBounds(ptr));
 
         ptr.getCellRef().setScale(scale);
+        // NV 0x567490 at 0x56756A: flag 0x10 of the changes map
+        mWorldModel.markChanged(ptr.getCellRef().getRefNum());
         mRendering->pagingBlacklistObject(mStore.find(ptr.getCellRef().getRefId()), ptr);
         mWorldScene->removeFromPagedRefs(ptr);
 
@@ -1038,6 +1064,8 @@ namespace OFWorld
 
     void World::rotateObject(const Ptr& ptr, const osg::Vec3f& rot, OFBase::RotationFlags flags)
     {
+        // NV 0x575700 / 0x575770 / 0x5757A0 / 0x5757D0: flag 2 of the changes map
+        mWorldModel.markChanged(ptr.getCellRef().getRefNum());
         ESM::Position pos = ptr.getRefData().getPosition();
         float* objRot = pos.rot;
         if (flags & OFBase::RotationFlag_adjust)
@@ -1109,10 +1137,10 @@ namespace OFWorld
         pos.z() = std::max(pos.z(), terrainHeight)
             + 20; // place slightly above terrain. will snap down to ground with code below
 
-        // We still should trace down dead persistent actors - they do not use the "swimdeath" animation.
-        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
-        bool swims = ptr.getClass().isActor() && isSwimming(ptr)
-            && !(ptr.getClass().isPersistent(ptr) && scripts != nullptr && scripts->isDead(ptr));
+        // An actor in water is not put on the ground under it: a living one swims, and the ragdoll of a dead one moves
+        // its body in the water (fallout-rules.md A.K3, NV 0x63017A). No class of Fallout is asked for the persistence
+        // of Morrowind (asking for it threw "class does not support persistence", and a new game of Fallout 3 failed).
+        bool swims = ptr.getClass().isActor() && isSwimming(ptr);
         if (force || !ptr.getClass().isActor() || (!isFlying(ptr) && !swims && isActorCollisionEnabled(ptr)))
         {
             float height = static_cast<float>(ESM::getCellSize(ptr.getCell()->getCell()->getWorldSpace()));
@@ -1254,6 +1282,7 @@ namespace OFWorld
         processDoors(duration);
         mPhysics->stepSimulation(duration, mDiscardMovements, frameStart, frameNumber, stats);
         mDiscardMovements = false;
+        placeObjectBodies();
         mPhysics->moveActors();
     }
 
@@ -1791,6 +1820,13 @@ namespace OFWorld
         OFWorld::Ptr dropped = object.getClass().copyToCell(object, *cell, pos, count);
 
         initObjectInCell(dropped, *cell, adjustPos);
+        // NV 0x4698A0 at 0x469EBA: a made reference goes to the front of its cell's list, and into the changes map
+        // (0x469C64)
+        if (dropped.getCellRef().getRefNum().isSet())
+        {
+            mWorldModel.notePushed(dropped.getCellRef().getRefNum());
+            mWorldModel.markChanged(dropped.getCellRef().getRefNum());
+        }
 
         return dropped;
     }
@@ -2065,6 +2101,17 @@ namespace OFWorld
         return mPhysics->isOnGround(ptr);
     }
 
+    std::optional<bool> World::touchesElevator(const OFWorld::Ptr& ptr) const
+    {
+        return mPhysics->touchesElevator(ptr);
+    }
+
+    bool World::touchedActor(const OFWorld::Ptr& ptr) const
+    {
+        const OFPhysics::Actor* actor = mPhysics->getActor(ptr);
+        return actor != nullptr && actor->touchedActor();
+    }
+
     void World::togglePOV(bool force)
     {
         mRendering->getCamera()->toggleViewMode(force);
@@ -2334,8 +2381,9 @@ namespace OFWorld
         to.normalize();
         to = from + (to * maxDist);
 
-        int collisionTypes
-            = OFPhysics::CollisionType_World | OFPhysics::CollisionType_HeightMap | OFPhysics::CollisionType_Door;
+        // (the bodies of the dead are in the way of rays as of what walks)
+        int collisionTypes = OFPhysics::CollisionType_World | OFPhysics::CollisionType_HeightMap
+            | OFPhysics::CollisionType_Door | OFPhysics::CollisionType_Ragdoll;
         if (includeWater)
         {
             collisionTypes |= OFPhysics::CollisionType_Water;
@@ -2784,6 +2832,28 @@ namespace OFWorld
             return mPhysics->getHalfExtents(object);
     }
 
+    bool World::getBodyRadius(const ConstPtr& actor, float& radius, bool& lying) const
+    {
+        const OFPhysics::Actor* body = mPhysics->getActor(actor);
+        if (body == nullptr)
+            return false;
+        radius = body->getBodyRadius();
+        lying = body->isLying();
+        return true;
+    }
+
+    bool World::getDoorProbe(const ConstPtr& actor, osg::Vec3f& halfExtents) const
+    {
+        const OFPhysics::Actor* body = mPhysics->getActor(actor);
+        return body != nullptr && body->getDoorProbe(halfExtents);
+    }
+
+    std::vector<Ptr> World::getObjectsInBox(
+        const osg::Vec3f& centre, const osg::Quat& rotation, const osg::Vec3f& halfExtents, int mask) const
+    {
+        return mPhysics->getObjectsInBox(centre, rotation, halfExtents, mask);
+    }
+
     std::filesystem::path World::exportSceneGraph(const Ptr& ptr)
     {
         auto file = mUserDataPath / "openfallout.osgt";
@@ -2840,6 +2910,10 @@ namespace OFWorld
     DetourNavigator::AgentBounds World::getPathfindingAgentBounds(const OFWorld::ConstPtr& actor) const
     {
         const OFPhysics::Actor* physicsActor = mPhysics->getActor(actor);
+        // The games have one navigation mesh for all: the characters and creatures go by the mesh of the player's
+        // size (an interior has that one only), whatever the size of their own character bodies
+        if (physicsActor != nullptr && actor != getPlayerConstPtr())
+            physicsActor = mPhysics->getActor(getPlayerConstPtr());
         if (physicsActor == nullptr || !actor.isInCell() || actor.getCell()->isExterior())
             return DetourNavigator::AgentBounds{ Settings::game().mActorCollisionShapeType,
                 Settings::game().mDefaultActorPathfindHalfExtents };
@@ -2881,5 +2955,25 @@ namespace OFWorld
     {
         if (OFPhysics::Actor* const actor = mPhysics->getActor(ptr))
             actor->setActive(value);
+    }
+
+    bool World::startRagdoll(const OFWorld::Ptr& ptr, const OFRender::Animation* bones)
+    {
+        const OFRender::Animation* animation = bones != nullptr ? bones : mRendering->getAnimation(ptr);
+        if (animation == nullptr)
+            return false;
+        // the player's class has no model, its skeleton is the MODL of its record
+        return mPhysics->startRagdoll(ptr, OFClass::ESM4Impl::skeletonModel(ptr),
+            [animation](std::string_view name) { return animation->getBone(name); });
+    }
+
+    void World::stopRagdoll(const OFWorld::Ptr& ptr)
+    {
+        mPhysics->stopRagdoll(ptr);
+    }
+
+    bool World::hasRagdoll(const OFWorld::ConstPtr& ptr) const
+    {
+        return mPhysics->hasRagdoll(ptr);
     }
 }

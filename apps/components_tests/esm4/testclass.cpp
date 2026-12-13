@@ -48,6 +48,18 @@ namespace
         EXPECT_EQ(load(classData(0x2a, 0)).mFo3Flags & 2u, 0u);
     }
 
+    // The player's tag places start as its class has them (NV: the class at [base+0x130])
+    TEST(ESM4ClassTest, readsTheFourTagSkills)
+    {
+        const ESM4::Class record = load(classData(0x26, 1));
+        EXPECT_EQ(record.mTagSkills[0], 0x29);
+        EXPECT_EQ(record.mTagSkills[1], 0x26);
+        EXPECT_EQ(record.mTagSkills[2], 0x2d);
+        EXPECT_EQ(record.mTagSkills[3], -1);
+        // too short for the four: none
+        EXPECT_EQ(load(std::string(8, '\x03')).mTagSkills[0], -1);
+    }
+
     TEST(ESM4ClassTest, aShortDataHasNoFlags)
     {
         EXPECT_EQ(load(std::string(16, '\x03')).mFo3Flags, 0u);

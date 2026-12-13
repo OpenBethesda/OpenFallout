@@ -81,7 +81,7 @@ add_openfallout_dir (mwsound
     )
 
 add_openfallout_dir (mwworld
-    refdata worldimp scene globals class action nullaction actionteleport
+    refdata worldimp playergrab scene globals class action nullaction actionteleport
     containerstore actiontalk actiontake manualref player cellvisitors failedaction
     worldmodel customdata ptr actionharvest
     timestamp cellstore
@@ -93,7 +93,7 @@ add_openfallout_dir (mwworld
 
 add_openfallout_dir (mwphysics
     physicssystem trace collisiontype actor convert object heightfield closestnotmerayresultcallback
-    contacttestresultcallback stepper movementsolver projectile
+    contacttestresultcallback stepper movementsolver projectile ragdoll grabspring
     actorconvexcallback raycasting mtphysics contacttestwrapper projectileconvexcallback
     )
 
@@ -105,7 +105,7 @@ add_openfallout_dir (mwclass
 
 add_openfallout_dir (mwmechanics
     mechanicsmanagerimp processlists falloutactor stat movement actorutil drawstate levelledlist weapontype
-    falloutpackages falloutactors
+    falloutpackages falloutactors falloutnavmeshes
     )
 
 add_openfallout_dir (mwstate

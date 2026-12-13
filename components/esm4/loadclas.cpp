@@ -72,6 +72,8 @@ void ESM4::Class::load(ESM4::Reader& reader)
                 }
                 if (subHdr.dataSize > size)
                     reader.skipSubRecordData(subHdr.dataSize - size);
+                if (size >= flagsOffset)
+                    std::memcpy(mTagSkills.data(), data, flagsOffset);
                 if (size >= sizeof(data))
                     std::memcpy(&mFo3Flags, data + flagsOffset, sizeof(mFo3Flags));
                 break;

@@ -60,6 +60,9 @@ namespace SceneUtil
 
         void markDirty();
 
+        /// The cull traversal of the last frame did not reach it: the renderer culled it or did not draw it
+        bool wasCulled() const { return mLastCullFrameNumber < mLastUpdateNumber; }
+
         void childInserted(unsigned int) override;
         void childRemoved(unsigned int, unsigned int) override;
 
@@ -78,6 +81,7 @@ namespace SceneUtil
 
         unsigned int mLastFrameNumber;
         unsigned int mLastCullFrameNumber;
+        unsigned int mLastUpdateNumber = 0;
     };
 
 }

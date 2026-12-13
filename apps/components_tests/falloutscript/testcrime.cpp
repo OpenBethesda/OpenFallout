@@ -77,6 +77,7 @@ namespace
         std::map<FormId, std::vector<FormId>> mFactions{ { doc, { town } }, { sheriff, { town, rangers } },
             { trudy, { town } }, { raider, { gang } } };
         std::set<FormId> mGuards{ sheriff };
+        std::set<FormId> mOnGuardPackage;
         std::set<FormId> mAlarmed;
         std::set<FormId> mTrespassing;
         std::set<FormId> mDetected;
@@ -102,6 +103,7 @@ namespace
         bool alarmed(FormId actor) override { return mAlarmed.count(actor) != 0; }
         bool detected(FormId actor) override { return mDetected.count(actor) != 0; }
         bool trespassingNow(FormId actor) override { return mTrespassing.count(actor) != 0; }
+        bool onGuardPackage(FormId actor) override { return mOnGuardPackage.count(actor) != 0; }
         std::vector<Witness> responders(FormId, FormId) override { return mResponders; }
         std::vector<Witness> watchers(FormId) override { return mWatchers; }
         void carryOut(const Outcome& outcome, FormId victim) override
@@ -1130,6 +1132,13 @@ namespace
         run.mFixture.mLaw.trespass(doc, 0.0, false);
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, doc), 1.0);
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, 0), -1.0);
+        // A guard on its Guard package gives the Guard's warnings, none before the first (0x5A1770); the trespass
+        // package, when it is the current one, gives its own
+        EXPECT_EQ(run.call(OpGetTrespassWarningLevel, sheriff), -1.0);
+        run.mFixture.mWorld.mOnGuardPackage.insert(sheriff);
+        EXPECT_EQ(run.call(OpGetTrespassWarningLevel, sheriff), 0.0);
+        run.mFixture.mLaw.trespass(sheriff, 0.0, false);
+        EXPECT_EQ(run.call(OpGetTrespassWarningLevel, sheriff), 1.0);
         EXPECT_EQ(run.call(OpIsTrespassing, doc), 0.0);
         run.mFixture.mWorld.mTrespassing.insert(doc);
         EXPECT_EQ(run.call(OpIsTrespassing, doc), 1.0);

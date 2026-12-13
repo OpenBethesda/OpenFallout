@@ -35,6 +35,9 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/path.hpp>
 
+#include "destruction.hpp"
+#include "objectbounds.hpp"
+
 namespace ESM4
 {
     class Reader;
@@ -154,6 +157,7 @@ namespace ESM4
         std::uint32_t mFlags; // from the header, see enum type RecordFlag for details
 
         std::string mEditorId;
+        ObjectBounds mBounds; // OBND
         std::string mFullName;
         ESM::Path mModelMale;
         ESM::Path mModelMaleWorld;
@@ -174,6 +178,10 @@ namespace ESM4
 
         std::uint32_t mArmorFlags;
         std::uint32_t mGeneralFlags;
+        // MODD and MOSD (Fallout 3, New Vegas): the flags of the male and female biped model. A non-player character
+        // takes a piece whose model has bit 0 after its head (FalloutNV.exe 0x4AE8F0, 0x4AC66A)
+        std::uint8_t mModelFlagsMale = 0;
+        std::uint8_t mModelFlagsFemale = 0;
         ESM::FormId mScriptId;
         ESM::FormId mRepairList; // REPL, the list of the items that repair it (Fallout 3 and New Vegas)
         std::int32_t mEquipmentType = 0; // ETYP, what it is worn as (New Vegas: 7 body, 8 head), 0 when the record has none
@@ -202,6 +210,8 @@ namespace ESM4
         float mRating = 0.f;
         std::uint16_t mDnamFlags = 0;
         float mDamageThreshold = 0.f;
+
+        Destruction mDestruction; // DEST, DSTD, DMDL, DMDT, DMDS and DSTF
 
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;

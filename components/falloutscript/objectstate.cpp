@@ -110,6 +110,8 @@ namespace FalloutScript
         const FormId form = owner != 0 ? owner : mRecords.playerBase();
         const std::lock_guard lock(mMutex);
         mOwners[reference] = form;
+        if (mChangeListener)
+            mChangeListener(reference);
     }
 
     void ObjectState::clearOwner(FormId reference)
@@ -117,6 +119,8 @@ namespace FalloutScript
         // The entry that holds no owner is what says that the record's owner is gone too
         const std::lock_guard lock(mMutex);
         mOwners[reference] = 0;
+        if (mChangeListener)
+            mChangeListener(reference);
     }
 
     bool ObjectState::isOwner(FormId reference, FormId candidate)

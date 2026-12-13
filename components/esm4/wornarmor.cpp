@@ -274,7 +274,8 @@ namespace ESM4
             if (piece == nullptr)
                 continue;
             const std::uint32_t slots = piece->mArmorFlags & bipedSlotMask;
-            const ESM::Path& model = isFemale && !piece->mModelFemale.empty() ? piece->mModelFemale : piece->mModelMale;
+            const bool female = isFemale && !piece->mModelFemale.empty();
+            const ESM::Path& model = female ? piece->mModelFemale : piece->mModelMale;
             if (slots == 0)
                 ++worn.mWithoutSlots;
             else if (model.empty())
@@ -284,7 +285,8 @@ namespace ESM4
             else
             {
                 worn.mCovered |= slots;
-                worn.mPieces.push_back({ piece, &model, slots });
+                worn.mPieces.push_back(
+                    { piece, &model, slots, female ? piece->mModelFlagsFemale : piece->mModelFlagsMale });
             }
         }
         return worn;

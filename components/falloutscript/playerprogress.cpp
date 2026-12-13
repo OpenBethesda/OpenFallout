@@ -335,8 +335,21 @@ namespace FalloutScript
     {
         if (note == 0)
             return;
+        std::function<void(FormId)> notice;
+        {
+            const std::lock_guard lock(mMutex);
+            if (!mNotes.insert(note).second)
+                return;
+            notice = mNoteNotice;
+        }
+        if (notice)
+            notice(note);
+    }
+
+    void PlayerProgress::setNoteNotice(std::function<void(FormId)> notice)
+    {
         const std::lock_guard lock(mMutex);
-        mNotes.insert(note);
+        mNoteNotice = std::move(notice);
     }
 
     void PlayerProgress::removeNote(FormId note)
