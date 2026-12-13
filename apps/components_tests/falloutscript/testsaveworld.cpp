@@ -392,7 +392,7 @@ namespace
         OpenStates loaded;
         loaded.rest(raider, true);
         SaveReader in(out.bytes());
-        FalloutScript::readOpenStates(loaded, in, 1);
+        FalloutScript::readOpenStates(loaded, in, FalloutScript::openStatesSectionVersion);
         EXPECT_TRUE(in.atEnd());
         EXPECT_TRUE(loaded.restsOpen(door));
         EXPECT_FALSE(loaded.restsOpen(lever));
@@ -403,6 +403,23 @@ namespace
         SaveWriter again;
         FalloutScript::writeOpenStates(loaded, again);
         EXPECT_EQ(again.bytes(), out.bytes());
+    }
+
+    TEST(FalloutScriptSaveWorldTest, aSaveOfVersionOneHasNoParentsWaitingOnDelayedChildren)
+    {
+        OpenStates states;
+        states.rest(door, true);
+        SaveWriter out;
+        FalloutScript::writeOpenStates(states, out);
+        // Version 1 ended before the count of the flagged parents (4 bytes, 0 here)
+        std::string bytes = out.bytes();
+        bytes.resize(bytes.size() - 4);
+
+        OpenStates loaded;
+        SaveReader in(bytes);
+        FalloutScript::readOpenStates(loaded, in, 1);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_TRUE(loaded.restsOpen(door));
     }
 
     TEST(FalloutScriptSaveWorldTest, theOpenStatesOfAPluginThatIsGoneAreLeftOut)
@@ -419,7 +436,7 @@ namespace
                 return std::nullopt;
             return saved;
         });
-        FalloutScript::readOpenStates(loaded, in, 1);
+        FalloutScript::readOpenStates(loaded, in, FalloutScript::openStatesSectionVersion);
         EXPECT_TRUE(loaded.knows(door));
         EXPECT_FALSE(loaded.knows(0x05000300));
     }
@@ -482,7 +499,8 @@ namespace
         bytes.pop_back();
         OpenStates loaded;
         SaveReader in(bytes);
-        EXPECT_THROW(FalloutScript::readOpenStates(loaded, in, 1), FalloutScript::SaveError);
+        EXPECT_THROW(FalloutScript::readOpenStates(loaded, in, FalloutScript::openStatesSectionVersion),
+            FalloutScript::SaveError);
     }
 
     // ---- What characters were saying outside of a conversation (Say, SayTo) ----

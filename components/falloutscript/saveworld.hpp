@@ -65,7 +65,7 @@ namespace FalloutScript
     SavedDrop readSavedDrop(SaveReader& in, std::uint32_t version);
 
     /// Which of the objects with an Open and a Close animation rest open (or closed, when a script set it)
-    constexpr std::uint32_t openStatesSectionVersion = 1;
+    constexpr std::uint32_t openStatesSectionVersion = 2;
     void writeOpenStates(OpenStates& states, SaveWriter& out);
     void readOpenStates(OpenStates& states, SaveReader& in, std::uint32_t version);
 }

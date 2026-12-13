@@ -62,7 +62,8 @@ namespace FalloutScript
             /// IDLM: done before anything (0x573661)
             IdleMarker,
             /// Any other base: its activation needs an actor, so only the children are activated (the pick-up family
-            /// 0x50F670, FURN 0x5095B0, NOTE 0x5E9360, CREA 0x5FA330; NPC_ 0x607990 is G43's)
+            /// 0x50F670, FURN 0x5095B0, NOTE 0x5E9360, CREA 0x5FA330; NPC_ 0x607990, whose exits give false with no
+            /// effect and whose other cases read the missing activator, 0x607A7D, so they get the same)
             Other,
         };
         virtual Activation activationOf(FormId /*reference*/) { return Activation::Activator; }
@@ -97,6 +98,25 @@ namespace FalloutScript
         /// A door with a lock (its own extra 0x2A, else that of the door on the other side, 0x5691F0) loses the locked
         /// flag and its +0xC count; the level and the key stay (0x517360 -> 0x430A90, 0x518AE3-0x518B05)
         virtual void unlockDoor(FormId /*reference*/) {}
+        /// The cell whose runtime data holds the reference's queue of delayed children ([cell+0xC4], made when the cell
+        /// gets its data at 0x544D14-0x544D55 and freed at 0x5451B2), or 0 when its cell has none: then 0x5455C0 queues
+        /// nothing and flags nothing (0x5455CC-0x5455D3)
+        virtual FormId queueCellOf(FormId /*reference*/) { return 0; }
+        /// The actors that packages set on the reference (extra 0x7C, added by process slot +0x7F4, 0x902290 /
+        /// 0x912B00 -> 0x421310) are told of the activation and the list goes (0x5735E5-0x5735F9). Told of one with no
+        /// activator, a high process reads the missing activator (0x904000, 0x904010) and the others do nothing
+        /// (0x8D05E0): only the list goes.
+        virtual void forgetActivationWatchers(FormId /*reference*/) {}
+        /// Whether the interface is between modes: [[0x11D8A80]+0x4BC] == 2 (0x709BC0), the state that the request
+        /// 0x70F4E0 starts and 0x70EE80 moves on. A terminal refuses then, before anything (0x501338-0x501346).
+        virtual bool interfaceSwitchingModes() { return false; }
+        /// An activator with a radio station (RNAM, a talking activator) starts it at the reference when it is open or
+        /// opening after the turn, and stops it otherwise (0x5117E1-0x511816 -> 0x8325B0); one without does nothing
+        virtual void switchRadioStation(FormId /*reference*/, bool /*open*/) {}
+        /// A door with no teleport of its own whose base has a random teleport list (0x5194D0) picks a destination
+        /// door (0x5195E0) and both are linked (0x519810). False when the pick finds none: the host shows the message
+        /// of setting 0x11C9384 and the door refuses (0x51812F-0x518175). True for any other door.
+        virtual bool linkRandomTeleport(FormId /*reference*/) { return true; }
         /// The owned-terminal rule (0x5014C0-0x5015A4): an owner (0x567790), a base without "unlocked by default"
         /// ([form+0xA5] bit 2), and an owning faction without [faction+0x34] bit 2 or an owner whose karma is neither
         /// evil nor very evil (0x47E040): the player takes fKarmaModStealing (-5.0) as RewardKarma does (0x94FD30)
@@ -147,6 +167,28 @@ namespace FalloutScript
         /// 0x573170 returns.
         bool activateWithoutActivator(FormId reference, AnimationWorld& world);
 
+        // ---- The children activated after a delay (the queue of the cell, FalloutNV.exe 0x5455C0 / 0x54C740 /
+        // 0x56A380, Fallout3.exe 0x4DA6C0 / 0x4DE740 / 0x4F2970). The host drives it. ----
+
+        /// One cell's tick of its queue (0x54C821-0x54C89F), with the frame's game time (the frame timer's +0xC: the
+        /// frame's milliseconds held to 10..166, times 0.001, times the time scale, 0 while the timer is paused;
+        /// 0xAA4EE0, Fallout3.exe 0x86C280). The host calls it for the current interior, or for each cell of the
+        /// exterior grid whose load state is 6 (0x455490, 0x450FF0), and not while a menu holds the game (0x702360;
+        /// Fallout3.exe 0x619160). In the order queued, each parent adds the time; a child whose delay is above the
+        /// old sum and not above the new one is activated with the parent as its activator; once no delay is ahead
+        /// the parent leaves the queue, unflagged, its sum back to 0.
+        void tickDelayedChildren(FormId cell, float seconds, AnimationWorld& world);
+        /// The cell's runtime data is freed (0x5451B2): its queue goes; the flags and the sums of the parents stay
+        void releaseCell(FormId cell);
+        /// The reference leaves the cell (0x54CBAA-0x54CBBD): with a sum above 0 it leaves the cell's queue and loses
+        /// its flag (0x545670); the sum stays
+        void leaveCell(FormId reference, FormId cell);
+        /// The saved changes of the reference are applied: a flagged one starts its sum over (0x42DBB4) and is queued
+        /// again (REFR vfunc +0x84, 0x5627C0 -> 0x5455C0)
+        void referenceLoaded(FormId reference, AnimationWorld& world);
+        /// Whether the reference waits on delayed children (its change flag 0x4000000, which saves keep)
+        bool waitsOnDelayedChildren(FormId reference) const;
+
         /// The object rests open or closed without an animation (how a loaded object starts)
         void rest(FormId reference, bool open);
         bool restsOpen(FormId reference) const;
@@ -160,6 +202,20 @@ namespace FalloutScript
         // A script that Lua starts sets the state on the thread of Lua while the thread of the frame reads it
         mutable std::mutex mMutex;
         std::unordered_map<FormId, bool> mOpen;
+
+        struct DelayedChildren
+        {
+            /// The time summed since the activation ([extra 0x54 + 0x14]); never saved
+            float mElapsed = 0;
+            /// Change flag 0x4000000
+            bool mFlagged = false;
+        };
+        std::unordered_map<FormId, DelayedChildren> mDelays;
+        /// The queues of the cells that have runtime data, each in the order the parents were appended
+        std::unordered_map<FormId, std::vector<FormId>> mQueues;
+
+        /// 0x5455C0: appends the parent to its cell's queue, flagged, unless it is there
+        void queueDelayedChildren(FormId reference, AnimationWorld& world);
     };
 
     /// Gives the commands of animations to the interpreter: PlayGroup, IsAnimPlaying, PlayIdle, GetOpenState,

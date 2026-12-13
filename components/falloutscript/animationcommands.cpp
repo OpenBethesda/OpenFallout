@@ -1,5 +1,7 @@
 #include "animationcommands.hpp"
 
+#include <algorithm>
+
 #include "animgroups.hpp"
 #include "arguments.hpp"
 
@@ -87,42 +89,54 @@ namespace FalloutScript
             return true;
         if (world.refusesActivationWithoutActivator(reference))
             return false;
-        // Open (UNREAD, G40): 0x4213C0 hands extra 0x7C to process vfunc 0x60C and removes it
+        // 0x5735E5-0x5735F9
+        world.forgetActivationWatchers(reference);
         const Activation activation = world.activationOf(reference);
         if (activation == Activation::Static)
             return false;
         if (activation == Activation::IdleMarker)
             return true;
         // 0x56A290: the children, the one registered last first, with this reference as their activator (an ash
-        // pile passes on none). Missing feature: a child with a delay is queued on the cell (0x5455C0) and activated
-        // when the time the cell counts passes it (0x56A380); whether that time is game or real time is G45's
+        // pile passes on none). One with a delay waits: after the loop the reference is queued on its cell once
+        // (0x56A34B, 0x56A367-0x56A375), and the cell's tick activates it (tickDelayedChildren)
+        bool delayed = false;
         for (const AnimationWorld::ActivationChild& child : world.activationChildren(reference))
         {
             if (child.mDelay > 0)
-                continue;
-            if (ashPile)
+                delayed = true;
+            else if (ashPile)
                 activateWithoutActivator(child.mChild, world);
             else
                 world.activateBy(child.mChild, reference);
         }
+        if (delayed)
+            queueDelayedChildren(reference, world);
         switch (activation)
         {
             case Activation::Activator:
-                // 0x5113F0. Open (UNREAD, G40): what [form+0x80] (WNAM) and [form+0x84] (RNAM, 0x8325B0) do
+            {
+                // 0x5113F0. The water type (WNAM, [form+0x80]) refuses an activation with no activator (0x5805C0 ->
+                // 0x580670) and its answer is not read (0x5117CC)
                 world.playActivationSound(reference);
                 turn(reference, world, false);
+                const int state = stateOf(reference, world);
+                world.switchRadioStation(reference, state == OpenState::open || state == OpenState::opening);
                 return true;
+            }
             case Activation::Terminal:
-                // 0x501310. Open (UNREAD, G40): the global test 0x709BC0 that refuses first, and the open terminal's
-                // 0x5015F0 -> 0x50172C, which does not turn it (0x50135C-0x501379)
+                // 0x501310. An open terminal goes to 0x5015F0, which without the player as activator does nothing
+                // (0x501618-0x50162B -> 0x50172C), and is not turned (0x50135C-0x501379)
+                if (world.interfaceSwitchingModes())
+                    return false;
                 if (stateOf(reference, world) == OpenState::open)
                     return true;
                 world.chargeTerminalTheft(reference);
                 turn(reference, world, false);
                 return true;
             case Activation::Door:
-                // 0x518AE3-0x518B48; no teleport and no lock test without an actor (0x5181A2-0x51871E). Open (UNREAD,
-                // G42): a door with a random teleport list (0x5195E0, 0x519810)
+                // 0x518AE3-0x518B48; no teleport and no lock test without an actor (0x5181A2-0x51871E)
+                if (!world.linkRandomTeleport(reference))
+                    return false;
                 world.unlockDoor(reference);
                 turn(reference, world, true);
                 return true;
@@ -130,6 +144,111 @@ namespace FalloutScript
                 // CONT 0x516E1C and the others: an activator that is no actor is refused
                 return false;
         }
+    }
+
+    void OpenStates::queueDelayedChildren(FormId reference, AnimationWorld& world)
+    {
+        const FormId cell = world.queueCellOf(reference);
+        if (cell == 0)
+            return;
+        const std::lock_guard lock(mMutex);
+        std::vector<FormId>& queue = mQueues[cell];
+        // 0x5455DD-0x545626: a parent queued already stays where it is, its sum going on
+        if (std::find(queue.begin(), queue.end(), reference) != queue.end())
+            return;
+        mDelays[reference].mFlagged = true;
+        queue.push_back(reference);
+    }
+
+    void OpenStates::tickDelayedChildren(FormId cell, float seconds, AnimationWorld& world)
+    {
+        // A child's activation may queue more parents on this cell: they are ticked in this same walk, as the list
+        // is walked to its end (0x54C834-0x54C89F)
+        std::size_t index = 0;
+        while (true)
+        {
+            FormId parent = 0;
+            float before = 0;
+            {
+                const std::lock_guard lock(mMutex);
+                const auto queue = mQueues.find(cell);
+                if (queue == mQueues.end() || index >= queue->second.size())
+                    return;
+                parent = queue->second[index];
+                before = mDelays[parent].mElapsed;
+            }
+            // 0x56A3BB-0x56A3C4: the sum goes up by the frame's time
+            const float after = before + seconds;
+            bool waiting = false;
+            for (const AnimationWorld::ActivationChild& child : world.activationChildren(parent))
+            {
+                // 0x56A3EC-0x56A3F9: a delay not above the old sum is done (or was none)
+                if (!(before < child.mDelay))
+                    continue;
+                // 0x56A3FE-0x56A41C: the new sum reaches it, else it waits (0x56A423)
+                if (after < child.mDelay)
+                    waiting = true;
+                else
+                    world.activateBy(child.mChild, parent);
+            }
+            const std::lock_guard lock(mMutex);
+            if (waiting)
+                mDelays[parent].mElapsed = after;
+            else
+                mDelays.erase(parent); // 0x56A43C-0x56A450: unflagged, its sum 0
+            const auto queue = mQueues.find(cell);
+            if (queue == mQueues.end())
+                return;
+            const auto at = std::find(queue->second.begin(), queue->second.end(), parent);
+            if (at == queue->second.end())
+                continue; // the activations took it out: what was after it is at `index` now
+            index = static_cast<std::size_t>(at - queue->second.begin());
+            // 0x54C861-0x54C887: done, it leaves the queue
+            if (waiting)
+                ++index;
+            else
+                queue->second.erase(at);
+        }
+    }
+
+    void OpenStates::releaseCell(FormId cell)
+    {
+        const std::lock_guard lock(mMutex);
+        mQueues.erase(cell);
+    }
+
+    void OpenStates::leaveCell(FormId reference, FormId cell)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto delay = mDelays.find(reference);
+        // 0x56A250: only a sum above 0 (one that the cell ticked) takes it out
+        if (delay == mDelays.end() || !(delay->second.mElapsed > 0))
+            return;
+        // 0x545670: out of the cell's queue if the cell has one, and unflagged in any case
+        const auto queue = mQueues.find(cell);
+        if (queue != mQueues.end())
+            queue->second.erase(
+                std::remove(queue->second.begin(), queue->second.end(), reference), queue->second.end());
+        delay->second.mFlagged = false;
+    }
+
+    void OpenStates::referenceLoaded(FormId reference, AnimationWorld& world)
+    {
+        {
+            const std::lock_guard lock(mMutex);
+            const auto delay = mDelays.find(reference);
+            if (delay == mDelays.end() || !delay->second.mFlagged)
+                return;
+            delay->second.mElapsed = 0;
+        }
+        queueDelayedChildren(reference, world);
+    }
+
+    bool OpenStates::waitsOnDelayedChildren(FormId reference) const
+    {
+        const std::lock_guard lock(mMutex);
+        const auto delay = mDelays.find(reference);
+        return delay != mDelays.end() && delay->second.mFlagged;
     }
 
     void OpenStates::rest(FormId reference, bool open)
@@ -155,6 +274,8 @@ namespace FalloutScript
     {
         const std::lock_guard lock(mMutex);
         mOpen.clear();
+        mDelays.clear();
+        mQueues.clear();
     }
 
     void addAnimationCommands(Interpreter& interpreter, OpenStates& states, AnimationWorld& world, Game game)
