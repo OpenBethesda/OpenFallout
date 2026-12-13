@@ -163,6 +163,10 @@ namespace FalloutScript
         /// (0x5EB856-0x5EB8CC). Nothing builds it again after a load (0x95C0A0 re-applies the own list only), so it is
         /// not saved.
         std::vector<FormId> teamTable() const;
+        /// Told, with nothing held, each time a team perk's entries go to the teammates there are (the add or rank
+        /// change 0x5EB73A-0x5EB7BF, add true) or come off them (the remove 0x5EB856-0x5EB8CC, add false); not when
+        /// there is none (0x5EB745, 0x5EB856). The perk engine answers.
+        void setTeamEntries(std::function<void(FormId perk, const std::vector<FormId>& teammates, bool add)> told);
 
         void addNote(FormId note);
         void removeNote(FormId note);
@@ -200,6 +204,7 @@ namespace FalloutScript
         std::vector<std::pair<FormId, int>> mTeamPerks;
         std::function<std::vector<FormId>()> mTeammates;
         std::vector<FormId> mTeamTable;
+        std::function<void(FormId, const std::vector<FormId>&, bool)> mTeamEntries;
         std::set<FormId> mNotes;
     };
 

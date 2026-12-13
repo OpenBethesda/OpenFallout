@@ -393,36 +393,54 @@ namespace FalloutScript
     {
         if (perk == 0)
             return;
-        const std::size_t mates = teammates().size();
-        const std::lock_guard lock(mMutex);
-        const auto found = std::find_if(
-            mTeamPerks.begin(), mTeamPerks.end(), [perk](const auto& entry) { return entry.first == perk; });
-        if (found != mTeamPerks.end())
+        const std::vector<FormId> mates = teammates();
+        std::function<void(FormId, const std::vector<FormId>&, bool)> told;
         {
-            // The same rank again does nothing (0x9637E9-0x9637F3)
-            if (found->second == rank)
-                return;
-            found->second = rank;
+            const std::lock_guard lock(mMutex);
+            const auto found = std::find_if(
+                mTeamPerks.begin(), mTeamPerks.end(), [perk](const auto& entry) { return entry.first == perk; });
+            if (found != mTeamPerks.end())
+            {
+                // The same rank again does nothing (0x9637E9-0x9637F3)
+                if (found->second == rank)
+                    return;
+                found->second = rank;
+            }
+            else
+                mTeamPerks.emplace_back(perk, rank);
+            mTeamTable.insert(mTeamTable.end(), mates.size(), perk);
+            told = mTeamEntries;
         }
-        else
-            mTeamPerks.emplace_back(perk, rank);
-        mTeamTable.insert(mTeamTable.end(), mates, perk);
+        if (told && !mates.empty())
+            told(perk, mates, true);
     }
 
     bool PlayerProgress::removeTeamPerk(FormId perk)
     {
-        const std::size_t mates = teammates().size();
-        const std::lock_guard lock(mMutex);
-        const auto found = std::find_if(
-            mTeamPerks.begin(), mTeamPerks.end(), [perk](const auto& entry) { return entry.first == perk; });
-        if (found == mTeamPerks.end())
-            return false;
-        mTeamPerks.erase(found);
-        // Copies the table no longer has stay out, and copies of teammates that left stay in (0x5EB856-0x5EB8CC)
-        for (std::size_t i = 0; i < mates; ++i)
-            if (const auto copy = std::find(mTeamTable.begin(), mTeamTable.end(), perk); copy != mTeamTable.end())
-                mTeamTable.erase(copy);
+        const std::vector<FormId> mates = teammates();
+        std::function<void(FormId, const std::vector<FormId>&, bool)> told;
+        {
+            const std::lock_guard lock(mMutex);
+            const auto found = std::find_if(
+                mTeamPerks.begin(), mTeamPerks.end(), [perk](const auto& entry) { return entry.first == perk; });
+            if (found == mTeamPerks.end())
+                return false;
+            mTeamPerks.erase(found);
+            // Copies the table no longer has stay out, and copies of teammates that left stay in (0x5EB856-0x5EB8CC)
+            for (std::size_t i = 0; i < mates.size(); ++i)
+                if (const auto copy = std::find(mTeamTable.begin(), mTeamTable.end(), perk); copy != mTeamTable.end())
+                    mTeamTable.erase(copy);
+            told = mTeamEntries;
+        }
+        if (told && !mates.empty())
+            told(perk, mates, false);
         return true;
+    }
+
+    void PlayerProgress::setTeamEntries(std::function<void(FormId, const std::vector<FormId>&, bool)> told)
+    {
+        const std::lock_guard lock(mMutex);
+        mTeamEntries = std::move(told);
     }
 
     void PlayerProgress::setTeammates(std::function<std::vector<FormId>()> teammates)

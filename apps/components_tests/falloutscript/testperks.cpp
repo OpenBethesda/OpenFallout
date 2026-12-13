@@ -134,6 +134,51 @@ namespace
         EXPECT_THAT(f.mProgress.teamTable(), IsEmpty());
     }
 
+    TEST(FalloutScriptPerksTest, aTeamPerksAbilityAndQuestEntriesGoToEachTeammate)
+    {
+        // 0x5EB73A-0x5EB7BF: every entry of every rank, the teammates in turn for each; an ability entry gives the
+        // teammate its spell (0x5E9EE0), a quest entry sets the stage once per teammate (0x5E9BA0); the remove takes
+        // the spells off and does nothing to the quest (0x5EB856-0x5EB8CC, 0x8D0600)
+        constexpr FormId dog = 0x01000101;
+        constexpr FormId spell = 0x01000700;
+        constexpr FormId quest = 0x01000800;
+        Fixture f;
+        PerkInfo info = perk(swiftLearner, "Swift Learner", 2, 2);
+        PerkEntry ability;
+        ability.mType = PerkEntry::Ability;
+        ability.mAbility = spell;
+        ability.mRank = 1;
+        PerkEntry stage;
+        stage.mType = PerkEntry::QuestStage;
+        stage.mQuest = quest;
+        stage.mStage = 30;
+        info.mEntries = { ability, stage };
+        f.mRecords.mPerks[swiftLearner] = info;
+        std::vector<std::string> told;
+        f.mEngine.setTeamAbility([&told](FormId teammate, FormId given, bool add) {
+            told.push_back((add ? "add " : "remove ") + std::to_string(teammate) + " " + std::to_string(given));
+        });
+        f.mEngine.setQuestSetter([&told](FormId setQuest, int setStage) {
+            told.push_back("stage " + std::to_string(setQuest) + " " + std::to_string(setStage));
+        });
+        std::vector<FormId> mates;
+        f.mProgress.setTeammates([&mates] { return mates; });
+
+        // No teammate, nothing (0x5EB745)
+        f.mProgress.setTeamPerkRank(swiftLearner, 1);
+        EXPECT_THAT(told, IsEmpty());
+        mates = { raider, dog };
+        const std::string a = std::to_string(raider);
+        const std::string b = std::to_string(dog);
+        const std::string s = std::to_string(spell);
+        const std::string q = std::to_string(quest) + " 30";
+        f.mProgress.setTeamPerkRank(swiftLearner, 2);
+        EXPECT_THAT(told, ElementsAre("add " + a + " " + s, "add " + b + " " + s, "stage " + q, "stage " + q));
+        told.clear();
+        EXPECT_TRUE(f.mProgress.removeTeamPerk(swiftLearner));
+        EXPECT_THAT(told, ElementsAre("remove " + a + " " + s, "remove " + b + " " + s));
+    }
+
     TEST(FalloutScriptPerksTest, multipliesWithThePerkAtItsRank)
     {
         Fixture f;

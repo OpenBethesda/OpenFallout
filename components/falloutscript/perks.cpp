@@ -12,6 +12,47 @@ namespace FalloutScript
         , mProgress(progress)
         , mValues(values)
     {
+        mProgress.setTeamEntries(
+            [this](FormId perk, const std::vector<FormId>& teammates, bool add) { teamEntries(perk, teammates, add); });
+    }
+
+    PerkEngine::~PerkEngine()
+    {
+        mProgress.setTeamEntries(nullptr);
+    }
+
+    void PerkEngine::setTeamAbility(std::function<void(FormId, FormId, bool)> handler)
+    {
+        const std::lock_guard lock(mMutex);
+        mTeamAbility = std::move(handler);
+    }
+
+    void PerkEngine::teamEntries(FormId perk, const std::vector<FormId>& teammates, bool add)
+    {
+        PerkInfo perkInfo;
+        if (!info(perk, perkInfo))
+            return;
+        std::function<void(FormId, FormId, bool)> ability;
+        std::function<void(FormId, int)> quest;
+        {
+            const std::lock_guard lock(mMutex);
+            ability = mTeamAbility;
+            quest = mQuestSetter;
+        }
+        // Every entry of every rank (no rank test), each for every teammate in turn (0x5EB75C-0x5EB7CA); the
+        // entry-point entries are the team table's (PlayerProgress)
+        for (const PerkEntry& entry : perkInfo.mEntries)
+            for (const FormId teammate : teammates)
+            {
+                // 0x5E9EE0 / 0x5E9F20: nothing for an entry with no spell. The magic tick 0x8C3C40 that follows only
+                // runs the teammate's update with the time since its last one (G47 1f)
+                if (entry.mType == PerkEntry::Ability && entry.mAbility != 0 && ability)
+                    ability(teammate, entry.mAbility, add);
+                // 0x5E9BA0: the stage is set as SetStage sets it (0x60D510), once per teammate, the teammate unused;
+                // taking a quest entry off does nothing (0x8D0600)
+                else if (add && entry.mType == PerkEntry::QuestStage && entry.mQuest != 0 && quest)
+                    quest(entry.mQuest, entry.mStage);
+            }
     }
 
     void PerkEngine::setConditions(ConditionCheck check)
