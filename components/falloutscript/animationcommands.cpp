@@ -157,13 +157,14 @@ namespace FalloutScript
         if (std::find(queue.begin(), queue.end(), reference) != queue.end())
             return;
         mDelays[reference].mFlagged = true;
-        queue.push_back(reference);
+        // 0x5AE3D0 puts the new one at the head
+        queue.insert(queue.begin(), reference);
     }
 
     void OpenStates::tickDelayedChildren(FormId cell, float seconds, AnimationWorld& world)
     {
-        // A child's activation may queue more parents on this cell: they are ticked in this same walk, as the list
-        // is walked to its end (0x54C834-0x54C89F)
+        // The walk goes from the head on (0x54C834-0x54C89F); a parent that a child's activation queues goes in at
+        // the head, behind the walk, and waits for the next tick
         std::size_t index = 0;
         while (true)
         {

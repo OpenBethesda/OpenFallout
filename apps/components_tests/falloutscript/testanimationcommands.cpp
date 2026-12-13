@@ -796,4 +796,22 @@ namespace
         EXPECT_THAT(setup.mAnimations.mEvents, IsEmpty());
         EXPECT_THAT(setup.mAnimations.mPlayed, IsEmpty());
     }
+
+    TEST(FalloutScriptAnimationCommandsTest, the_parent_queued_last_is_ticked_first)
+    {
+        // 0x5455C0 puts the new parent at the head (0x5AE3D0) and the tick walks from the head (0x54C834)
+        Runner setup;
+        for (const FormId parent : { gate, lever })
+        {
+            setup.mAnimations.mNoOpenState.insert(parent);
+            setup.mAnimations.mActivation[parent] = Activation::Other;
+            setup.mAnimations.mCell[parent] = cell;
+        }
+        setup.mAnimations.mChildren[gate] = { { wire, 1 } };
+        setup.mAnimations.mChildren[lever] = { { bulb, 1 } };
+        setup.mStates.activateWithoutActivator(gate, setup.mAnimations);
+        setup.mStates.activateWithoutActivator(lever, setup.mAnimations);
+        setup.mStates.tickDelayedChildren(cell, 1, setup.mAnimations);
+        EXPECT_THAT(setup.mAnimations.mActivatedBy, ElementsAre(Pair(bulb, lever), Pair(wire, gate)));
+    }
 }

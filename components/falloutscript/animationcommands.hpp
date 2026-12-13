@@ -174,7 +174,7 @@ namespace FalloutScript
         /// frame's milliseconds held to 10..166, times 0.001, times the time scale, 0 while the timer is paused;
         /// 0xAA4EE0, Fallout3.exe 0x86C280). The host calls it for the current interior, or for each cell of the
         /// exterior grid whose load state is 6 (0x455490, 0x450FF0), and not while a menu holds the game (0x702360;
-        /// Fallout3.exe 0x619160). In the order queued, each parent adds the time; a child whose delay is above the
+        /// Fallout3.exe 0x619160). From the parent queued last on, each adds the time; a child whose delay is above the
         /// old sum and not above the new one is activated with the parent as its activator; once no delay is ahead
         /// the parent leaves the queue, unflagged, its sum back to 0.
         void tickDelayedChildren(FormId cell, float seconds, AnimationWorld& world);
@@ -211,7 +211,7 @@ namespace FalloutScript
             bool mFlagged = false;
         };
         std::unordered_map<FormId, DelayedChildren> mDelays;
-        /// The queues of the cells that have runtime data, each in the order the parents were appended
+        /// The queues of the cells that have runtime data, each with the parent queued last first (0x5AE3D0)
         std::unordered_map<FormId, std::vector<FormId>> mQueues;
 
         /// 0x5455C0: appends the parent to its cell's queue, flagged, unless it is there

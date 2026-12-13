@@ -152,7 +152,12 @@ namespace
         stage.mType = PerkEntry::QuestStage;
         stage.mQuest = quest;
         stage.mStage = 30;
-        info.mEntries = { ability, stage };
+        // In the record the ability comes first; the list puts the quest entry of the same rank and priority first
+        // (0x5EB460); the rank-0 quest entry before both
+        PerkEntry early = stage;
+        early.mRank = 0;
+        early.mStage = 10;
+        info.mEntries = { ability, stage, early };
         f.mRecords.mPerks[swiftLearner] = info;
         std::vector<std::string> told;
         f.mEngine.setTeamAbility([&told](FormId teammate, FormId given, bool add) {
@@ -173,7 +178,10 @@ namespace
         const std::string s = std::to_string(spell);
         const std::string q = std::to_string(quest) + " 30";
         f.mProgress.setTeamPerkRank(swiftLearner, 2);
-        EXPECT_THAT(told, ElementsAre("add " + a + " " + s, "add " + b + " " + s, "stage " + q, "stage " + q));
+        const std::string e = std::to_string(quest) + " 10";
+        EXPECT_THAT(told,
+            ElementsAre(
+                "stage " + e, "stage " + e, "stage " + q, "stage " + q, "add " + a + " " + s, "add " + b + " " + s));
         told.clear();
         EXPECT_TRUE(f.mProgress.removeTeamPerk(swiftLearner));
         EXPECT_THAT(told, ElementsAre("remove " + a + " " + s, "remove " + b + " " + s));

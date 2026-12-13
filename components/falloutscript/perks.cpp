@@ -39,9 +39,20 @@ namespace FalloutScript
             ability = mTeamAbility;
             quest = mQuestSetter;
         }
+        // The perk's list as its loader keeps it (0x5EAFEB -> 0x5EB410, sorted insert 0x7A7EB0 with 0x5EB460): rank up,
+        // then priority down, then quest, ability, entry point; entries alike in all three, the last in the record
+        // first
+        std::vector<PerkEntry> entries(perkInfo.mEntries.rbegin(), perkInfo.mEntries.rend());
+        std::stable_sort(entries.begin(), entries.end(), [](const PerkEntry& a, const PerkEntry& b) {
+            if (a.mRank != b.mRank)
+                return a.mRank < b.mRank;
+            if (a.mPriority != b.mPriority)
+                return a.mPriority > b.mPriority;
+            return a.mType < b.mType;
+        });
         // Every entry of every rank (no rank test), each for every teammate in turn (0x5EB75C-0x5EB7CA); the
         // entry-point entries are the team table's (PlayerProgress)
-        for (const PerkEntry& entry : perkInfo.mEntries)
+        for (const PerkEntry& entry : entries)
             for (const FormId teammate : teammates)
             {
                 // 0x5E9EE0 / 0x5E9F20: nothing for an entry with no spell. The magic tick 0x8C3C40 that follows only
