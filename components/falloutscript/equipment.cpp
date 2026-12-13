@@ -544,10 +544,24 @@ namespace FalloutScript
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mThreshold; });
     }
 
-    double Equipment::upperBodyRating(FormId actor)
+    int Equipment::upperBodyClass(FormId actor)
     {
-        return sumOfWornArmor(
-            actor, [](const ItemInfo& info) { return (info.mSlots & BipedSlot::upperBody) != 0 ? info.mRating : 0.0; });
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const bool fallout3 = provider && provider().mFallout3;
+        // the exe asks once for the worn entry on slot 2 (0x4C8C10); pieces that share a slot cannot be worn together
+        for (const WornPiece& piece : wornArmor(actor))
+        {
+            ItemInfo info;
+            if (!mRecords.itemInfo(piece.mItem, info) || info.mKind != ItemKind::Armor
+                || (info.mSlots & BipedSlot::upperBody) == 0)
+                continue;
+            return (info.mGeneralFlags & (fallout3 ? 0x80 : 0x88)) != 0 ? 2 : 1;
+        }
+        return 0;
     }
 
     bool Equipment::inventoryWeight(FormId actor, double& weight)
@@ -680,7 +694,7 @@ namespace FalloutScript
             return call.mReference != 0 ? equipment.cappedArmorRating(call.mReference) : 0.0;
         });
         interpreter.setHandler("GetArmorRatingUpperBody", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.upperBodyRating(call.mReference) : 0.0;
+            return call.mReference != 0 ? equipment.upperBodyClass(call.mReference) : 0.0;
         });
     }
 }

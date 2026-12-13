@@ -304,11 +304,27 @@ namespace
 
         EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 25);
         EXPECT_DOUBLE_EQ(setup.mEquipment.damageThreshold(guard), 4);
-        EXPECT_DOUBLE_EQ(setup.mEquipment.upperBodyRating(guard), 20);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
 
         setup.mEquipment.unequip(guard, vest);
         EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 5);
-        EXPECT_DOUBLE_EQ(setup.mEquipment.upperBodyRating(guard), 0);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 0);
+    }
+
+    TEST(FalloutScriptEquipmentTest, get_armor_rating_upper_body_answers_the_class_of_the_upper_body_armor)
+    {
+        // FalloutNV.exe 0x514410: general flag 0x80 or 0x08 gives 2; Fallout3.exe 0x4B4F80 tests 0x80 only
+        Wardrobe setup;
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x08;
+        setup.mEquipment.equip(guard, vest);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
+
+        FalloutScript::Wear::Settings fallout3;
+        fallout3.mFallout3 = true;
+        setup.mEquipment.setWearSettings([&fallout3]() -> const FalloutScript::Wear::Settings& { return fallout3; });
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x80;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
     }
 
     TEST(FalloutScriptEquipmentTest, only_what_a_character_carries_and_can_be_worn_goes_on)
@@ -399,7 +415,7 @@ namespace
         EXPECT_THAT(setup.mEquipment.armor(guard), ElementsAre(vest, helmet));
         EXPECT_TRUE(setup.mEquipment.isEquipped(guard, vest));
         EXPECT_DOUBLE_EQ(setup.mEquipment.armorRating(guard), 25);
-        EXPECT_DOUBLE_EQ(setup.mEquipment.upperBodyRating(guard), 20);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
         EXPECT_THAT(setup.mEquipment.takeChanges(), IsEmpty());
 
         // A change of clothes starts from what was worn
@@ -715,7 +731,6 @@ namespace
         setup.mEquipment.wear(guard, vest, 200);
         EXPECT_NEAR(setup.mEquipment.armorRating(guard), 15, 1e-9);
         EXPECT_NEAR(setup.mEquipment.damageThreshold(guard), 3, 1e-9); // 3 * 0.75 = 2.25: the next whole number up
-        EXPECT_NEAR(setup.mEquipment.upperBodyRating(guard), 15, 1e-9);
         EXPECT_EQ(setup.mEquipment.wornArmor(guard).front().mCondition, 250);
     }
 

@@ -48,6 +48,8 @@ namespace FalloutScript
         double mWeight = 0;
         /// Weapons and armor: the most health a copy has (the record's health; 0 for an item that does not wear out)
         double mHealth = 0;
+        /// Armor: the general flags byte of BMDT (0x80 heavy); GetArmorRatingUpperBody reads it
+        std::uint8_t mGeneralFlags = 0;
     };
 
     /// The biped flags that armor covers a body part with that the rest of this component has to know by name
@@ -189,7 +191,9 @@ namespace FalloutScript
         /// GetArmorRating: the rating held to fMaxArmorRating when that is above 0 (FalloutNV.exe 0x8D243D-0x8D2492)
         double cappedArmorRating(FormId actor);
         double damageThreshold(FormId actor);
-        double upperBodyRating(FormId actor);
+        /// GetArmorRatingUpperBody (FalloutNV.exe eval 0x5A2CE0, Fallout3.exe 0x5126F0): 0 when no armor covers the
+        /// upper body, 2 when its general flags have 0x80 or 0x08 (0x514410; Fallout 3 0x80 only, 0x4B4F80), else 1
+        int upperBodyClass(FormId actor);
 
         /// Whether the weapon is out of its holster
         bool weaponDrawn(FormId actor);
