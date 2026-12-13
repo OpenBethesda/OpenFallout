@@ -52,6 +52,7 @@ namespace FalloutScript
         virtual bool isPlayer(FormId /*reference*/) { return false; }
         /// The actors of section 0 of the process lists (FalloutNV.exe 0x11E0E84: the High ones, in the order 0x96D450
         /// put them in), which KillAllActors walks with no player test (0x5BE4F0). False when the host keeps no lists.
+        /// FROZEN: shared with #290, keep this declaration byte for byte.
         virtual bool highProcessActors(std::vector<FormId>& /*actors*/) { return false; }
     };
 
