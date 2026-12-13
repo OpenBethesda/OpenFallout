@@ -7,13 +7,13 @@ namespace
 {
     using namespace FalloutScript;
 
-    ProcessInputs inputs(CellLoad cell, bool has3D, bool teammate = false, bool bulk = false, bool keeps = false)
+    ProcessInputs inputs(CellLoad cell, bool has3D, bool queued = false, bool loading = false, bool keeps = false)
     {
         ProcessInputs result;
         result.mCell = cell;
         result.mHas3D = has3D;
-        result.mTeammate = teammate;
-        result.mBulkLoading = bulk;
+        result.mQueued3D = queued;
+        result.mSaveLoading = loading;
         result.mCellKeepsActors = keeps;
         return result;
     }
@@ -25,7 +25,7 @@ namespace
         EXPECT_EQ(desiredProcessLevel(inputs(CellLoad::Loaded, true)), ProcessLevel::MiddleHigh);
     }
 
-    TEST(FalloutScriptProcessLevelsTest, a_follower_or_a_bulk_load_counts_as_interesting_without_3d)
+    TEST(FalloutScriptProcessLevelsTest, queued_3d_or_a_save_loading_counts_as_interesting_without_3d)
     {
         EXPECT_EQ(desiredProcessLevel(inputs(CellLoad::Attached, false, true)), ProcessLevel::High);
         EXPECT_EQ(desiredProcessLevel(inputs(CellLoad::Attached, false, false, true)), ProcessLevel::High);
@@ -42,7 +42,7 @@ namespace
     TEST(FalloutScriptProcessLevelsTest, an_actor_with_no_loaded_cell_is_low_whatever_else_it_has)
     {
         EXPECT_EQ(desiredProcessLevel(inputs(CellLoad::None, false)), ProcessLevel::Low);
-        // The cell-state helper of the executable says no for a null cell, so a follower there is low too
+        // The cell-state helper of the executable says no for a null cell, so a queued one there is low too
         EXPECT_EQ(desiredProcessLevel(inputs(CellLoad::None, true, true, true)), ProcessLevel::Low);
     }
 

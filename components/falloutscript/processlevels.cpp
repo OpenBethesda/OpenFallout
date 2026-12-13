@@ -22,7 +22,7 @@ namespace FalloutScript
 
     ProcessLevel desiredProcessLevel(const ProcessInputs& inputs)
     {
-        const bool interesting = inputs.mBulkLoading || inputs.mHas3D || inputs.mTeammate;
+        const bool interesting = inputs.mSaveLoading || inputs.mHas3D || inputs.mQueued3D;
         if (interesting)
         {
             if (inputs.mCell == CellLoad::Attached)

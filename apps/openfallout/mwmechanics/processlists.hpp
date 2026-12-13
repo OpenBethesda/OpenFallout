@@ -62,6 +62,11 @@ namespace OFMechanics
         /// something else moves in this frame
         void updateBodies(float duration, bool paused, const std::function<bool(const OFWorld::Ptr&)>& held);
 
+        /// The High actors (the player is apart) in the order of section 0 of the executable's lists (NV 0x11E0E84):
+        /// one that becomes High goes to the end (0x96D450 -> 0x96A970), and one that leaves it is replaced by the last
+        /// (0x96D470 -> 0x96AA40)
+        std::vector<OFWorld::Ptr> highActors() const;
+
         /// How many actors have the tier (the player counts: it is High)
         std::size_t count(ProcessLevel level) const;
         std::size_t size() const { return mActors.size(); }
@@ -72,7 +77,7 @@ namespace OFMechanics
 
     private:
         /// The tier the actor should have now
-        static ProcessLevel judge(const Actor& actor);
+        ProcessLevel judge(const Actor& actor) const;
         /// Gives the actor its tier, and when that is High notes whether it is to be placed (NV 0x881D30)
         void setLevel(Actor& actor, ProcessLevel level);
 
@@ -80,6 +85,9 @@ namespace OFMechanics
         std::map<const OFWorld::LiveCellRefBase*, std::unique_ptr<Actor>> mActors;
         bool mGameLoading = false;
         std::vector<const OFWorld::LiveCellRefBase*> mToPlace;
+        /// Section 0 (High), in the executable's order
+        std::vector<const OFWorld::LiveCellRefBase*> mHigh;
+        void leaveHigh(const OFWorld::LiveCellRefBase* key);
     };
 }
 
