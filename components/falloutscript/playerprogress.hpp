@@ -201,6 +201,9 @@ namespace FalloutScript
         /// When each perk was gained or last gained a rank (a count), which is the order of its entries in a list
         std::map<std::pair<FormId, FormId>, std::uint64_t> mPerkOrder;
         std::uint64_t mPerkCount = 0;
+        /// When each perk went into the list (a count): the newest is the head, since AddPerk pushes a new perk to the
+        /// front and a new rank changes it in place (FalloutNV.exe 0x963790: 0x9637E6-0x963819, 0x963867-0x96388D)
+        std::map<std::pair<FormId, FormId>, std::uint64_t> mPerkListed;
         std::vector<std::pair<FormId, int>> mTeamPerks;
         std::function<std::vector<FormId>()> mTeammates;
         std::vector<FormId> mTeamTable;

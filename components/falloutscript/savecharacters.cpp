@@ -409,16 +409,23 @@ namespace FalloutScript
                 out.i32(stat);
                 out.i32(value);
             }
-            out.count(progress.mPerks.size());
+            // Version 3: the list from its head, the newest first, as the player's save writes it (0x9590F0); the
+            // order of the entries is not kept, a load builds it again from the list (0x95C0A0)
+            std::vector<std::pair<std::uint64_t, std::pair<FormId, FormId>>> listed;
             for (const auto& [key, rank] : progress.mPerks)
+            {
+                const auto place = progress.mPerkListed.find(key);
+                listed.push_back({ place != progress.mPerkListed.end() ? place->second : 0, key });
+            }
+            std::stable_sort(
+                listed.begin(), listed.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            out.count(listed.size());
+            for (const auto& [place, key] : listed)
             {
                 out.form(key.first);
                 out.form(key.second);
-                out.i32(rank);
-                const auto order = progress.mPerkOrder.find(key);
-                out.u64(order != progress.mPerkOrder.end() ? order->second : 0);
+                out.i32(progress.mPerks.at(key));
             }
-            out.u64(progress.mPerkCount);
             writeForms(out, progress.mNotes);
             // Version 2: the team list (written always, as the player's save does at 0x95A205-0x95A297)
             out.count(progress.mTeamPerks.size());
@@ -449,20 +456,24 @@ namespace FalloutScript
             }
             std::map<std::pair<FormId, FormId>, int> perks;
             std::map<std::pair<FormId, FormId>, std::uint64_t> order;
-            const std::size_t perkCount = in.count(20);
+            std::map<std::pair<FormId, FormId>, std::uint64_t> listed;
+            const std::size_t perkCount = in.count(version >= 3 ? 12 : 20);
             for (std::size_t i = 0; i < perkCount; ++i)
             {
                 const std::optional<FormId> owner = in.form();
                 const std::optional<FormId> perk = in.form();
                 const int rank = in.i32();
-                const std::uint64_t place = in.u64();
+                // Each record is pushed to the front (0x95A3B0, 0x95B08A), so the list comes back the other way round,
+                // and its entries go in from the new head (0x95C0A0 walks 0x95C49F-0x95C4EB)
+                const std::uint64_t place = version >= 3 ? perkCount - i : in.u64();
                 if (owner && perk)
                 {
                     perks[{ *owner, *perk }] = rank;
                     order[{ *owner, *perk }] = place;
+                    listed[{ *owner, *perk }] = version >= 3 ? i + 1 : place;
                 }
             }
-            const std::uint64_t counted = in.u64();
+            const std::uint64_t counted = version >= 3 ? perkCount : in.u64();
             std::set<FormId> notes = readForms(in);
             // A perk that is no longer there is dropped (0x95BD2A-0x95BE2A)
             std::vector<std::pair<FormId, int>> team;
@@ -473,8 +484,8 @@ namespace FalloutScript
                 {
                     const std::optional<FormId> perk = in.form();
                     const int rank = in.i32();
-                    if (perk)
-                        team.emplace_back(*perk, rank);
+                    if (perk) // pushed to the front, as the own list
+                        team.emplace(team.begin(), *perk, rank);
                 }
             }
 
@@ -490,6 +501,7 @@ namespace FalloutScript
             progress.mPerks = std::move(perks);
             progress.mPerkOrder = std::move(order);
             progress.mPerkCount = counted;
+            progress.mPerkListed = std::move(listed);
             progress.mNotes = std::move(notes);
             progress.mTeamPerks = std::move(team);
         }

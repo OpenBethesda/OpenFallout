@@ -31,6 +31,7 @@ namespace FalloutScript
         mPerks.clear();
         mPerkOrder.clear();
         mPerkCount = 0;
+        mPerkListed.clear();
         mTeamPerks.clear();
         mTeamTable.clear();
         mNotes.clear();
@@ -318,6 +319,8 @@ namespace FalloutScript
             return;
         const std::lock_guard lock(mMutex);
         int& rank = mPerks[{ character, perk }];
+        if (rank == 0)
+            mPerkListed[{ character, perk }] = mPerkCount + 1;
         if (rank < std::numeric_limits<int>::max())
             ++rank;
         // A perk that gains a rank puts the entries of the rank in the list of the games then
@@ -329,6 +332,7 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         mPerks.erase({ character, perk });
         mPerkOrder.erase({ character, perk });
+        mPerkListed.erase({ character, perk });
     }
 
     void PlayerProgress::setPerkRanks(std::function<int(FormId)> ranks)
@@ -407,7 +411,7 @@ namespace FalloutScript
                 found->second = rank;
             }
             else
-                mTeamPerks.emplace_back(perk, rank);
+                mTeamPerks.emplace(mTeamPerks.begin(), perk, rank); // pushed to the front (0x963894-0x9638BA)
             mTeamTable.insert(mTeamTable.end(), mates.size(), perk);
             told = mTeamEntries;
         }

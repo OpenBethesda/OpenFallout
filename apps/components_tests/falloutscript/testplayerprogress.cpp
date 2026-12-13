@@ -365,8 +365,9 @@ namespace
         EXPECT_EQ(setup.mProgress.perkRank(player, toughness), 0);
         EXPECT_EQ(call(OpHasPerk, toughness, 1), 1.0);
         EXPECT_EQ(call(OpHasPerk, toughness, 0), 0.0);
+        // The newest is the head (0x963894-0x9638BA)
         EXPECT_THAT(setup.mProgress.teamPerks(),
-            ElementsAre(std::pair<FormId, int>{ toughness, 2 }, std::pair<FormId, int>{ otherPerk, 1 }));
+            ElementsAre(std::pair<FormId, int>{ otherPerk, 1 }, std::pair<FormId, int>{ toughness, 2 }));
         // An own perk leaves the team list alone, and the team's remove takes the entry out
         call(OpAddPerk, toughness, 0);
         call(OpRemovePerk, toughness, 1);
@@ -386,6 +387,43 @@ namespace
         FalloutScript::SaveReader in(bytes);
         FalloutScript::readProgress(loaded, in, FalloutScript::progressSectionVersion);
         EXPECT_THAT(loaded.teamPerks(), ElementsAre(std::pair<FormId, int>{ otherPerk, 1 }));
+    }
+
+    TEST(FalloutScriptPlayerProgressTest, each_load_turns_the_perk_list_round_and_builds_the_entries_from_its_head)
+    {
+        constexpr FormId first = 0x00031001;
+        constexpr FormId second = 0x00031002;
+        constexpr FormId third = 0x00031003;
+        FalloutScript::PlayerProgress progress;
+        progress.addPerk(player, first);
+        progress.addPerk(player, second);
+        progress.addPerk(player, third);
+        // A new rank puts the perk's entries in last but leaves it where it is in the list
+        progress.addPerk(player, first);
+        using Perk = std::pair<FormId, int>;
+        EXPECT_THAT(progress.perksOf(player), ElementsAre(Perk{ second, 1 }, Perk{ third, 1 }, Perk{ first, 2 }));
+        progress.setTeamPerkRank(first, 1);
+        progress.setTeamPerkRank(second, 1);
+        EXPECT_THAT(progress.teamPerks(), ElementsAre(Perk{ second, 1 }, Perk{ first, 1 }));
+
+        const auto reload = [](FalloutScript::PlayerProgress& from, FalloutScript::PlayerProgress& to) {
+            FalloutScript::SaveWriter out;
+            FalloutScript::writeProgress(from, out);
+            const std::string bytes = out.take();
+            FalloutScript::SaveReader in(bytes);
+            FalloutScript::readProgress(to, in, FalloutScript::progressSectionVersion);
+            EXPECT_TRUE(in.atEnd());
+        };
+        // Saved newest first and pushed to the front again: the oldest is the head, its entries go in first
+        FalloutScript::PlayerProgress once;
+        reload(progress, once);
+        EXPECT_THAT(once.perksOf(player), ElementsAre(Perk{ first, 2 }, Perk{ second, 1 }, Perk{ third, 1 }));
+        EXPECT_THAT(once.teamPerks(), ElementsAre(Perk{ first, 1 }, Perk{ second, 1 }));
+        // And the next load turns it round again
+        FalloutScript::PlayerProgress twice;
+        reload(once, twice);
+        EXPECT_THAT(twice.perksOf(player), ElementsAre(Perk{ third, 1 }, Perk{ second, 1 }, Perk{ first, 2 }));
+        EXPECT_THAT(twice.teamPerks(), ElementsAre(Perk{ second, 1 }, Perk{ first, 1 }));
     }
 
     TEST(FalloutScriptPlayerProgressCommandsTest, a_script_adds_and_removes_notes)
