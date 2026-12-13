@@ -2276,6 +2276,15 @@ namespace OFScript
         double jumpHeight(const OFWorld::Ptr& ptr, bool swimming);
         /// Whether the actor is a teammate of the player (a follower: the third test of the tier rule, A.T2)
         bool isPlayerTeammate(const OFWorld::Ptr& ptr);
+        /// Whether a script moved the actor into a cell that was not loaded since it last got a High process (NV
+        /// 0x5CCE1B sets its angle X to FLT_MAX, which 0x8820C2 reads and clears), and forgets it
+        bool takePlaceMark(const OFWorld::Ptr& ptr);
+        /// Actor value 0x10, Health, its base value (the actor value owner's slot +4, 0x8803A0: the base form's value,
+        /// not the damage)
+        double baseHealthOf(const OFWorld::Ptr& ptr)
+        {
+            return mActorValues.base(scriptReferenceOf(ptr), FalloutScript::ActorValue::health);
+        }
         /// The Paralysis actor value (47) is above 0: the actor can neither move nor act
         bool isParalyzed(const OFWorld::Ptr& ptr);
         /// The form id the Fallout scripts know the reference by (PlayerRef for the player; 0 for none)
@@ -3345,6 +3354,9 @@ namespace OFScript
         std::map<FalloutScript::FormId, FalloutScript::FormId> mAshPiles;
         /// The references whose XAPR or XACR names a parent, by the parent, the one registered last first (extra 0x54):
         /// a child is registered as its cell loads (the fix-up 0x416BE0 from the cell's 0x542D40, 0x41EDD0)
+        /// The actors takePlaceMark tells of (saved)
+        std::mutex mPlaceMarkMutex;
+        std::set<FalloutScript::FormId> mPlaceMarks;
         /// The references that SetDestroyed 0 cleared, whose record's flag 0x800000 no longer counts (saved)
         std::mutex mDestroyedMutex;
         std::set<FalloutScript::FormId> mDestroyedCleared;

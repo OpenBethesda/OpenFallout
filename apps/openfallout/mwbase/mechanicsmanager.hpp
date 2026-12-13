@@ -79,6 +79,9 @@ namespace OFBase
         /// The player was made anew or loaded: its actor is made for it again
         virtual void playerLoaded() = 0;
 
+        /// A save is being loaded: the actors that get a High process meanwhile keep their saved places (NV 0x848CA0)
+        virtual void setGameLoading(bool loading) = 0;
+
         /// The actor the world keeps for the reference (the player, or a Fallout character or creature of a cell in the
         /// scene); null for anything else
         virtual OFMechanics::Actor* getActor(const OFWorld::Ptr& ptr) = 0;

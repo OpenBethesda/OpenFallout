@@ -472,6 +472,12 @@ void OFState::StateManager::loadGame(
     const Character* character, const std::filesystem::path& filepath, std::optional<ESM::MissingContentAnswer> answer)
 {
     mLastLoadRefused = false;
+    // NV 0x847FFC sets the loading bit at the start of the loader, 0x848AE6 and 0x848C72 clear it at its ends
+    struct GameLoading
+    {
+        GameLoading() { OFBase::Environment::get().getMechanicsManager()->setGameLoading(true); }
+        ~GameLoading() { OFBase::Environment::get().getMechanicsManager()->setGameLoading(false); }
+    } gameLoading;
     try
     {
         cleanup();

@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <vector>
 
 #include <components/esm/formid.hpp>
@@ -110,6 +111,8 @@ namespace OFMechanics
         void playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId cell, const ESM::Position& destination);
         /// When the player's load has ended, those actors are put where the player is (NV 0x973DE0)
         void placeDoorFollowers();
+        /// The actors that got a High process are put on the navmesh and out of the player's way (NV 0x881860)
+        void place(const std::vector<OFWorld::Ptr>& actors);
         /// The player's update (NV 0x93F3F8 to 0x93F448): standing on the Havok material ELEVATOR puts its followers by
         /// it, once each time it steps on
         void playerOnElevator();
@@ -150,6 +153,7 @@ namespace OFMechanics
         std::map<ESM::RefNum, Command> mCommands;
         /// The navmeshes of the cells that are loaded, with what the actors marked on them
         FalloutNavMeshes mNavMeshes;
+        std::mt19937 mPlaceRandom{ std::random_device{}() };
 
         /// The actors taken when the player went through a load door, and the cell it left
         struct DoorFollower

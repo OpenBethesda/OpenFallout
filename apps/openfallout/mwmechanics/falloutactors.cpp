@@ -3556,9 +3556,8 @@ namespace OFMechanics
 
         /// NV 0x6768D0, the done test of a TRAVEL package, for a Stay goal near a reference (the dispatcher 0x90B029
         /// asks it on every update)
-        bool travelDone(const Frame& frame, const FalloutActors::Mind& mind)
+        bool travelDone(const Frame& frame, const FalloutActors::Mind& mind, const FalloutGoal& goal)
         {
-            const FalloutGoal& goal = mind.mGoal;
             const osg::Vec3f feet = mind.position();
             // steps B, H and L: an actor that sits (4) or sleeps (9, the kinds 1 to 9) going with no radius of its own
             // to furniture is there asleep, or seated within 100 across (0x676D9B to 0x676DC0)
@@ -3579,6 +3578,142 @@ namespace OFMechanics
             const float height = 2.f * frame.mWorld.getHalfExtents(mind.mPtr).z();
             return falloutTravelDone(
                 feet, height, goal.mCenter, static_cast<float>(goal.mDoneRadius), goal.mPlain, radius, lying);
+        }
+
+        bool travelDone(const Frame& frame, const FalloutActors::Mind& mind)
+        {
+            return travelDone(frame, mind, mind.mGoal);
+        }
+
+        /// NV 0x881860, which 0x881D30 calls as an actor gets a High process: it is put on the navmesh, out of the
+        /// walls, and out of the player's way. `random` is the game's generator (0x476C00, 0xAA5230).
+        void placeActor(const Frame& frame, const OFWorld::Ptr& ptr, const std::function<std::uint32_t()>& random)
+        {
+            OFScript::FalloutScripts* scripts = frame.mScripts;
+            const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
+            if (scripts == nullptr || player.isEmpty() || !ptr.isInCell())
+                return;
+            // 0x881892 to 0x8818DF with the byte of 0x8820E4 to 0x882110: an actor whose base Health (actor value
+            // 0x10 by slot +4, 0x8803A0) is above 0 is placed, a dead one too. The other side of the gate (0x8843A0
+            // and the creature flags, for a base Health of 0) is not built: no such actor is placed.
+            if (!(scripts->baseHealthOf(ptr) > 0.0))
+                return;
+            // 0x8818DF to 0x8819C8: not one whose Travel package (type 6) to an XMarkerHeading (0x11CA248) has got
+            // there (package vfunc 0x13C = 0x6768D0), nor one whose package's place is its editor location (type 3)
+            // with a radius of 0 (0x676280)
+            if (const auto found = frame.mMinds->find(ptr.mRef); found != frame.mMinds->end())
+            {
+                const FalloutActors::Mind& mind = *found->second;
+                if (const ESM4::AIPackage* package = mind.mPackage)
+                {
+                    if (package->mData.type == 6 && package->mLocation.type == 0)
+                    {
+                        const OFWorld::Ptr target = OFBase::Environment::get().getWorldModel()->getPtr(
+                            ESM::FormId::fromUint32(package->mLocation.location));
+                        if (!target.isEmpty() && target.getType() == ESM4::Static::sRecordId
+                            && target.get<ESM4::Static>()->mBase->mId == ESM::FormId::fromUint32(0x34))
+                        {
+                            FalloutGoal goal;
+                            bool hasFacing = false;
+                            float facing = 0.f;
+                            FalloutActors::Mind::Following following;
+                            if (makeGoal(frame, mind, *package, goal, hasFacing, facing, following)
+                                && travelDone(frame, mind, goal))
+                                return;
+                        }
+                    }
+                    if (package->mLocation.type == 3 && package->mLocation.radius == 0)
+                        return;
+                }
+            }
+
+            osg::Vec3f position = ptr.getRefData().getPosition().asVec3();
+            const float radius = avoidRadius(frame, ptr); // 0x8BE1B0
+            FalloutNavMeshes& meshes = *frame.mNavMeshes;
+            // 0x6D6F80 (0x881A33): a point that is on a triangle stays; otherwise the middle of the nearest triangle
+            // (0x6DDC00, 0x558220); with none the point is left as it is
+            const NavMeshPather::Spot spot = spotOf(frame, ptr, position);
+            if (spot.mCell != 0)
+            {
+                const std::vector<NavMeshSearch::Candidate> candidates
+                    = meshes.candidates(ESM::FormId::fromUint32(spot.mCell));
+                const float water = meshes.waterAt(ESM::FormId::fromUint32(spot.mCell), spot.mPoint);
+                std::optional<NavMeshSearch::Point> snapped;
+                if (NavMeshSearch::locate(candidates, spot.mPoint, water))
+                    snapped = spot.mPoint;
+                else if (const auto nearest = NavMeshSearch::locateNearest(candidates, spot.mPoint, water))
+                    snapped = meshes.find(nearest->first.mMesh)->centroid(nearest->first.mTriangle);
+                if (snapped)
+                {
+                    position = toVec(*snapped);
+                    // 0x6DCE10 and 0x6D4570 (0x881A4F to 0x881B05): the nearest wall less than the actor's radius
+                    // away pushes it back to that radius, across the map from the wall's point. A point that the
+                    // snap gave is on a triangle, so the branch of 0x6D4570 with no mesh is not reached (R89 4).
+                    if (const auto at = NavMeshSearch::locate(candidates, *snapped, water))
+                        if (const auto wall = NavMeshSearch::nearestWall(meshes.meshes(), at->first, *snapped, radius))
+                        {
+                            osg::Vec3f away = position - toVec(*wall);
+                            away.z() = 0.f;
+                            const float length = away.normalize(); // 0x457910
+                            if (length <= 1e-6f) // 0x1017CF8
+                                away = osg::Vec3f();
+                            if (length < radius)
+                                position = toVec(*wall) + away * radius;
+                        }
+                }
+            }
+
+            // 0x881B17 to 0x881B80: too near the player, within 1.5 times the sum of their radii (3D)
+            const osg::Vec3f playerPosition = player.getRefData().getPosition().asVec3();
+            const float sum = avoidRadius(frame, player) + avoidRadius(frame, ptr);
+            if ((position - playerPosition).length2() < sum * sum * 1.5f * 1.5f) // 0x1016FF0
+            {
+                // 0x6E3F30 and 0x6E29F0: the request is the player's; 0x507610 and 0x6E5EE0: between 1.5 and 3 times
+                // the sum away (0x1021928)
+                const NavMeshSearch::Request request = requestOf(frame, player, 0.f);
+                const float low = sum * 1.5f;
+                const float high = sum * 3.f;
+                // 0x476B90: low + (high - low) * u / 2^32 (0x101A6B8)
+                const auto between = [&] { return static_cast<float>(low + (high - low) * (random() / 4294967296.0)); };
+                bool found = false;
+                // 0x6D34D0: from the player's triangle (0x6DDC00)
+                const NavMeshPather::Spot from = spotOf(frame, player, playerPosition);
+                if (from.mCell != 0)
+                {
+                    const ESM::FormId cell = ESM::FormId::fromUint32(from.mCell);
+                    if (const auto start = NavMeshSearch::locateNearest(
+                            meshes.candidates(cell), from.mPoint, meshes.waterAt(cell, from.mPoint)))
+                    {
+                        const NavMeshSearch::DoorRule doors
+                            = [&](std::uint32_t door) { return scripts->doorRule(player, door); };
+                        const float distance = between(); // 0x6A8BB4
+                        // 0x6A9138 to 0x6A915F: room for the player's request radius there (0x6D9480)
+                        const auto clear = [&](const NavMeshSearch::Place& place, const NavMeshSearch::Point& middle) {
+                            return meshes.clearOfWalls(place.mMesh, middle, request.mRadius);
+                        };
+                        position = toVec(NavMeshSearch::freeSpot(meshes.meshes(), start->first, toPoint(playerPosition),
+                            distance, request, doors, clear, random));
+                        found = true;
+                    }
+                }
+                if (!found)
+                {
+                    // 0x6D33E2 to 0x6D34C4: a point of the ring round the player: the angle u times 1.462918e-9
+                    // (0x101E5A0), cos on x (0x4E4490) and sin on y (0x4E44D0); the height of the cell's ground there
+                    // (0x5547C0), else the player's
+                    const double angle = random() * 1.462918119976564e-09;
+                    const float rr = between();
+                    position = playerPosition
+                        + osg::Vec3f(
+                            static_cast<float>(std::cos(angle)) * rr, static_cast<float>(std::sin(angle)) * rr, 0.f);
+                    const OFWorld::CellStore* cell = player.getCell();
+                    if (cell->isExterior())
+                        position.z() = frame.mWorld.getTerrainHeightAt(position, cell->getCell()->getWorldSpace());
+                }
+            }
+
+            // 0x881C4F to 0x881C67: vfunc 0x2A8, the position only
+            frame.mWorld.moveObject(ptr, position);
         }
 
         /// One frame of going to the place of the package; true when the character has got there
@@ -4212,6 +4347,27 @@ namespace OFMechanics
                 OFBase::RotationFlag_none);
             d += radius; // 0x8AD801
         }
+    }
+
+    void FalloutActors::place(const std::vector<OFWorld::Ptr>& actors)
+    {
+        if (actors.empty())
+            return;
+        OFBase::World& world = *OFBase::Environment::get().getWorld();
+        const OFWorld::Ptr player = world.getPlayerPtr();
+        if (player.isEmpty() || !player.isInCell())
+            return;
+        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
+        mNavMeshes.update(world.getStore(), world.getActiveCells());
+        if (scripts != nullptr)
+            markDoors(world, mNavMeshes, *scripts);
+        const OFWorld::TimeStamp now = world.getTimeStamp();
+        const Frame frame{ world, falloutClock(now.getHour(), now.getDay()), player.getRefData().getPosition().asVec3(),
+            &mNavMeshes, scripts, nullptr, &mMinds, &mUnminded };
+        // The game's one generator (0xAA5230): seeded from the clock, so no run repeats another
+        const std::function<std::uint32_t()> random = [this] { return static_cast<std::uint32_t>(mPlaceRandom()); };
+        for (const OFWorld::Ptr& ptr : actors)
+            placeActor(frame, ptr, random);
     }
 
     void FalloutActors::update(float duration, const ProcessLists& tiers)

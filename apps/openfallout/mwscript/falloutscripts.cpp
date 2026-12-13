@@ -1046,6 +1046,10 @@ namespace OFScript
             mDestroyedCleared.clear();
         }
         {
+            const std::lock_guard lock(mPlaceMarkMutex);
+            mPlaceMarks.clear();
+        }
+        {
             const std::lock_guard lock(mActivationChildrenMutex);
             mActivationChildren.clear();
         }
@@ -7128,7 +7132,7 @@ namespace OFScript
             // 0x5CCD8F: angle X 0 and the marker's Z, only when the marker's cell is loaded; the player takes the
             // marker's X and Z (0x5CCC5D). With the cell not loaded an actor (vfunc 0xFC) gets X FLT_MAX (0x5CCE1B),
             // which becomes 0 when its process is made (0x8820BB, 0x575770); anything else keeps its angles. The
-            // placing that follows there (0x881860) is not read.
+            // placing that follows there (0x881860) is ProcessLists::setLevel's (applyMove marks it).
             move.mWhere.mAngle[0] = 0.f;
             move.mLoadedOnly = isActor(reference) ? Move::AngleZ : Move::AngleX | Move::AngleZ;
             move.mLoadedPlace = to;
@@ -7293,6 +7297,12 @@ namespace OFScript
             found->second.add(move);
     }
 
+    bool FalloutScripts::takePlaceMark(const OFWorld::Ptr& ptr)
+    {
+        const std::lock_guard lock(mPlaceMarkMutex);
+        return mPlaceMarks.erase(scriptReferenceOf(ptr)) != 0;
+    }
+
     void FalloutScripts::askForMove(FalloutScript::FormId reference, const Move& move)
     {
         if (std::this_thread::get_id() != mMainThread)
@@ -7312,7 +7322,15 @@ namespace OFScript
             // NV 0x4511E0: the cell is loaded (its load state 2 to 6); this is asked before the move loads it
             const OFWorld::CellStore* target = cellAt(move.mLoadedPlace, false);
             if (target == nullptr || target->getState() != OFWorld::CellStore::State_Loaded)
+            {
                 move.mParts &= ~move.mLoadedOnly;
+                // 0x5CCE1B: an actor's angle X becomes FLT_MAX, and it is placed when it gets its process (0x8820C2)
+                if (isActor(reference))
+                {
+                    const std::lock_guard lock(mPlaceMarkMutex);
+                    mPlaceMarks.insert(reference);
+                }
+            }
         }
         // The parts that the script named are put on the place the object has now, not on the one it had when the
         // script asked

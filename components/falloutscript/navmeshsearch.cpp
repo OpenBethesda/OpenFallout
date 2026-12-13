@@ -563,4 +563,126 @@ namespace FalloutScript::NavMeshSearch
             *partial = chain(nodes[best]);
         return std::nullopt;
     }
+
+    bool wallNear(const Mesh& mesh, const Point& point, float radius)
+    {
+        const Grid& grid = mesh.mGrid;
+        if (grid.mDivisor == 0 || grid.mCells.size() != std::size_t(grid.mDivisor) * grid.mDivisor
+            || !(grid.mCellX > 0.f) || !(grid.mCellY > 0.f))
+            return false;
+        // 0x69D4DC to 0x69D562: floor, then held between 0 and the last square (0x647BA0)
+        const auto square = [&](float offset, float size) {
+            const float index = std::floor(offset / size);
+            return static_cast<std::uint32_t>(std::clamp(index, 0.f, float(grid.mDivisor - 1)));
+        };
+        const std::uint32_t x = square(point[0] - radius - grid.mMin[0], grid.mCellX);
+        const std::uint32_t y = square(point[1] - radius - grid.mMin[1], grid.mCellY);
+        for (const std::uint16_t index : grid.mCells[y * grid.mDivisor + x])
+        {
+            if (index >= mesh.mTriangles.size())
+                continue;
+            const Triangle& triangle = mesh.mTriangles[index];
+            for (unsigned edge = 0; edge < 3; ++edge)
+            {
+                if (triangle.mEdges[edge] != 0xffff)
+                    continue;
+                // 0x68EFD0: corners e and e + 1
+                const Point& a = mesh.mVertices[triangle.mVertices[edge]];
+                const Point& b = mesh.mVertices[triangle.mVertices[(edge + 1) % 3]];
+                const Point d = minus(b, a);
+                const Point w = minus(point, a);
+                const float along = d[0] * w[0] + d[1] * w[1] + d[2] * w[2];
+                const float span = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                Point nearest = a;
+                if (along > 0.f)
+                    nearest = along < span ? Point{ a[0] + d[0] * (along / span), a[1] + d[1] * (along / span),
+                        a[2] + d[2] * (along / span) }
+                                           : b;
+                const Point gap = minus(point, nearest);
+                if (gap[0] * gap[0] + gap[1] * gap[1] + gap[2] * gap[2] < radius * radius)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    Point pointIn(const Mesh& mesh, std::uint16_t triangle, const std::function<std::uint32_t()>& random)
+    {
+        const Triangle& t = mesh.mTriangles[triangle];
+        const Point& v0 = mesh.mVertices[t.mVertices[0]];
+        const Point e1 = minus(mesh.mVertices[t.mVertices[1]], v0);
+        const Point e2 = minus(mesh.mVertices[t.mVertices[2]], v0);
+        // 0x5C5420: the number times 2^-32 (0x10229C0)
+        const auto share = [&] { return static_cast<float>(random() * 2.3283064365386963e-10); };
+        float a = share();
+        float b = share();
+        while (a + b > 1.f) // 0x1012070
+        {
+            a = share();
+            b = share();
+        }
+        return { v0[0] + e1[0] * a + e2[0] * b, v0[1] + e1[1] * a + e2[1] * b, v0[2] + e1[2] * a + e2[2] * b };
+    }
+
+    Point freeSpot(const Meshes& meshes, const Place& start, const Point& centre, float distance,
+        const Request& request, const DoorRule& doors, const std::function<bool(const Place&, const Point&)>& clear,
+        const std::function<std::uint32_t()>& random)
+    {
+        // The open list (0x6A83F0, 0x6A8660): one list by cost (its scale is -1, 0x6B9470, so 0x6F4790 gives every
+        // triangle the last bucket), a triangle going before those of the same cost: the cost-0 ones are taken last
+        // met first, and the door triangles (100) only when none of those is left. A triangle met again
+        // is never cheaper (its cost is its own, 0x6A8FEC to 0x6A9002), so each is put on the list once (0x6A7E00).
+        std::vector<Place> plain{ start };
+        std::vector<Place> costly;
+        std::set<Place> met{ start };
+        while (!plain.empty() || !costly.empty())
+        {
+            std::vector<Place>& list = plain.empty() ? costly : plain;
+            const Place place = list.back();
+            list.pop_back();
+            const Mesh& mesh = *meshes(place.mMesh);
+            // 0x6A90A0: the middle at least `distance` away on the map (0x6A9115), and room for the searcher there
+            const Point middle = mesh.centroid(place.mTriangle);
+            if (distance <= lengthAcross(minus(centre, middle)) && clear(place, middle))
+                return pointIn(mesh, place.mTriangle, random);
+            const Triangle& here = mesh.mTriangles[place.mTriangle];
+            // 0x6A8DF0 to 0x6A8E45: one of the 6 orders of the 3 edges
+            const std::uint32_t order = random() % 6;
+            for (unsigned k = 0; k < 3; ++k)
+            {
+                const unsigned edge = (order / 2 + k * ((order & 1) + 1)) % 3;
+                const auto next = across(meshes, place, edge);
+                if (!next || met.count(next->first) != 0)
+                    continue;
+                // An external connection of type 1 is no way (0x6A8EA0)
+                if ((here.mFlags & (1u << edge)) != 0 && mesh.mExternal[here.mEdges[edge]].mType == 1)
+                    continue;
+                const Place& to = next->first;
+                const Mesh& toMesh = *meshes(to.mMesh);
+                const Triangle& there = toMesh.mTriangles[to.mTriangle];
+                bool door = false;
+                if ((there.mFlags & Flag_Door) != 0)
+                {
+                    if (request.mNoDoors)
+                        continue;
+                    const auto found = std::find_if(toMesh.mDoors.begin(), toMesh.mDoors.end(),
+                        [&](const auto& entry) { return entry.first == to.mTriangle; });
+                    if (found != toMesh.mDoors.end() && doors)
+                    {
+                        const Door rule = doors(found->second);
+                        if (rule == Door::Closed)
+                            continue;
+                        door = rule == Door::Costly;
+                    }
+                }
+                // 0x6A8FB4 to 0x6A8FE2
+                if (request.mRadius > request.mLargeActorRadius && (there.mFlags & Flag_NoLargeActors) != 0)
+                    continue;
+                met.insert(to);
+                (door ? costly : plain).push_back(to);
+            }
+        }
+        // 0x6A7D60 with no goal: the best by the estimate, which is 0 everywhere, so the start
+        return pointIn(*meshes(start.mMesh), start.mTriangle, random);
+    }
 }

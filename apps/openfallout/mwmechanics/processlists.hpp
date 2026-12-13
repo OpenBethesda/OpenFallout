@@ -51,6 +51,13 @@ namespace OFMechanics
         /// Judges the tier of each actor again (A.T2, A.T3)
         void updateLevels();
 
+        /// A save is being loaded ([0x11DDF38]+0x244 bit 2, set and cleared only around the loader 0x847DF0 by
+        /// 0x848CA0): an actor that gets a High process then keeps where the save put it
+        void setGameLoading(bool loading) { mGameLoading = loading; }
+        /// The actors that got a High process since the last call and are to be put on the navmesh and out of the
+        /// player's way (NV 0x881D30 calls 0x881860)
+        std::vector<OFWorld::Ptr> takeToPlace();
+
         /// One frame of the bodies of the characters and creatures (Actor::updateBody): `held` says which ones
         /// something else moves in this frame
         void updateBodies(float duration, bool paused, const std::function<bool(const OFWorld::Ptr&)>& held);
@@ -66,9 +73,13 @@ namespace OFMechanics
     private:
         /// The tier the actor should have now
         static ProcessLevel judge(const Actor& actor);
+        /// Gives the actor its tier, and when that is High notes whether it is to be placed (NV 0x881D30)
+        void setLevel(Actor& actor, ProcessLevel level);
 
         std::unique_ptr<PlayerCharacter> mPlayer;
         std::map<const OFWorld::LiveCellRefBase*, std::unique_ptr<Actor>> mActors;
+        bool mGameLoading = false;
+        std::vector<const OFWorld::LiveCellRefBase*> mToPlace;
     };
 }
 

@@ -58,6 +58,9 @@ namespace OFMechanics
         /// around its cell whose square meets the square of `distance` round the place (0x6D8B64 to 0x6D8C41)
         std::vector<const FalloutScript::NavMeshSearch::Mesh*> near(
             const FalloutScript::NavMeshPather::Spot& spot, float distance) const;
+        /// NV 0x6D9480, the room test of the free spot's goal (0x6A9138): no wall of `mesh` or of the loaded meshes its
+        /// NVCI lists lead to (0x6D8A40 with 1) comes nearer `point` than `radius`
+        bool clearOfWalls(std::uint32_t mesh, const FalloutScript::NavMeshSearch::Point& point, float radius) const;
         /// Every loaded mesh (NV 0x6D91D0)
         std::vector<std::uint32_t> loadedMeshes() const;
         /// The meshes the navigation data lists for a place, loaded or not (NV 0x6DD280): outside, those of the

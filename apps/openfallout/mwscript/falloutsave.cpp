@@ -191,6 +191,23 @@ namespace FalloutScript
                     host.mDestroyedCleared.insert(*reference);
         }
 
+        static void writePlaceMarks(OFScript::FalloutScripts& host, SaveWriter& out)
+        {
+            const std::lock_guard lock(host.mPlaceMarkMutex);
+            out.count(host.mPlaceMarks.size());
+            for (const FormId reference : host.mPlaceMarks)
+                out.form(reference);
+        }
+
+        static void readPlaceMarks(OFScript::FalloutScripts& host, SaveReader& in, std::uint32_t)
+        {
+            const std::size_t count = in.count(4);
+            const std::lock_guard lock(host.mPlaceMarkMutex);
+            for (std::size_t i = 0; i < count; ++i)
+                if (const std::optional<FormId> reference = in.form())
+                    host.mPlaceMarks.insert(*reference);
+        }
+
         /// The containers that scripts gave to vendors to sell from, or took away from them
         static void writeMerchants(OFScript::FalloutScripts& host, SaveWriter& out)
         {
@@ -1335,6 +1352,13 @@ namespace OFScript
             { "undestroyed", 1, [this](FalloutScript::SaveWriter& out) { Access::writeDestroyedCleared(*this, out); },
                 [this](FalloutScript::SaveReader& in, std::uint32_t version) {
                     Access::readDestroyedCleared(*this, in, version);
+                } });
+        // The angle X of FLT_MAX that a move into a cell that was not loaded gave an actor (saved with the actor's
+        // angles, 0x5CCE1B)
+        sections.push_back(
+            { "placemarks", 1, [this](FalloutScript::SaveWriter& out) { Access::writePlaceMarks(*this, out); },
+                [this](FalloutScript::SaveReader& in, std::uint32_t version) {
+                    Access::readPlaceMarks(*this, in, version);
                 } });
         return sections;
     }

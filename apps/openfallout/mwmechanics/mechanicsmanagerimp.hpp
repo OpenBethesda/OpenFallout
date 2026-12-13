@@ -29,6 +29,7 @@ namespace OFMechanics
         void drop(const OFWorld::CellStore* cellStore) override;
         void update(float duration, bool paused) override;
         void playerLoaded() override;
+        void setGameLoading(bool loading) override { mProcessLists.setGameLoading(loading); }
 
         Actor* getActor(const OFWorld::Ptr& ptr) override;
         PlayerCharacter* getPlayerCharacter() override;

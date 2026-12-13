@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <map>
 
 namespace
@@ -348,5 +349,60 @@ namespace
         EXPECT_EQ((*path)[1].mEdge, 0);
         // its external connection leads to a mesh that is not loaded
         EXPECT_FALSE(across(world.meshes(), { 0x14f130, 0 }, 2));
+    }
+
+    // The numbers the game's generator gives, then 0
+    std::function<std::uint32_t()> numbers(std::vector<std::uint32_t> values)
+    {
+        return [values, next = std::size_t(0)]() mutable { return next < values.size() ? values[next++] : 0u; };
+    }
+
+    TEST(FalloutScriptNavMeshSearchTest, a_point_in_a_triangle_is_drawn_again_while_the_shares_go_past_it)
+    {
+        const Mesh mesh = grid(1, 1, 1);
+        // 0.75 and 0.5 are more than 1 together (0x6BBB19); 0.25 and 0.25 are not
+        const Point point = pointIn(mesh, 0, numbers({ 0xC0000000u, 0x80000000u, 0x40000000u, 0x40000000u }));
+        EXPECT_FLOAT_EQ(point[0], 50.f);
+        EXPECT_FLOAT_EQ(point[1], 25.f);
+        EXPECT_FLOAT_EQ(point[2], 0.f);
+    }
+
+    TEST(FalloutScriptNavMeshSearchTest, the_free_spot_is_in_the_first_triangle_far_enough_and_clear)
+    {
+        World world;
+        world.mMeshes[1] = grid(1, 4, 1);
+        const Point centre{ 0.f, 0.f, 0.f };
+        const auto anywhere = [](const Place&, const Point&) { return true; };
+        // the first triangle whose middle is 250 away on the map is the first of the third square (0x6A90A0)
+        const Point far = freeSpot(world.meshes(), { 1, 0 }, centre, 250.f, Request{}, nullptr, anywhere, numbers({}));
+        EXPECT_GE(far[0], 200.f);
+        EXPECT_LE(far[0], 300.f);
+        // a triangle that is not clear is passed over
+        const auto notThird = [](const Place& place, const Point&) { return place.mTriangle / 2 != 2; };
+        const Point further
+            = freeSpot(world.meshes(), { 1, 0 }, centre, 250.f, Request{}, nullptr, notThird, numbers({}));
+        EXPECT_GE(further[0], 300.f);
+        // with none, a point of the start (0x6A7D60)
+        const auto none = [](const Place&, const Point&) { return false; };
+        const Point start = freeSpot(world.meshes(), { 1, 0 }, centre, 250.f, Request{}, nullptr, none, numbers({}));
+        EXPECT_LE(start[0], 100.f);
+    }
+
+    TEST(FalloutScriptNavMeshSearchTest, only_the_walls_of_the_square_of_the_low_corner_are_near)
+    {
+        Mesh mesh = grid(1, 2, 1);
+        mesh.mGrid.mDivisor = 2;
+        mesh.mGrid.mCellX = mesh.mGrid.mCellY = 100.f;
+        mesh.mGrid.mMin = { 0.f, 0.f, 0.f };
+        mesh.mGrid.mMax = { 200.f, 200.f, 0.f };
+        mesh.mGrid.mCells = { { 0, 1 }, { 2, 3 }, {}, {} };
+        // the bottom of the first square is 50 away (0x6BA9E0, strictly nearer than the radius)
+        EXPECT_TRUE(wallNear(mesh, { 50.f, 50.f, 0.f }, 60.f));
+        EXPECT_FALSE(wallNear(mesh, { 50.f, 50.f, 0.f }, 50.f));
+        // the bottom of the second square is 50 away too, but (90, -10) is in the first square: 0x69D4B0 reads only
+        // the low corner of its box
+        EXPECT_FALSE(wallNear(mesh, { 150.f, 50.f, 0.f }, 60.f));
+        // with 80 the corner (100, 0) of the first square's bottom is 70.7 away
+        EXPECT_TRUE(wallNear(mesh, { 150.f, 50.f, 0.f }, 80.f));
     }
 }

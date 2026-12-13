@@ -1,5 +1,7 @@
 #include "processlists.hpp"
 
+#include <algorithm>
+
 #include <components/esm4/loadcrea.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -38,11 +40,40 @@ namespace OFMechanics
             actor = std::make_unique<Creature>(ptr);
         else
             actor = std::make_unique<Character>(ptr);
-        actor->setProcessLevel(judge(*actor));
+        setLevel(*actor, judge(*actor));
+    }
+
+    void ProcessLists::setLevel(Actor& actor, ProcessLevel level)
+    {
+        const ProcessLevel old = actor.getProcessLevel();
+        actor.setProcessLevel(level);
+        if (level != ProcessLevel::High || old == ProcessLevel::High)
+            return;
+        // NV 0x8820AD to 0x882172: an actor is placed when a move into a cell that was not loaded marked it (angle X
+        // FLT_MAX, 0x8820C2; the mark is taken whatever happens), when it stands at exactly 0, 0, 0 (0x88212B), or,
+        // while no save is being loaded (0x42CE10), when it had a Middle Low or Low process or none (3, 0x88204E)
+        const OFWorld::Ptr& ptr = actor.getPtr();
+        OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
+        const bool marked = scripts != nullptr && scripts->takePlaceMark(ptr);
+        const bool atZero = ptr.getRefData().getPosition().asVec3() == osg::Vec3f();
+        const bool wasLow = old == ProcessLevel::MiddleLow || old == ProcessLevel::Low || old == ProcessLevel::None;
+        if (marked || atZero || (!mGameLoading && wasLow))
+            mToPlace.push_back(ptr.getBase());
+    }
+
+    std::vector<OFWorld::Ptr> ProcessLists::takeToPlace()
+    {
+        std::vector<OFWorld::Ptr> result;
+        for (const OFWorld::LiveCellRefBase* key : mToPlace)
+            if (const auto found = mActors.find(key); found != mActors.end())
+                result.push_back(found->second->getPtr());
+        mToPlace.clear();
+        return result;
     }
 
     void ProcessLists::remove(const OFWorld::Ptr& ptr)
     {
+        std::erase(mToPlace, ptr.getBase());
         mActors.erase(ptr.getBase());
     }
 
@@ -58,6 +89,7 @@ namespace OFMechanics
             return;
         std::unique_ptr<Actor> actor = std::move(found->second);
         mActors.erase(found);
+        std::replace(mToPlace.begin(), mToPlace.end(), old.getBase(), ptr.getBase());
         actor->updatePtr(ptr);
         mActors[ptr.getBase()] = std::move(actor);
     }
@@ -67,7 +99,10 @@ namespace OFMechanics
         for (auto it = mActors.begin(); it != mActors.end();)
         {
             if (it->second->getPtr().getCell() == cell)
+            {
+                std::erase(mToPlace, it->first);
                 it = mActors.erase(it);
+            }
             else
                 ++it;
         }
@@ -76,6 +111,7 @@ namespace OFMechanics
     void ProcessLists::clear()
     {
         mActors.clear();
+        mToPlace.clear();
         // The player's actor too: a load or a new game keeps the same reference of the player (OFWorld::Player reuses
         // it), so setPlayer would keep the old actor and with it a fall, a jump or a stance of the game before
         mPlayer.reset();
@@ -136,7 +172,7 @@ namespace OFMechanics
             if (OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
                 if (scripts->isDead(actor->getPtr()))
                     continue;
-            actor->setProcessLevel(desired);
+            setLevel(*actor, desired);
         }
     }
 

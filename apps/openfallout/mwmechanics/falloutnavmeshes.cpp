@@ -425,6 +425,53 @@ namespace OFMechanics
         return result;
     }
 
+    bool FalloutNavMeshes::clearOfWalls(std::uint32_t mesh, const NavMeshSearch::Point& point, float radius) const
+    {
+        namespace NavMeshRoute = FalloutScript::NavMeshRoute;
+        // 0x69AD00: loaded, and its data not marked not to be used (0x68F320)
+        const auto usable = [this](std::uint32_t id) -> const Loaded* {
+            const auto found = mLoaded.find(id);
+            if (found == mLoaded.end())
+                return nullptr;
+            const auto info = mInfos.find(id);
+            if (info != mInfos.end() && (info->second.mFlags & NavMeshRoute::InfoFlag_Unusable) != 0)
+                return nullptr;
+            return &found->second;
+        };
+        // 0x6D8DA5 to 0x6D8E2E: the location's own mesh first; none, nothing is tested and it is clear (0x6D976B)
+        const Loaded* own = usable(mesh);
+        if (own == nullptr)
+            return true;
+        std::vector<std::uint32_t> list{ mesh };
+        // 0x6D8E45 to 0x6D90D1: the meshes the lists of each one in the list name (NVCI, info +0x24 then +0x34), each
+        // once, loaded, with a cell, in the location's interior cell or else its world space, and whose box meets the
+        // square round the point on the map (0x6D93D0, strictly)
+        for (std::size_t i = 0; i < list.size(); ++i)
+        {
+            const auto info = mInfos.find(list[i]);
+            if (info == mInfos.end())
+                continue;
+            for (const std::vector<std::uint32_t>* names : { &info->second.mNeighbours, &info->second.mNeighboursToo })
+                for (const std::uint32_t id : *names)
+                {
+                    const Loaded* other = id != 0 ? usable(id) : nullptr;
+                    if (other == nullptr || std::find(list.begin(), list.end(), id) != list.end()
+                        || other->mCell.isZeroOrUnset())
+                        continue;
+                    if (own->mWorld == 0 ? other->mCell != own->mCell : other->mWorld != own->mWorld)
+                        continue;
+                    const FalloutScript::NavMeshSearch::Grid& grid = other->mMesh.mGrid;
+                    if (grid.mMax[0] > point[0] - radius && grid.mMin[0] < point[0] + radius
+                        && grid.mMax[1] > point[1] - radius && grid.mMin[1] < point[1] + radius)
+                        list.push_back(id);
+                }
+        }
+        for (const std::uint32_t id : list)
+            if (NavMeshSearch::wallNear(mLoaded.at(id).mMesh, point, radius))
+                return false;
+        return true;
+    }
+
     std::vector<std::uint32_t> FalloutNavMeshes::loadedMeshes() const
     {
         std::vector<std::uint32_t> result;

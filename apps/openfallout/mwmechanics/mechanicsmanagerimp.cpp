@@ -61,6 +61,8 @@ namespace OFMechanics
             mProcessLists.setPlayer(getPlayer());
         }
         mProcessLists.updateLevels();
+        // NV 0x881D30: an actor that got a High process is placed as it gets it
+        mFalloutActors.place(mProcessLists.takeToPlace());
         if (PlayerCharacter* player = mProcessLists.getPlayer())
         {
             // The player is on character physics: its physics actor takes part in each step of the simulation

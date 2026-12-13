@@ -246,6 +246,24 @@ namespace FalloutScript::NavMeshSearch
     std::optional<std::vector<Step>> search(const Meshes& meshes, const Place& start, const Place& goal,
         const Request& request, const DoorRule& doors, const std::vector<std::uint32_t>* filter = nullptr,
         std::vector<Step>* partial = nullptr);
+
+    /// Whether a wall of `mesh` (an edge with no triangle across, 0x68F200) comes nearer `point` than `radius` in 3D
+    /// (NV 0x6D9480 for one mesh, 0x6BA9E0, strictly). Only the triangles of the one square of the grid that holds
+    /// (x - radius, y - radius) are looked at: 0x69D4B0 is given the box round the point but reads only its low corner
+    /// (0x69D4D9, 0x69D56A).
+    bool wallNear(const Mesh& mesh, const Point& point, float radius);
+
+    /// A point in the triangle (NV 0x6BBAD0): corner 0 plus a share `a` of the way to corner 1 and `b` to corner 2, the
+    /// two drawn again while their sum is above 1 (0x6BBB19 to 0x6BBB29); `random` gives a 32-bit number
+    Point pointIn(const Mesh& mesh, std::uint16_t triangle, const std::function<std::uint32_t()>& random);
+
+    /// The free spot of the placing (NV 0x6D34D0 with 0x6A8B60): from `start`, triangle by triangle, the first that is
+    /// at least `distance` from `centre` on the map (its middle, 0x6A90A0) and that `clear` passes, and a point in it;
+    /// the start's when none is. The triangles are taken last met first, each edge of one in an order `random` picks
+    /// (0x6A8DF0), a door triangle after all the others (0x6A8FEC: it costs 100, the others 0), each one once.
+    Point freeSpot(const Meshes& meshes, const Place& start, const Point& centre, float distance,
+        const Request& request, const DoorRule& doors, const std::function<bool(const Place&, const Point&)>& clear,
+        const std::function<std::uint32_t()>& random);
 }
 
 #endif
