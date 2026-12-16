@@ -18,7 +18,7 @@ C and C++ use `.clang-format` with clang-format 14.0.6 (pinned in `CI/clang-form
 uvx --quiet --from "clang-format==$(cat CI/clang-format-version.txt)" python CI/check_format_changes.py origin/master
 ```
 
-`hk install` (once per clone) makes pre-commit format staged lines and pre-push run the fast CI checks; it is a person's step, so run the check above if the hooks are absent. `CI/check_clang_format.sh` checks every tracked C++ file and takes no paths, so old files fail it: use the changed-lines command above.
+`hk install` (once per clone) makes pre-commit format staged lines and pre-push run the fast CI checks; it is a person's step, so run the check above if the hooks are absent. `CI/check_clang_format.sh` checks every tracked C++ file outside `extern/` and takes no paths, so old files fail it: use the changed-lines command above.
 
 ## Gotchas
 
