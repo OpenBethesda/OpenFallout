@@ -1032,8 +1032,9 @@ def bsa_expected_size(path):
             record = f.read(folder_record)
             counts.append(struct.unpack_from("<I", record, 8)[0])
         end = 0
-        for count in counts:  # then, per folder in order: its name, and its file records
-            f.read(f.read(1)[0])  # the folder's name (a length byte, then the name with its zero)
+        for count in counts:  # then, per folder in order: its name (only with flag 0x1, folder names), and its file records
+            if flags & 0x1:
+                f.read(f.read(1)[0])  # the folder's name (a length byte, then the name with its zero)
             for _ in range(count):
                 _, size, offset = struct.unpack("<QII", f.read(16))
                 end = max(end, offset + (size & 0x3FFFFFFF))

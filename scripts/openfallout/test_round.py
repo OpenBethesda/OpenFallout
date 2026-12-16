@@ -42,11 +42,12 @@ def tiny_png(path):
                      + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
-def make_bsa(path, payload=b"x" * 10, cut=0):
-    """A one-folder, one-file BSA (version 104), `cut` bytes short of whole."""
-    name = b"a\0"
-    head = b"BSA\0" + struct.pack("<5I", 104, 36, 0, 1, 1) + struct.pack("<3I", len(name), 6, 0)
-    body = struct.pack("<QII", 0, 1, 0) + bytes([len(name)]) + name + struct.pack("<QII", 0, len(payload), 36 + 16 + 1 + 2 + 16 + 6)
+def make_bsa(path, payload=b"x" * 10, cut=0, folder_names=True):
+    """A one-folder, one-file BSA (version 104), `cut` bytes short of whole. Without folder_names (flag 0x1) the folder's
+    name is left out of the file-record block, as the format says."""
+    name = (bytes([2]) + b"a\0") if folder_names else b""
+    head = b"BSA\0" + struct.pack("<5I", 104, 36, 0x2 | (0x1 if folder_names else 0), 1, 1) + struct.pack("<3I", 2, 6, 0)
+    body = struct.pack("<QII", 0, 1, 0) + name + struct.pack("<QII", 0, len(payload), 36 + 16 + len(name) + 16 + 6)
     data = head + body + b"f.txt\0" + payload
     path.write_bytes(data[:len(data) - cut])
 
@@ -59,6 +60,17 @@ class GameFiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             make_bsa(Path(tmp) / "Fallout - Meshes.bsa")
             round_runner.check_game_files(self.profile(tmp), "nv")
+
+    def test_archive_without_folder_names_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_bsa(Path(tmp) / "Fallout - Meshes.bsa", folder_names=False)
+            round_runner.check_game_files(self.profile(tmp), "nv")
+
+    def test_truncated_archive_without_folder_names_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_bsa(Path(tmp) / "Fallout - Meshes.bsa", cut=4, folder_names=False)
+            with self.assertRaises(SystemExit):
+                round_runner.check_game_files(self.profile(tmp), "nv")
 
     def test_truncated_archive_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
