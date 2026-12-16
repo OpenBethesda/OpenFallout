@@ -136,7 +136,7 @@ jobs:
         sleep 600
         waiting=$(gh api "$RUN_URL" --jq '[.jobs[] | select(.status == "queued" and (.name | startswith("macOS /"))) | .name] | join(", ")')
         if [ -n "$waiting" ]; then
-          echo "::error title=No macOS runner::No GitHub-hosted macos-26 runner picked up after 10 minutes: $waiting. This is runner capacity, not your change. Re-run the jobs later, or move them to a self-hosted runner (issue #46)."
+          echo "::error title=No macOS runner::No GitHub-hosted macos-26 runner picked up after 10 minutes: $waiting. This is runner capacity, not your change. Re-run the jobs later, or move them to a self-hosted runner."
           exit 1
         fi
 
