@@ -1043,7 +1043,7 @@ def bsa_expected_size(path):
 
 def check_game_files(profile, game_name):
     """Fails the round at once, with the file named, when a data file of the game is cloud-only or a BSA is shorter than its header
-    says (a Google Drive folder that has not finished syncing looks like an engine bug otherwise: agent-feedback AF-45). Missing folders and
+    says (a Google Drive folder that has not finished syncing looks like an engine bug otherwise). Missing folders and
     files that are not archives are left to the engine."""
     problems = []
     for data in ((profile.get("games") or {}).get(game_name) or {}).get("data", []):

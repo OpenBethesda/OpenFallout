@@ -117,9 +117,9 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   # Says out loud when the free macos-26 runners are not picking up the Mac jobs: a job with no runner sits queued and is then
-  # cancelled with no step started (AF-46), which looks like a failure of the change. This job (a Linux runner) looks at the
-  # Mac jobs of this run after 10 minutes and fails with that message if one still has not started. It cannot start a runner,
-  # and it gates nothing.
+  # cancelled with no step started ("not acquired by Runner of type hosted"), which looks like a failure of the change. This
+  # job (a Linux runner) looks at the Mac jobs of this run after 10 minutes and fails with that message if one still has not
+  # started. It cannot start a runner, and it gates nothing.
   RunnerWatch:
     name: macOS runner pickup
     if: ${{ !github.event.pull_request.draft }}
