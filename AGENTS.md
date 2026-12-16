@@ -12,7 +12,7 @@ Mac-only engine (Apple Silicon, macOS 26) for Fallout 3, New Vegas and Tale of T
 
 ## Format
 
-C and C++ use `.clang-format` with clang-format 14.0.6 (pinned in `CI/clang-format-version.txt`). Never use Homebrew's or Xcode's clang-format. Check what you changed:
+C and C++ use `.clang-format` with clang-format 14.0.6 (pinned in `CI/clang-format-version.txt`). Never use Homebrew's or Xcode's clang-format. Check what you changed (it skips untracked files, so stage new ones first; `git add -N <file>` is enough):
 
 ```
 uvx --quiet --from "clang-format==$(cat CI/clang-format-version.txt)" python CI/check_format_changes.py origin/master
