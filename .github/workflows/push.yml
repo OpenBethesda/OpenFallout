@@ -116,6 +116,30 @@ jobs:
       MACOS_NOTARY_API_ISSUER_ID: ${{ secrets.MACOS_NOTARY_API_ISSUER_ID }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  # Says out loud when the free macos-26 runners are not picking up the Mac jobs: a job with no runner sits queued and is then
+  # cancelled with no step started (AF-46), which looks like a failure of the change. This job (a Linux runner) looks at the
+  # Mac jobs of this run after 10 minutes and fails with that message if one still has not started. It cannot start a runner,
+  # and it gates nothing.
+  RunnerWatch:
+    name: macOS runner pickup
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+    steps:
+    - name: Fail if a Mac job is still waiting for a runner
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_URL: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
+      run: |
+        sleep 600
+        waiting=$(gh api "$RUN_URL" --jq '[.jobs[] | select(.status == "queued" and (.name | startswith("macOS /"))) | .name] | join(", ")')
+        if [ -n "$waiting" ]; then
+          echo "::error title=No macOS runner::No GitHub-hosted macos-26 runner picked up after 10 minutes: $waiting. This is runner capacity, not your change. Re-run the jobs later, or move them to a self-hosted runner (issue #46)."
+          exit 1
+        fi
+
   # The instrumented app (coverage-app.yml): only the manual run that asks for it. The jobs above run in that run too, as
   # in any manual run; nothing waits for this one.
   CoverageApp:
