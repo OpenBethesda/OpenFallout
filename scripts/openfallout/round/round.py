@@ -1012,6 +1012,60 @@ def refusal_exit(refusals):
     return 4
 
 
+SF_DATALESS = 0x40000000  # st_flags bit of a file whose content lives only in the cloud (Google Drive, iCloud): reading it downloads it, or times out
+
+
+def bsa_expected_size(path):
+    """The size a Fallout 3 / New Vegas BSA (version 103-105) must have, read from its header and file records: the end of its
+    farthest file. None when the file is not a BSA this reads. A half-synced archive is shorter than this."""
+    with open(path, "rb") as f:
+        head = f.read(36)
+        if len(head) < 36 or head[:4] != b"BSA\0":
+            return None
+        version, first, flags, folders, files = struct.unpack("<5I", head[4:24])
+        if version not in (103, 104, 105):
+            return None
+        folder_record = 24 if version == 105 else 16
+        counts = []
+        f.seek(first)
+        for _ in range(folders):
+            record = f.read(folder_record)
+            counts.append(struct.unpack_from("<I", record, 8)[0])
+        end = 0
+        for count in counts:  # then, per folder in order: its name, and its file records
+            f.read(f.read(1)[0])  # the folder's name (a length byte, then the name with its zero)
+            for _ in range(count):
+                _, size, offset = struct.unpack("<QII", f.read(16))
+                end = max(end, offset + (size & 0x3FFFFFFF))
+        return end
+
+
+def check_game_files(profile, game_name):
+    """Fails the round at once, with the file named, when a data file of the game is cloud-only or a BSA is shorter than its header
+    says (a Google Drive folder that has not finished syncing looks like an engine bug otherwise: agent-feedback AF-45). Missing folders and
+    files that are not archives are left to the engine."""
+    problems = []
+    for data in ((profile.get("games") or {}).get(game_name) or {}).get("data", []):
+        folder = absolute(data)
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.iterdir()):
+            if path.suffix.lower() not in (".bsa", ".esm", ".esp", ".esl") or not path.is_file():
+                continue
+            try:
+                if getattr(path.stat(), "st_flags", 0) & SF_DATALESS:
+                    problems.append(f"{path}: cloud-only (not downloaded)")
+                elif path.suffix.lower() == ".bsa":
+                    expected = bsa_expected_size(path)
+                    if expected is not None and path.stat().st_size < expected:
+                        problems.append(f"{path}: {path.stat().st_size} bytes, its header needs at least {expected} (still syncing?)")
+            except (OSError, struct.error, IndexError) as error:
+                problems.append(f"{path}: unreadable ({error})")
+    if problems:
+        sys.exit(f"game data of `{game_name}` is not whole:\n  " + "\n  ".join(problems)
+                 + "\nKeep the game data on local disk, or make the folder available offline and wait for the sync, then run again.")
+
+
 def command_run(args):
     if not IS_MAC:
         sys.exit("round.py run works on macOS only: the engine is built for macOS only")
@@ -1020,6 +1074,7 @@ def command_run(args):
     profile = load_profile(args.profile)
     config = load_round(args.round, args)
     save = resolve_save(config, profile)
+    check_game_files(profile, config["game"])
     out_root = absolute(args.out or profile.get("out") or Path(tempfile.gettempdir()) / "openfallout-rounds")
     # The guards' files stay in one place whatever folder this run puts its results in: a build and a run of one profile must meet the
     # same lock, kill switch and acknowledgement (`--out` moves the results only)

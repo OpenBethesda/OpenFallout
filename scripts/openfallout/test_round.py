@@ -42,6 +42,43 @@ def tiny_png(path):
                      + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def make_bsa(path, payload=b"x" * 10, cut=0):
+    """A one-folder, one-file BSA (version 104), `cut` bytes short of whole."""
+    name = b"a\0"
+    head = b"BSA\0" + struct.pack("<5I", 104, 36, 0, 1, 1) + struct.pack("<3I", len(name), 6, 0)
+    body = struct.pack("<QII", 0, 1, 0) + bytes([len(name)]) + name + struct.pack("<QII", 0, len(payload), 36 + 16 + 1 + 2 + 16 + 6)
+    data = head + body + b"f.txt\0" + payload
+    path.write_bytes(data[:len(data) - cut])
+
+
+class GameFiles(unittest.TestCase):
+    def profile(self, tmp):
+        return {"games": {"nv": {"data": [str(tmp)]}}}
+
+    def test_whole_archive_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_bsa(Path(tmp) / "Fallout - Meshes.bsa")
+            round_runner.check_game_files(self.profile(tmp), "nv")
+
+    def test_truncated_archive_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_bsa(Path(tmp) / "Fallout - Meshes.bsa", cut=4)
+            with self.assertRaises(SystemExit) as raised:
+                round_runner.check_game_files(self.profile(tmp), "nv")
+            self.assertIn("Fallout - Meshes.bsa", str(raised.exception))
+
+    def test_cloud_only_file_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "FalloutNV.esm").write_bytes(b"TES4")
+            real = Path.stat
+            def dataless(self, *a, **k):
+                result = real(self, *a, **k)
+                return mock.Mock(st_flags=round_runner.SF_DATALESS, st_size=result.st_size, st_mode=result.st_mode)
+            with mock.patch.object(Path, "stat", dataless), self.assertRaises(SystemExit) as raised:
+                round_runner.check_game_files(self.profile(tmp), "nv")
+            self.assertIn("cloud-only", str(raised.exception))
+
+
 class Settings(unittest.TestCase):
     def test_parse_and_merge(self):
         base = "# comment\n[Video]\nresolution x = 1920\nvsync mode = 1\n\n[Camera]\nviewing distance = 7168\n"
