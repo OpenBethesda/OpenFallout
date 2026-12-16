@@ -80,6 +80,16 @@ class GameFiles(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 round_runner.check_game_files(self.profile(tmp), "nv")
 
+    def test_archive_cut_inside_a_folder_name_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Fallout - Meshes.bsa"
+            # one empty folder, so no file record follows its name, and the name loses its last byte
+            head = b"BSA\0" + struct.pack("<5I", 104, 36, 0x3, 1, 0) + struct.pack("<3I", 2, 0, 0)
+            path.write_bytes(head + struct.pack("<QII", 0, 0, 0) + bytes([2]) + b"a")
+            with self.assertRaises(SystemExit) as raised:
+                round_runner.check_game_files(self.profile(tmp), "nv")
+            self.assertIn("cut short", str(raised.exception))
+
     def test_truncated_archive_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_bsa(Path(tmp) / "Fallout - Meshes.bsa", cut=4)
