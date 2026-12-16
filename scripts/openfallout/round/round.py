@@ -1020,11 +1020,11 @@ def bsa_expected_size(path):
     farthest file. None when the file is not a BSA this reads. A half-synced archive is shorter than this."""
     with open(path, "rb") as f:
         head = f.read(36)
-        if len(head) < 36 or head[:4] != b"BSA\0":
+        if len(head) < 8 or head[:4] != b"BSA\0" or struct.unpack_from("<I", head, 4)[0] not in (103, 104, 105):
             return None
+        if len(head) < 36:
+            return 36  # a BSA we read, cut off inside its header
         version, first, flags, folders, files = struct.unpack("<5I", head[4:24])
-        if version not in (103, 104, 105):
-            return None
         folder_record = 24 if version == 105 else 16
         counts = []
         f.seek(first)

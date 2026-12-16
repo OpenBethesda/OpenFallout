@@ -72,6 +72,14 @@ class GameFiles(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 round_runner.check_game_files(self.profile(tmp), "nv")
 
+    def test_archive_cut_inside_its_header_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_bsa(Path(tmp) / "Fallout - Meshes.bsa")
+            path = Path(tmp) / "Fallout - Meshes.bsa"
+            path.write_bytes(path.read_bytes()[:24])
+            with self.assertRaises(SystemExit):
+                round_runner.check_game_files(self.profile(tmp), "nv")
+
     def test_truncated_archive_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_bsa(Path(tmp) / "Fallout - Meshes.bsa", cut=4)
