@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm4/loadcell.hpp>
@@ -294,6 +295,55 @@ namespace OFScript
     std::vector<FalloutScript::Witness> LawGlue::watchers(FormId victim)
     {
         return gather(victim);
+    }
+
+    bool LawGlue::playerNoticed()
+    {
+        const std::vector<OFWorld::Ptr> high = OFBase::Environment::get().getMechanicsManager()->highActors();
+        return std::any_of(high.begin(), high.end(), [this](const OFWorld::Ptr& ptr) {
+            const FormId actor = mHost.referenceOf(ptr);
+            return actor != 0 && !mHost.mActors.isDead(actor) && !mHost.mCombat.unconscious(actor)
+                && !mHost.mObjectState.teammate(actor) && detectionLevel(actor, mHost.mPlayer) > 0;
+        });
+    }
+
+    FormId LawGlue::memberThatSeesThePlayer(FormId faction)
+    {
+        // 0x970B30: of the High actors in their order the first character of the faction that detects the player; with
+        // none, the nearest such creature. The dead and the unconscious do not count.
+        const OFWorld::Ptr player = OFBase::Environment::get().getWorld()->getPlayerPtr();
+        const std::vector<OFWorld::Ptr> high = OFBase::Environment::get().getMechanicsManager()->highActors();
+        const auto isMember = [this](FormId actor, FormId of) {
+            const std::vector<FormId> factions = factionsOf(actor);
+            return !mHost.mActors.isDead(actor) && !mHost.mCombat.unconscious(actor)
+                && std::find(factions.begin(), factions.end(), of) != factions.end();
+        };
+        FormId creature = 0;
+        float nearest = std::numeric_limits<float>::max();
+        for (const OFWorld::Ptr& ptr : high)
+        {
+            const FormId actor = mHost.referenceOf(ptr);
+            if (actor == 0 || !isMember(actor, faction) || detectionLevel(actor, mHost.mPlayer) < 1)
+                continue;
+            if (ptr.getType() != ESM4::Creature::sRecordId)
+                return actor;
+            const float distance
+                = (ptr.getRefData().getPosition().asVec3() - player.getRefData().getPosition().asVec3()).length2();
+            if (distance < nearest)
+            {
+                nearest = distance;
+                creature = actor;
+            }
+        }
+        if (creature == 0)
+            return 0;
+        // 0x5DA3E5: a creature counts only while its owner, or one of the faction that owns it, is there
+        const FormId owner = mHost.mObjectState.owner(creature);
+        for (const OFWorld::Ptr& ptr : high)
+            if (const FormId actor = mHost.referenceOf(ptr);
+                owner != 0 && actor != 0 && (mHost.ownerForm(actor) == owner || isMember(actor, owner)))
+                return creature;
+        return 0;
     }
 
     std::vector<FalloutScript::Witness> LawGlue::responders(FormId caller, FormId subject)

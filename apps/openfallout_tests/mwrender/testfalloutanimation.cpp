@@ -43,12 +43,12 @@ namespace
         EXPECT_EQ(falloutAnimationFolder(sFirstPersonSkeleton), "meshes/characters/_1stperson/");
     }
 
-    TEST(OpenFalloutRenderFalloutFirstPersonPart, isAHandOrThePipBoyGlove)
+    TEST(OpenFalloutRenderFalloutFirstPersonPart, isInTheSlotOfAHand)
     {
-        EXPECT_TRUE(falloutIsFirstPersonPart(true, "characters\\_Male\\RightHand.nif"));
-        EXPECT_TRUE(falloutIsFirstPersonPart(false, "Characters\\_Male\\LeftHandPipboyGlove.NIF"));
-        EXPECT_FALSE(falloutIsFirstPersonPart(false, "Armor\\VaultSuit\\M\\Outfit.NIF"));
-        EXPECT_FALSE(falloutIsFirstPersonPart(false, "characters\\_Male\\UpperBody.nif"));
+        EXPECT_TRUE(falloutIsFirstPersonPart(3));
+        EXPECT_TRUE(falloutIsFirstPersonPart(4));
+        EXPECT_FALSE(falloutIsFirstPersonPart(2));
+        EXPECT_FALSE(falloutIsFirstPersonPart(-1));
     }
 
     struct OpenFalloutRenderChooseFalloutIdle : Test

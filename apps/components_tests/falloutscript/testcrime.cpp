@@ -106,6 +106,7 @@ namespace
         bool onGuardPackage(FormId actor) override { return mOnGuardPackage.count(actor) != 0; }
         std::vector<Witness> responders(FormId, FormId) override { return mResponders; }
         std::vector<Witness> watchers(FormId) override { return mWatchers; }
+        FormId memberThatSeesThePlayer(FormId faction) override { return faction == town ? sheriff : 0; }
         void carryOut(const Outcome& outcome, FormId victim) override
         {
             mApplied.push_back(outcome);
@@ -1116,7 +1117,14 @@ namespace
         EXPECT_EQ(run.mFixture.mWorld.mAppliedVictim, trudy);
         EXPECT_EQ(run.mFixture.mLaw.playerMajorCrimes(), 2);
         run.call(OpSendAssaultAlarm, 0);
+        // The player is no victim: with a faction it is about a member that sees the player, if there is one
+        run.call(OpSendAssaultAlarm, doc, { player });
+        run.call(OpSendAssaultAlarm, doc, { player, gang });
         EXPECT_EQ(run.mFixture.mWorld.mApplied.size(), 2u);
+        run.call(OpSendAssaultAlarm, doc, { player, town });
+        ASSERT_EQ(run.mFixture.mWorld.mApplied.size(), 3u);
+        EXPECT_EQ(run.mFixture.mWorld.mAppliedVictim, sheriff);
+        run.mFixture.mWorld.mApplied.pop_back();
 
         run.mFixture.mWorld.mResponders = { watcher(sheriff, { town, rangers }) };
         run.call(OpSendTrespassAlarm, doc, { player });

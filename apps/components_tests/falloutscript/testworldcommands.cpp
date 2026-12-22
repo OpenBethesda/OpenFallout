@@ -156,7 +156,7 @@ namespace
         World::SkyView sky() override { return mSky; }
         void setWeather(FormId weather, bool hold) override { mWeathers.emplace_back(weather, hold); }
         bool timePasses() override { return mTimePasses; }
-        void setTimeMultiplier(double multiplier) override { mMultipliers.push_back(multiplier); }
+        void setTimeMultiplier(double multiplier, bool) override { mMultipliers.push_back(multiplier); }
         bool padConnected() override { return mPad; }
         bool padDisabled() override { return mPadOff; }
         bool goreDisabled() override { return mGore; }

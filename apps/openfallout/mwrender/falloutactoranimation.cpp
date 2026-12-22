@@ -1172,8 +1172,20 @@ namespace OFRender
             {
                 // The vertices of these parts are in the frame of the head model, not in that of the bone, which the
                 // bone is turned from by 90 degrees: the turn that gets them there is put between the two
+                // The bone as the file has it: a part that is put on later finds the skeleton in a pose
                 osg::Quat boneRest;
-                const osg::NodePathList paths = bone->getParentalNodePaths(mObjectRoot.get());
+                const std::string skeleton = mSkeletonOverride.empty()
+                    ? std::string(mPtr.getClass().getCorrectedModel(mPtr).value())
+                    : mSkeletonOverride;
+                osg::ref_ptr<const osg::Node> rest;
+                if (!mSkeletonPath.empty())
+                    rest = mResourceSystem->getSceneManager()->getTemplate(VFS::Path::Normalized(skeleton));
+                SceneUtil::FindByNameVisitor findRest(attachTo);
+                if (rest != nullptr)
+                    const_cast<osg::Node&>(*rest).accept(findRest);
+                const osg::NodePathList paths = findRest.mFoundNode != nullptr
+                    ? findRest.mFoundNode->getParentalNodePaths(const_cast<osg::Node*>(rest.get()))
+                    : bone->getParentalNodePaths(mObjectRoot.get());
                 if (!paths.empty())
                     boneRest = osg::computeLocalToWorld(paths.front()).getRotate();
                 const osg::Quat frame = attachmentFrame(boneRest, partRoot);
@@ -1755,9 +1767,13 @@ namespace OFRender
             mPoseKind = 0;
             return;
         }
+        const bool entering = entryKind != mPoseKind;
         mPoseKind = entryKind;
         if (entryKind == 0)
             return;
+        // Getting into furniture ends the idle (0x921576)
+        if (entering && !mScriptIdleGroup.empty() && isPlaying(mScriptIdleGroup))
+            disable(mScriptIdleGroup);
 
         const std::string folder = falloutAnimationFolder(mSkeletonPath);
         const std::string file
@@ -1783,9 +1799,37 @@ namespace OFRender
         Log(Debug::Verbose) << mPtr.getCellRef().getRefId() << " holds the pose " << file;
     }
 
-    bool FalloutActorAnimation::playIdle(const std::string& file)
+    bool FalloutActorAnimation::cycles(const std::string& group) const
+    {
+        // The loader ends the loop of a sequence that cycles where the sequence ends
+        std::vector<const SceneUtil::TextKeyMap*> maps;
+        getTextKeyMaps(maps);
+        for (const SceneUtil::TextKeyMap* keys : maps)
+        {
+            if (!keys->hasGroupStart(group))
+                continue;
+            float stop = -1.f;
+            float loopStop = -2.f;
+            for (const auto& [time, text] : *keys)
+            {
+                if (text == group + ": stop")
+                    stop = time;
+                else if (text == group + ": loop stop")
+                    loopStop = time;
+            }
+            return stop == loopStop;
+        }
+        return false;
+    }
+
+    bool FalloutActorAnimation::playIdle(const std::string& file, std::uint32_t loops)
     {
         if (mObjectRoot == nullptr || mSkeletonPath.empty() || isDown() || file.empty())
+            return false;
+        // An idle that was asked for in this frame has not begun in the games: the last one of the frame plays
+        // (process +0x350, 0x8D9410)
+        const bool plays = !mScriptIdleGroup.empty() && isPlaying(mScriptIdleGroup);
+        if (plays && mScriptIdleWasPlaying && !cycles(mScriptIdleGroup))
             return false;
         std::string group;
         if (const auto known = mIdleGroups.find(file); known != mIdleGroups.end())
@@ -1802,11 +1846,13 @@ namespace OFRender
         if (group == mDefaultIdleGroup || group == mWalkGroup || group == mRunGroup || group == mPoseGroup
             || group == mMoveGroup)
             return true;
-        // One that was playing and has not ended starts again
+        // The one before it ends (0x498290), and one that was playing starts again
+        if (plays)
+            disable(mScriptIdleGroup);
         if (isPlaying(group))
             disable(group);
         play(group, OFRender::AnimPriority(OFMechanics::Priority_Scripted), OFRender::BlendMask_All, true, 1.f, "start",
-            "stop", 0.f, 0u, false);
+            "stop", 0.f, loops, false);
         // GetAnimAction, IsIdlePlaying and GetIdleDoneOnce follow it from here
         mScriptIdleGroup = group;
         mScriptIdleDone = false;

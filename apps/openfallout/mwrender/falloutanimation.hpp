@@ -23,10 +23,9 @@ namespace OFRender
     /// suffix is given back as it is.
     std::string falloutFirstPersonModel(std::string_view model);
 
-    /// Whether a part of a character is one that the first person sees: a hand, or the Pip-Boy glove that stands in the
-    /// place of the left one (`hand` says that the part is a hand of the race). The rest of the body stays behind the
-    /// player's eyes.
-    bool falloutIsFirstPersonPart(bool hand, std::string_view model);
+    /// Whether what is in a biped slot is one that the first person sees: the hands of the race, or the gloves in their
+    /// place. The rest of the body stays behind the player's eyes.
+    bool falloutIsFirstPersonPart(int slot);
 
     /// The animation a character plays when it stands, chosen among the paths of the files in the folder of its
     /// skeleton (lower case, as the virtual file system lists them, files of folders below that one included): the file

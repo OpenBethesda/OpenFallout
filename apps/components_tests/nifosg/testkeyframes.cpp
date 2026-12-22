@@ -98,6 +98,21 @@ namespace
         EXPECT_EQ(keys.count("1.000000 sound: step"), 1u);
     }
 
+    // A special idle repeats the part between these keys as often as its record says
+    TEST(NifOsgLoadKfControllerSequence, loopsBetweenTheLoopKeysOfASpecialIdle)
+    {
+        Nif::NIFFile file(idleKf);
+        addSequence(file, "SpecialIdle_Sing", 0.f, 4.f, Nif::NiTimeController::ExtrapolationMode::Constant, {},
+            { { 0.f, "start" }, { 1.f, "StartLoop" }, { 3.f, "EndLoop" }, { 4.f, "end" } });
+
+        SceneUtil::KeyframeHolder holder;
+        NifOsg::Loader::loadKf(file, holder);
+
+        EXPECT_THAT(textKeys(holder.mTextKeys),
+            IsSupersetOf({ "0.000000 mtidle: start", "1.000000 mtidle: loop start", "3.000000 mtidle: loop stop",
+                "4.000000 mtidle: stop" }));
+    }
+
     TEST(NifOsgLoadKfControllerSequence, makesAControllerOfTheKeysOfEachNode)
     {
         Nif::NIFFile file(idleKf);

@@ -1663,6 +1663,9 @@ namespace OFScript
         /// V.A.T.S. is open or not (GetVATSMode answers it; the screen of Lua says it)
         void setVatsOpen(bool open);
         bool vatsOpen() const { return mVatsOpen; }
+        /// A menu of the game's files is on the screen (`number` is the class of its root tile) or no longer (0); `key`
+        /// tells it from the others. Any thread.
+        void noteMenu(const void* key, int number);
         /// GetLineOfSight (NV 0x59C990, the test 0x88B880) from one reference to another, on the main thread
         bool hasLineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target);
         /// What GetVATSValue reads: the mode of V.A.T.S. (VatsValue::Mode) and the action it describes. Any thread.
@@ -2233,7 +2236,13 @@ namespace OFScript
         /// What the body of the player is made from in third person: the look as `lookPreview` makes it, and the armor
         /// the player wears (the pieces of the record that the player's items stand for). False when the player has no
         /// look to draw (no plugin of Fallout is loaded).
-        bool playerBody(LookPreview& preview, std::vector<const ESM4::Armor*>& armor);
+        /// `weaponParts` is the list of the parts on the body of the weapon in its hands (0 for none).
+        bool playerBody(LookPreview& preview, std::vector<const ESM4::Armor*>& armor, ESM::FormId& weaponParts);
+        /// What a character of the world that is not the player wears, and the parts on the body of its weapon, when it
+        /// is not known to be what it was at `revision` (which is then the number of what it wears now). False when it
+        /// is, or when the actor is no character that the scripts know.
+        bool characterGear(const OFWorld::Ptr& actor, std::optional<std::uint32_t>& revision,
+            std::vector<const ESM4::Armor*>& armor, ESM::FormId& weaponParts);
         /// The player lands after a fall that lost that much height (the actor that is falling is the player's: the
         /// caller is its character controller): the games' rule hurts it (the damage of the fall by the exponent of its
         /// height, the legs, the sound of a hard landing, the red flash) and it dies of what is left of none, so the
@@ -2351,8 +2360,9 @@ namespace OFScript
         /// The sound of the ground for a landing or a jump, from where the actor stands
         void playGroundStep(const OFWorld::Ptr& ptr, FalloutScript::Footsteps::Slot slot);
         /// A number that changes when what `playerBody` gives changes (the sex, race or look, armor put on or taken
-        /// off), cheap enough to ask every frame
+        /// off, a weapon with parts on the body), cheap enough to ask every frame
         std::uint64_t playerBodyRevision();
+        ESM::FormId weaponPartsOf(FalloutScript::FormId actor);
         /// The traits of the data (New Vegas), by name; the picture is the `ICON` of the perk, which the trait menu of
         /// the executable shows beside the description
         struct ChargenTrait
@@ -2542,6 +2552,12 @@ namespace OFScript
         void playActivationSound(FalloutScript::FormId reference) override;
         void playOpenCloseSound(FalloutScript::FormId reference, bool open) override;
         void unlockDoor(FalloutScript::FormId reference) override;
+        /// The reference whose lock is the lock of this one, 0 for none
+        FalloutScript::FormId lockReferenceOf(FalloutScript::FormId reference);
+        /// GetLocked, GetLockLevel, Lock and UnLock
+        void setUpLocks();
+        /// The level of the encounter zone of the reference, else the player's, and not below 1 (0x567E10)
+        int areaLevelOf(FalloutScript::FormId reference);
         void chargeTerminalTheft(FalloutScript::FormId reference) override;
         /// The commands about the world (falloutworld.cpp): the maths, the sky, the cells and the odd corners
         void installWorldRules();
@@ -2574,9 +2590,10 @@ namespace OFScript
         /// The character says a response of the topic outside of a conversation: what the response does is done, and
         /// the lines are told to the player: the voice of the data and, when subtitles are on, the text
         /// (the script can force the subtitles on whatever the setting says). With `followUps` the response is
-        /// followed by its follow-ups, as in a conversation (StartConversation between two characters).
+        /// followed by its follow-ups, as in a conversation (StartConversation between two characters). `voice`: the
+        /// record of the character whose lines and voice a thing speaks with.
         bool sayTopic(FalloutScript::FormId reference, FalloutScript::FormId topic, FalloutScript::FormId listener = 0,
-            bool forceSubtitles = false, bool followUps = false);
+            bool forceSubtitles = false, bool followUps = false, FalloutScript::FormId voice = 0);
         /// The character begins an exchange with another character: the topic is said (the greeting when none is
         /// named) and the other answers, as in a conversation with the player
         void converse(FalloutScript::FormId speaker, FalloutScript::FormId target, FalloutScript::FormId topic);
@@ -3172,6 +3189,8 @@ namespace OFScript
         /// Shows the next message box when none is open and takes what the player picked in the one that was (the
         /// thread of the frame only)
         void updateMessageBoxes();
+        void showReputationBox();
+        void updateReputationBox();
         void buildNames() const;
 
         const OFWorld::ESMStore& mStore;
@@ -3320,6 +3339,10 @@ namespace OFScript
         std::vector<std::function<void()>> mDeferred;
         /// The messages with buttons that wait their turn, and the numbers of the buttons of the one that is open
         std::deque<MessageBox> mMessageQueue;
+        /// The box of a reputation level that waits for the end of a fight, a talk or a menu; a later one replaces it
+        std::optional<MessageBox> mReputationBox;
+        std::mutex mMenusMutex;
+        std::map<const void*, int> mMenus;
         bool mMessageOpen = false;
         /// The box that is open is drawn by Lua, which has not made one of the window manager's (the thread of the
         /// frame only); `mLuaPressed` is the button it picked (counted from 0), -1 for none yet
@@ -3819,6 +3842,7 @@ namespace OFScript
         struct RadioStation
         {
             FalloutScript::FormId mReference = 0;
+            FalloutScript::FormId mBase = 0;
             FalloutScript::FormId mPositionReference = 0;
             std::string mName;
             FalloutScript::Radio::Reach mReach = FalloutScript::Radio::Reach::Everywhere;
@@ -3846,6 +3870,7 @@ namespace OFScript
             /// What the Pip-Boy lists: made by the main thread every look, read by whichever thread asks (the radio mutex)
             std::vector<PipboyStation> mListing;
             float mUntilLook = 0.f;
+            bool mLookNow = false; // ForceRadioStationUpdate: a look that leaves the interval as it is (0x832AD0)
             float mSinceLook = 0.f;
             /// What the tuned station says now: the files of the lines of a chain, one after the other
             struct Line

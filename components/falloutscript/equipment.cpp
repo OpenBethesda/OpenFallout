@@ -656,7 +656,50 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
-    void Equipment::removeAllItems(FormId source, FormId target, bool retain, bool quiet)
+    int Equipment::inventoryRows(FormId holder)
+    {
+        std::vector<std::pair<FormId, int>> held;
+        if (!mState.holdsItems(holder))
+            return -2; // 0x5755A4, 0x5755F9
+        if (!mState.items(holder, held))
+            return 0;
+        std::vector<FormId> base;
+        if (mBaseContainer)
+            base = mBaseContainer(holder);
+        int rows = 0;
+        for (const auto& [item, count] : held)
+        {
+            const std::vector<ActorState::Stack> stacks = mState.stacks(holder, item);
+            const bool ofBase = std::find(base.begin(), base.end(), item) != base.end();
+            bool worn = false;
+            bool owned = false;
+            int own = 0;
+            for (const ActorState::Stack& stack : stacks)
+            {
+                worn = worn || stack.mWorn;
+                // 0x41D120: an owner and a count alone make no row of the stack's own; 0x41D030: one row for all such
+                if (!stack.mWorn && stack.mKey == ActorState::fullCondition)
+                {
+                    owned = owned || stack.mOwner != 0;
+                    continue;
+                }
+                if (stack.mCount > 0)
+                    ++rows;
+                if (!stack.mWorn) // 0x4BC8F0
+                    own += stack.mCount;
+            }
+            if (owned)
+                ++rows;
+            // 0x4C91B7-0x4C9201: an item of the base container has no row for the rest while a copy is worn; one that
+            // came later has (0x4C9248-0x4C94BB)
+            if (own < count && !(ofBase && worn))
+                ++rows;
+        }
+        return rows;
+    }
+
+    void Equipment::removeAllItems(
+        FormId source, FormId target, bool retain, bool quiet, const std::function<bool(FormId)>& leaves)
     {
         std::vector<std::pair<FormId, int>> held;
         if (source == 0 || !mState.items(source, held))
@@ -690,6 +733,8 @@ namespace FalloutScript
 
         for (const auto& [item, firstLoop] : order)
         {
+            if (leaves && leaves(item))
+                continue;
             ItemInfo info;
             // 0x4CE4A8 to 0x4CE4C1, 0x4CEDC9: the player's quest items never move; a worn one is only taken off
             if (mRecords.itemInfo(item, info) && info.mQuestItem && source == mPlayer)

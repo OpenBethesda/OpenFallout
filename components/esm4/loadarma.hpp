@@ -51,6 +51,8 @@ namespace ESM4
 
         ESM::Path mModelMale;
         ESM::Path mModelFemale;
+        std::uint8_t mModelFlagsMale = 0; // MODD (FO3, FONV)
+        std::uint8_t mModelFlagsFemale = 0; // MOSD
 
         ESM::FormId mTextureMale;
         ESM::FormId mTextureFemale;

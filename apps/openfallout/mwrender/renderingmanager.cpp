@@ -1062,8 +1062,9 @@ namespace OFRender
             mPlayerBodyTried = revision;
             OFScript::FalloutScripts::LookPreview preview;
             std::vector<const ESM4::Armor*> armor;
-            if (scripts->playerBody(preview, armor))
-                mPlayerBody->set(preview.mTemplate, preview.mRecord, armor, player, revision);
+            ESM::FormId weaponParts;
+            if (scripts->playerBody(preview, armor, weaponParts))
+                mPlayerBody->set(preview.mTemplate, preview.mRecord, armor, weaponParts, player, revision);
             else
                 mPlayerBody->clear();
         }

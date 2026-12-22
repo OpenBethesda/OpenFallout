@@ -23,6 +23,7 @@ namespace ESM4
 {
     struct AIPackage;
     struct Armor;
+    struct ArmorAddon;
     struct Hair;
     struct HeadPart;
     struct Race;
@@ -66,6 +67,7 @@ namespace OFClass
         std::string mTexture; ///< the picture that the record gives it, a path under textures; empty when it has none
         FalloutPartKind mKind = FalloutPartKind::Worn;
         bool mForHead = false; ///< a piece for the head (hair, eyebrows, beards, a hat, glasses, a mask)
+        int mSlot = -1; ///< the biped slot it is in, for the body, the hands and what is worn
     };
 
     struct FalloutNpcParts
@@ -86,11 +88,12 @@ namespace OFClass
     /// They are in the order FalloutNV.exe puts them on a character as its cell loads (Fallout 3 the same): the
     /// slots 0 to 19 (the race's body in 2 to 4), then the head (race parts, hair, eyes, head parts), then the pieces
     /// whose model has flag bit 0, unless `player`, which takes those with the other slots.
-    /// `addOnSlots` are the biped slots that the add-on parts (Armor::mBipedModels) of what is worn cover, which count
-    /// for what a head shows (0x4C8D7A).
+    /// `addOns` gives the add-on parts (ARMA) of a list, which is that of a piece (Armor::mBipedModels) or that of the
+    /// weapon in the hands (`weaponList`, Weapon::mBipedModels). They are put on as 0x606050 and 0x6061B0 do.
+    using FalloutAddOns = std::function<std::vector<const ESM4::ArmorAddon*>(ESM::FormId list)>;
     FalloutNpcParts falloutNpcParts(const ESM4::Race& race, bool isFemale, const ESM4::Hair* hair,
         const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor,
-        bool player = false, std::uint32_t addOnSlots = 0);
+        bool player = false, const FalloutAddOns& addOns = {}, ESM::FormId weaponList = {});
 
     /// The model of the head of the race for the sex (the first part of the head, as opposed to the ears, mouth, teeth,
     /// tongue and eyes), as the race names it; empty when it names none. The face texture of a character belongs to it.
@@ -157,8 +160,11 @@ namespace OFClass
         /// record is not what the player picked. `traits` must outlive the character.
         static void setLook(const OFWorld::Ptr& ptr, const ESM4::Npc& traits);
         /// The character wears these pieces of armor (and nothing else) in place of what its record dresses it in: what
-        /// the body of the player shows of the armor the player has put on. The records must outlive the character.
-        static void setWornArmor(const OFWorld::Ptr& ptr, const std::vector<const ESM4::Armor*>& armor);
+        /// the body of the player shows of the armor the player has put on. `weaponParts` is the list of the parts on
+        /// the body of the weapon it holds (Weapon::mBipedModels). The records must outlive the character.
+        static void setWornArmor(
+            const OFWorld::Ptr& ptr, const std::vector<const ESM4::Armor*>& armor, ESM::FormId weaponParts);
+        static ESM::FormId getWeaponParts(const OFWorld::Ptr& ptr);
         static const std::vector<const ESM4::Armor*>& getEquippedArmor(const OFWorld::Ptr& ptr);
         static const std::vector<const ESM4::Clothing*>& getEquippedClothing(const OFWorld::Ptr& ptr);
         /// The AI packages of a character of Fallout, in the order of their priority (the first is the highest):

@@ -103,9 +103,11 @@ namespace OFRender
         /// games play an animation to get in and to get out, which are not played here.
         void setPose(int entryKind);
 
-        /// A script has the actor play an animation file once over what it does (the idle of a PlayIdle), after which
-        /// it goes on as it was. False when the files have nothing to play on its skeleton, or it is down.
-        bool playIdle(const std::string& file);
+        /// A script has the actor play an animation file over what it does (the idle of a PlayIdle), after which it
+        /// goes on as it was. The middle of it repeats `loops` times (~0u without end). False when the files have
+        /// nothing to play on its skeleton, it is down, or it still plays an idle that does not cycle (NV
+        /// 0x5CB425-0x5CB4A6).
+        bool playIdle(const std::string& file, std::uint32_t loops);
 
         /// What the armor that the actor wears adds to the sound of its steps (the executable's two extra sounds): 0
         /// nothing, 1 heavy armor, 2 power armor
@@ -221,6 +223,8 @@ namespace OFRender
         /// The group of the animation that a script had the actor play last, and whether it has played to its end
         /// since it began
         std::string mScriptIdleGroup;
+        /// Whether the sequence of the group cycles as a whole
+        bool cycles(const std::string& group) const;
         bool mScriptIdleWasPlaying = false;
         bool mScriptIdleDone = false;
         /// Whether the body is in the water (the player's body asks the world)

@@ -134,7 +134,8 @@ namespace OFRender
     }
 
     bool FalloutPlayerBody::set(const ESM::RefId& templateId, const ESM4::Npc& record,
-        const std::vector<const ESM4::Armor*>& armor, const OFWorld::Ptr& player, std::uint64_t revision)
+        const std::vector<const ESM4::Armor*>& armor, ESM::FormId weaponParts, const OFWorld::Ptr& player,
+        std::uint64_t revision)
     {
         clear();
         mRevision = revision;
@@ -148,7 +149,7 @@ namespace OFRender
             mRef = std::make_unique<OFWorld::ManualRef>(*store, templateId);
             const OFWorld::Ptr& ptr = mRef->getPtr();
             OFClass::ESM4Npc::setLook(ptr, *mRecord);
-            OFClass::ESM4Npc::setWornArmor(ptr, armor);
+            OFClass::ESM4Npc::setWornArmor(ptr, armor, weaponParts);
         }
         catch (const std::exception& e)
         {

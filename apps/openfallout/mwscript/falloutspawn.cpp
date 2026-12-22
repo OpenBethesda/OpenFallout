@@ -356,6 +356,11 @@ namespace OFScript
         }
     }
 
+    int FalloutScripts::areaLevelOf(FalloutScript::FormId reference)
+    {
+        return std::max(mSpawnAdapter->zoneLevelOf(reference), 1);
+    }
+
     bool FalloutScripts::rollPlacedList(FalloutScript::FormId near, FalloutScript::FormId base, int count,
         std::vector<std::pair<FalloutScript::FormId, int>>& made)
     {
@@ -364,7 +369,7 @@ namespace OFScript
             && mStore.get<ESM4::LevelledCreature>().search(form) == nullptr)
             return false;
         // NV 0x5C4E2F: the level of the placer's zone (0x567E10), not of the placer; the count as 16 bits (0x5C4E6B)
-        const int level = std::max(mSpawnAdapter->zoneLevelOf(near), 1);
+        const int level = areaLevelOf(near);
         const int copies = static_cast<std::uint16_t>(count);
         FalloutScript::FormId peek = 0;
         {

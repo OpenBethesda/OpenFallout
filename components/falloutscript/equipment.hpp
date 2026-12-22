@@ -142,7 +142,13 @@ namespace FalloutScript
         /// has (0x4CF690). The listener is told what the player gets unless `quiet`: in the first loop the plain
         /// copies (0x4CEAD7), in the second each stack and then the plain copies (0x4CF460, 0x4CF6E5), a stack as one
         /// copy when no more than one is left after it (0x4CF494), or all of an item with no stack (0x4CFA18).
-        void removeAllItems(FormId source, FormId target, bool retain, bool quiet);
+        /// RemoveAllTypedItems (NV 0x5B55A0) is the same mover with items to leave (0x4CE454-0x4CE491, before all
+        /// else).
+        void removeAllItems(
+            FormId source, FormId target, bool retain, bool quiet, const std::function<bool(FormId item)>& leaves = {});
+        /// How many rows a list of what the holder has would show (NV 0x575590, 0x4C8FD0): for each item its stacks,
+        /// one for the copies that only have an owner, and one for plain copies; -2 for a thing that can hold nothing
+        int inventoryRows(FormId holder);
         /// The items the base of a holder lists, in its order, but for those a levelled list gave as well (they have a
         /// stack with ExtraLeveledItem, 0x2F, which the first loop leaves to the second: 0x4CE5A5, 0x4CED66)
         void setBaseContainer(std::function<std::vector<FormId>(FormId holder)> items)

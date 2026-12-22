@@ -54,6 +54,10 @@ namespace ESM4
 
         float mBoundRadius;
 
+        // The Fallout 3 and New Vegas DATA: how often the middle of the animation is played (0 once, 255 without end)
+        std::uint8_t mLoopMin = 0;
+        std::uint8_t mLoopMax = 0;
+
         void load(ESM4::Reader& reader);
         // void save(ESM4::Writer& writer) const;
 

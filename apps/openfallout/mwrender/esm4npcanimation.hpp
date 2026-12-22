@@ -35,6 +35,8 @@ namespace OFRender
             Resource::ResourceSystem* resourceSystem, bool firstPerson = false);
         ~ESM4NpcAnimation() override;
 
+        osg::Vec3f runAnimation(float duration) override;
+
     private:
         /// The pictures that the look of a Fallout character is made of, which are the same for every part of it
         struct FalloutLookImages
@@ -78,10 +80,16 @@ namespace OFRender
         // Works for FO3/FONV/TES5
         void insertHeadParts(const std::vector<ESM::FormId>& partIds, std::set<uint32_t>& usedHeadPartTypes);
 
+        /// Takes the parts off and puts them on again when what the character wears, or the weapon in its hands, is not
+        /// what it was (FalloutNV.exe marks the process for it: vfunc 0x468 from 0x571760, 0x571B50 and 0x606540)
+        void updateGear();
         void updateParts();
         void updatePartsTES4(const ESM4::Npc& traits);
         void updatePartsFallout(const ESM4::Npc& traits);
         void updatePartsTES5(const ESM4::Npc& traits);
+
+        std::vector<osg::ref_ptr<osg::Node>> mFalloutParts;
+        std::optional<std::uint32_t> mGearRevision;
     };
 }
 

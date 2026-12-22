@@ -528,6 +528,14 @@ namespace FalloutScript
         return removed;
     }
 
+    std::vector<ActorState::Stack> ActorState::stacks(FormId id, FormId item)
+    {
+        const std::lock_guard lock(mMutex);
+        const Entry* change = find(known(id), item);
+        return change != nullptr ? std::vector<Stack>(change->mStacks.begin(), change->mStacks.end())
+                                 : std::vector<Stack>();
+    }
+
     int ActorState::takeAll(FormId id, FormId item, std::vector<Stack>& stacks)
     {
         const std::lock_guard lock(mMutex);

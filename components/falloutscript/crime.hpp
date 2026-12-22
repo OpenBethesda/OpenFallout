@@ -502,6 +502,8 @@ namespace FalloutScript
         virtual std::vector<Witness> responders(FormId caller, FormId subject) = 0;
         /// The characters that can have seen what was done to the victim
         virtual std::vector<Witness> watchers(FormId victim) = 0;
+        /// The member of the faction for which an alarm about the player is raised (0x5DA36E, 0x970B30), 0 for none
+        virtual FormId memberThatSeesThePlayer(FormId /*faction*/) { return 0; }
         /// Carries out what the rule decided: the lines, the fights, the reputations, the karma
         virtual void carryOut(const Outcome& outcome, FormId victim) = 0;
     };

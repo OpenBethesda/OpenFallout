@@ -1,5 +1,7 @@
 #include "falloutscripts.hpp"
 
+#include "falloutlaw.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -282,6 +284,14 @@ namespace OFScript
         mDismemberment.newFrame();
         mDestruction.update(frametime);
         mKnocks.advance(frametime);
+        // The end of the player's two packages (0x904DA0, 0x904F50): the corpse is marked as eaten (0x8A80C0), the
+        // sleeper dies, by the player's hand only when someone notices the player (0x973710). The animations before
+        // that are picked from the tree of idles by their conditions, which is not done yet.
+        using Feeding = FalloutScript::ActorStatus::Feeding;
+        if (const FalloutScript::FormId corpse = mActorStatus.finishFeeding(Feeding::Cannibal, mPlayer); corpse != 0)
+            mWorldState.setEaten(corpse, true);
+        if (const FalloutScript::FormId sleeper = mActorStatus.finishFeeding(Feeding::Sandman, mPlayer); sleeper != 0)
+            mActors.kill(sleeper, mLaw->playerNoticed() ? mPlayer : 0);
     }
 
     void FalloutScripts::noteDeathTime(FalloutScript::FormId actor)

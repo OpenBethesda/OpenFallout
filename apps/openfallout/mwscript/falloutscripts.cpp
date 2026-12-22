@@ -81,6 +81,7 @@
 #include <components/falloutscript/worldrules.hpp>
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
+#include <components/misc/rng.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/nif/extra.hpp>
@@ -375,19 +376,7 @@ namespace OFScript
             return 0.0;
         });
         FalloutScript::addReferenceStateCommands(mInterpreter, mReferenceState);
-        // NV 0x5CC0A7 and 0x5CC193: Lock and UnLock with a second number above 0 clear and set the cells' "opened by
-        // owner" flag of a teleport door
-        for (const bool opens : { false, true })
-        {
-            const char* name = opens ? "UnLock" : "Lock";
-            mInterpreter.setHandler(
-                name, [this, opens, done = mInterpreter.handlerOf(name)](FalloutScript::CallContext& call) {
-                    const double result = done ? done(call) : 0.0;
-                    if (call.mReference != 0 && call.mArguments.size() > 1 && FalloutScript::intArgument(call, 1) > 0)
-                        setOpenedByOwner(call.mReference, opens);
-                    return result;
-                });
-        }
+        setUpLocks();
         // NV 0x5A2330 (0x477BA0) and 0x5CE2F0 (0x484650): GetDestroyed reads the form flag that the record starts and
         // SetDestroyed sets or clears
         mInterpreter.setHandler("GetDestroyed", [this](FalloutScript::CallContext& call) {
@@ -574,14 +563,28 @@ namespace OFScript
             const FalloutScript::FormId topic = FalloutScript::formArgument(call, 1);
             // the 5th argument, head tracking, is 1 when left out (0x5C8781)
             const bool headTrack = call.mArguments.size() <= 4 || FalloutScript::intArgument(call, 4) == 1;
-            if (speaker == 0 || speaker == mPlayer)
+            // NV 0x5C8740: neither may be disabled. When the player is the one to speak, or one of the two is no
+            // character (a talking activator stands for the one it speaks for), the target activates the speaker.
+            if (speaker == 0 || target == 0 || isDisabled(speaker) || isDisabled(target))
                 return 0.0;
-            runOnMainThread([this, speaker, target, topic, headTrack] {
+            const auto talks = [this](FalloutScript::FormId id) { return isActor(id); };
+            const FalloutScript::FormId heard = talks(target) ? target : talkingActorOf(target);
+            if (speaker == mPlayer)
+            {
+                activate(target, mPlayer, true); // 0x5C895C
+                return 0.0;
+            }
+            if (!talks(speaker) || heard == 0 || isDisabled(heard))
+            {
+                activate(speaker, target, true); // 0x5C89FC
+                return 0.0;
+            }
+            runOnMainThread([this, speaker, target = heard, topic, headTrack] {
                 const OFWorld::Ptr ptr = findReference(speaker);
                 if (ptr.isEmpty())
                     return;
                 OFWorld::Ptr listener;
-                if (target != 0 && target != mPlayer)
+                if (target != mPlayer)
                 {
                     listener = findReference(target);
                     if (listener.isEmpty())
@@ -605,14 +608,25 @@ namespace OFScript
             return 1.0;
         });
         mInterpreter.setHandler("Say", [this](FalloutScript::CallContext& call) {
-            sayTopic(
-                call.mReference, FalloutScript::formArgument(call, 0), 0, FalloutScript::intArgument(call, 1) != 0);
+            // NV 0x5C8A50 (FO3 the same): a character that is dead or knocked out says nothing, and its SayToDone block
+            // is told so (0x5AC750 with 0x40000); a thing speaks with the voice of the character the third argument
+            // names (a reference made of it, 0x564480)
+            const FalloutScript::FormId topic = FalloutScript::formArgument(call, 0);
+            const bool actor = isActor(call.mReference);
+            if (actor && topic != 0 && (mActors.isDead(call.mReference) || mCombat.unconscious(call.mReference)))
+            {
+                const std::lock_guard lock(mDialogueMutex);
+                mNothingSaid.emplace_back(call.mReference, topic);
+                return 0.0;
+            }
+            sayTopic(call.mReference, topic, 0, FalloutScript::intArgument(call, 1) > 0, false,
+                actor ? 0 : FalloutScript::formArgument(call, 2));
             return 0.0;
         });
         // The radio: a station is on the air from the start when its record says it broadcasts all the time, and otherwise
         // when a script puts it there
         mInterpreter.setHandler("SetBroadcastState", [this](FalloutScript::CallContext& call) {
-            setRadioBroadcast(call.mReference, FalloutScript::intArgument(call, 0) != 0);
+            setRadioBroadcast(call.mReference, FalloutScript::intArgument(call, 0) > 0); // 0x5D826A
             return 0.0;
         });
         mInterpreter.setHandler("GetBroadcastState",
@@ -668,12 +682,15 @@ namespace OFScript
             return 0.0;
         });
         mInterpreter.setHandler("ForceRadioStationUpdate", [this](FalloutScript::CallContext&) {
-            runOnMainThread([this] { mRadioPlayback.mUntilLook = 0.f; });
+            runOnMainThread([this] { mRadioPlayback.mLookNow = true; });
             return 0.0;
         });
         mInterpreter.setHandler("SayTo", [this](FalloutScript::CallContext& call) {
+            // 0x5C9100: not a character that is dead or knocked out (0x22C)
+            if (isActor(call.mReference) && (mActors.isDead(call.mReference) || mCombat.unconscious(call.mReference)))
+                return 0.0;
             sayTopic(call.mReference, FalloutScript::formArgument(call, 1), FalloutScript::formArgument(call, 0),
-                FalloutScript::intArgument(call, 2) != 0);
+                FalloutScript::intArgument(call, 2) > 0);
             return 0.0;
         });
         // A talking activator (an intercom) speaks for the character it is set to, which is who conditions about it are
@@ -713,6 +730,12 @@ namespace OFScript
                 : 0.0;
         });
         FalloutScript::addConditionFunctions(mConditions);
+        // NV 0x59E0F0: of a condition the subject is asked, when it has one, and only a character has talked; a script
+        // gives the parameter alone (0x5C6F50)
+        mConditions.setFunction(0xAC, [this](FalloutScript::ConditionCall& call) {
+            const FalloutScript::FormId asked = call.mReference != 0 ? call.mReference : call.mFirst;
+            return isActor(asked) && mDialogue.talkedToPlayer(asked) ? 1.0 : 0.0;
+        });
         // PlayerInRegion is the condition 0x264 and IsPlayerInRegion the command 0x1260 of the games, which both ask
         // the list of regions of the player (the object it is run on is not looked at)
         mConditions.setFunction(
@@ -1182,6 +1205,7 @@ namespace OFScript
         }
         mQuests.reset();
         mMessageQueue.clear();
+        mReputationBox.reset();
         mMessageOpen = false;
         mOpenByLua = false;
         mLuaPressed = -1;
@@ -1237,6 +1261,7 @@ namespace OFScript
         } frameEnd{ *this };
         updateTriggerFeel();
         runPending();
+        updateReputationBox();
         updateMessageBoxes();
         updateVoices(frametime);
         raiseNothingSaid();
@@ -2378,11 +2403,30 @@ namespace OFScript
         box.mTitle = title;
         box.mBody = description;
         Log(Debug::Info) << "Reputation level: " << key;
-        ++mMessageBoxCount;
         runOnMainThread([this, box = std::move(box)]() mutable {
-            mMessageQueue.push_back(std::move(box));
-            updateMessageBoxes();
+            // At once when there is no fight and no talk (0x7050D0); else it waits (updateReputationBox)
+            const bool waits
+                = OFBase::Environment::get().getWorld()->getPlayer().isInCombat() || menuOpen(dialogueMenu);
+            mReputationBox = std::move(box);
+            if (!waits)
+                showReputationBox();
         });
+    }
+
+    void FalloutScripts::showReputationBox()
+    {
+        ++mMessageBoxCount;
+        mMessageQueue.push_back(std::move(*mReputationBox));
+        mReputationBox.reset();
+        updateMessageBoxes();
+    }
+
+    void FalloutScripts::updateReputationBox()
+    {
+        // 0x9439F2-0x943A4B: until there is no fight, no talk, no V.A.T.S. and no menu
+        if (mReputationBox && !mVatsOpen && !menuOpen(0)
+            && !OFBase::Environment::get().getWorld()->getPlayer().isInCombat())
+            showReputationBox();
     }
 
     void FalloutScripts::updateMessageBoxes()
@@ -2702,22 +2746,34 @@ namespace OFScript
                 return message;
             case dialogueMenu:
                 return dialogue;
+            case 1:
+                // Any page of the Pip-Boy (0x702680)
+                return menuOpen(1003) || menuOpen(1002) || menuOpen(1035) || menuOpen(1061) || menuOpen(1023);
             default:
+            {
                 // The screens of making a character have the numbers of the menus they stand for
-                return menu != 0 && mChargen.menu() == menu;
+                if (mChargen.menu() == menu)
+                    return true;
+                // The byte that the `visible` trait of the menu's root tile sets (0xA1F2FC, 0x11F308F)
+                const std::lock_guard lock(mMenusMutex);
+                return std::any_of(
+                    mMenus.begin(), mMenus.end(), [menu](const auto& shown) { return shown.second == menu; });
+            }
         }
+    }
+
+    void FalloutScripts::noteMenu(const void* key, int number)
+    {
+        const std::lock_guard lock(mMenusMutex);
+        if (number != 0)
+            mMenus[key] = number;
+        else
+            mMenus.erase(key);
     }
 
     bool FalloutScripts::menuBlockRuns(const FalloutScript::Block& block)
     {
-        if (block.mNames != FalloutScript::BlockNames::Number)
-            return true;
-        const int menu = block.mNumber;
-        if (menu == messageBoxMenu || menu == dialogueMenu || FalloutScript::ChargenMenu::isChargenMenu(menu))
-            return menuOpen(menu);
-        // The numbers of the other menus (the inventory, a container, resting) are not told apart: the block runs as
-        // one that names no menu does
-        return true;
+        return block.mNames != FalloutScript::BlockNames::Number || menuOpen(block.mNumber);
     }
 
     namespace
@@ -5127,10 +5183,12 @@ namespace OFScript
     }
 
     bool FalloutScripts::sayTopic(FalloutScript::FormId reference, FalloutScript::FormId topic,
-        FalloutScript::FormId listener, bool forceSubtitles, bool followUps)
+        FalloutScript::FormId listener, bool forceSubtitles, bool followUps, FalloutScript::FormId voice)
     {
         ESM::FormId base;
-        if (reference == 0 || topic == 0 || !conditionBaseOf(reference, base))
+        if (voice != 0)
+            base = ESM::FormId::fromUint32(voice);
+        if (reference == 0 || topic == 0 || (voice == 0 && !conditionBaseOf(reference, base)))
         {
             const std::lock_guard lock(mDialogueMutex);
             if (mSayLogged.try_emplace({ reference, topic }, true).second)
@@ -6107,7 +6165,7 @@ namespace OFScript
             if (const ESM4::Terminal* terminal = mStore.get<ESM4::Terminal>().search(record->mBaseObj))
             {
                 locked = (terminal->mTerminalFlags & 0x02) == 0;
-                level = 0;
+                level = terminal->mDifficulty;
             }
         }
         return true;
@@ -6661,13 +6719,21 @@ namespace OFScript
         if (file.compare(0, 7, "meshes/") != 0)
             file.insert(0, "meshes/");
         const FalloutScript::FormId played = numberOf(record->mId);
-        runOnMainThread([this, reference, file, called, played] {
+        // 0x5FF770: one less than the number of times, which is from the lowest up to but not the highest (0x944480)
+        std::uint32_t loops = 0;
+        if (record->mLoopMin == 255 && record->mLoopMax != 0)
+            loops = ~0u;
+        else if (record->mLoopMin != 0 && record->mLoopMax != 0)
+            loops = record->mLoopMin < record->mLoopMax
+                ? record->mLoopMin + Misc::Rng::rollDice(record->mLoopMax - record->mLoopMin) - 1
+                : record->mLoopMax - 1;
+        runOnMainThread([this, reference, file, called, played, loops] {
             const OFWorld::Ptr ptr = findReference(reference);
             if (ptr.isEmpty() || !ptr.isInCell())
                 return;
             auto* animation = dynamic_cast<OFRender::FalloutActorAnimation*>(
                 OFBase::Environment::get().getWorld()->getAnimation(ptr));
-            if (animation != nullptr && animation->playIdle(file))
+            if (animation != nullptr && animation->playIdle(file, loops))
                 noteActivity(ptr, [played](FalloutScript::ActorActivity& activity) {
                     // IsLastIdlePlayed tells the idle that played last; GetIdleDoneOnce starts over with it
                     activity.mLastIdle = played;
@@ -6678,7 +6744,7 @@ namespace OFScript
                 const std::lock_guard lock(mIdleMutex);
                 if (mIdleProblems.insert(called).second)
                     Log(Debug::Info) << "PlayIdle " << called << ": " << file
-                                     << " has nothing to play on the character";
+                                     << " does not play on the character (nothing for it, or it plays another idle)";
             }
         });
         return true;

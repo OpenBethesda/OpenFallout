@@ -52,9 +52,9 @@ namespace OFRender
         return result;
     }
 
-    bool falloutIsFirstPersonPart(bool hand, std::string_view model)
+    bool falloutIsFirstPersonPart(int slot)
     {
-        return hand || Misc::StringUtils::lowerCase(model).find("pipboyglove") != std::string::npos;
+        return slot == 3 || slot == 4;
     }
 
     std::string chooseFalloutIdle(std::string_view folder, const std::vector<std::string>& files)

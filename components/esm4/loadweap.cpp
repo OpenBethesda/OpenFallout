@@ -319,6 +319,9 @@ void ESM4::Weapon::load(ESM4::Reader& reader)
                 else
                     reader.skipSubRecordData();
                 break;
+            case ESM::fourCC("BIPL"): // FO3, FONV
+                reader.getFormId(mBipedModels);
+                break;
             case ESM::fourCC("WNAM"):
                 if (subHdr.dataSize == 4)
                     reader.getFormId(mFirstPersonObject);
@@ -357,7 +360,6 @@ void ESM4::Weapon::load(ESM4::Reader& reader)
             case ESM::fourCC("MO4S"):
             case ESM::fourCC("MO4C"):
             case ESM::fourCC("MO4F"): // First person model data end
-            case ESM::fourCC("BIPL"): // FO3
             case ESM::fourCC("MOD3"): // FO3
             case ESM::fourCC("MO3T"): // FO3
             case ESM::fourCC("MO3S"): // FO3

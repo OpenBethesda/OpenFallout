@@ -27,6 +27,7 @@
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
+#include "../mwbase/soundmanager.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
@@ -342,12 +343,14 @@ namespace OFScript
             return mHost.mRest.mActive;
         }
 
-        void setTimeMultiplier(double multiplier) override
+        void setTimeMultiplier(double multiplier, bool keepsPitch) override
         {
             const float scale = static_cast<float>(std::max(multiplier, 0.0));
-            mHost.runOnMainThread([scale] {
-                if (OFBase::World* world = OFBase::Environment::get().getWorld())
-                    world->getTimeManager()->setSimulationTimeScale(scale);
+            mHost.runOnMainThread([scale, keepsPitch] {
+                OFBase::Environment::get().getWorld()->getTimeManager()->setSimulationTimeScale(scale);
+                // 0xADDDD0: the pitch follows the time, but not below a quarter
+                OFBase::Environment::get().getSoundManager()->setSimulationTimeScale(
+                    keepsPitch ? 1.f : std::max(scale, 0.25f));
             });
         }
 
@@ -462,7 +465,12 @@ namespace OFScript
             mHost.swapTexture(reference, shape, texture);
         }
 
-        void addCardToPlayer(FalloutScript::FormId card) override { mHost.givePlayerItem(card, 1); }
+        void addCardToPlayer(FalloutScript::FormId card) override
+        {
+            // NV 0x969BC0: a card the player has is not added again
+            if (mHost.mActors.itemCount(mHost.mPlayer, card) <= 0)
+                mHost.givePlayerItem(card, 1);
+        }
 
         void setGodMode(bool on) override
         {

@@ -175,6 +175,8 @@ namespace FalloutScript
         /// Takes every copy of the item, for RemoveAllItems (0x4CEF82-0x4CF6A7): the stacks from the front, each with
         /// its own count, and tells how many plain copies went after them
         int takeAll(FormId holder, FormId item, std::vector<Stack>& stacks);
+        /// The stacks of the item, in the order of their list
+        std::vector<Stack> stacks(FormId holder, FormId item);
         /// Adds copies with an owner (0 for none), which are a stack of their own: 0x4126C0 never merges a list that
         /// has an owner into another
         void addOwned(FormId holder, FormId item, int count, int copy, FormId owner);

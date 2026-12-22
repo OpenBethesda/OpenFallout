@@ -249,6 +249,7 @@ namespace ESM4
         /// WMI1 to WMI3 (New Vegas): the item mods (IMOD) that the weapon takes in its three slots, 0 where it has none
         ESM::FormId mModForm[3];
         ESM::FormId mImpactDataSet; // INAM
+        ESM::FormId mBipedModels; // BIPL, the list (FLST) of its parts on the body (ARMA; NV item+0xE0)
         std::uint32_t mEquipType = 0xffffffffu; // ETYP
         std::uint32_t mSoundLevel = 0; // VNAM
         // WNAM, the static object whose model the player sees in hand (Fallout 3 and New Vegas)

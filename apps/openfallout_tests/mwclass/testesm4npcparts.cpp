@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include <components/esm4/loadarma.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadhair.hpp>
 #include <components/esm4/loadhdpt.hpp>
@@ -51,6 +52,14 @@ namespace OFClass
         {
             ESM4::HeadPart part;
             part.mModel = model;
+            return part;
+        }
+
+        ESM4::ArmorAddon addOnOf(std::uint32_t slots, const char* model)
+        {
+            ESM4::ArmorAddon part;
+            part.mModelMale = model;
+            part.mBodyTemplate.bodyPart = slots;
             return part;
         }
 
@@ -188,14 +197,59 @@ namespace OFClass
             EXPECT_EQ(falloutNpcModels(race, false, &hair, { &beard }, { &helmet }),
                 (Models{ "suit\\helmet.nif", "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif" }));
             // an add-on part of a suit that covers the head does the same (0x4C8D7A)
-            const ESM4::Armor suit = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\stealth.nif");
-            const FalloutNpcParts inSuit
-                = falloutNpcParts(race, false, &hair, { &beard }, { &suit }, false, ESM4::Armor::FO3_Head);
+            ESM4::Armor suit = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\stealth.nif");
+            suit.mBipedModels = ESM::FormId{ 1, 0 };
+            const ESM4::ArmorAddon hood = addOnOf(ESM4::Armor::FO3_Head, "suit\\hood.nif");
+            const FalloutNpcParts inSuit = falloutNpcParts(
+                race, false, &hair, { &beard }, { &suit }, false, [&](ESM::FormId) { return std::vector{ &hood }; });
+            EXPECT_EQ(inSuit.mParts.front().mModel, "suit\\hood.nif");
+            EXPECT_TRUE(inSuit.mParts.front().mForHead);
             EXPECT_EQ(std::count_if(inSuit.mParts.begin(), inSuit.mParts.end(),
                           [](const FalloutNpcPart& part) {
                               return part.mKind == FalloutPartKind::Hair || part.mKind == FalloutPartKind::Head;
                           }),
                 0);
+        }
+
+        // NV 0x606050, 0x6061B0 and 0x4ABAD0
+        TEST(OFClassNpcPartsTest, theAddOnPartsOfASuitAndAWeaponTakeTheHandsAndAnotherPieceTakesTheirs)
+        {
+            const ESM4::Race race = humanRace();
+            const ESM::FormId suitList{ 1, 0 };
+            const ESM::FormId weaponList{ 2, 0 };
+            ESM4::Armor suit = armorOf(
+                ESM4::Armor::FO3_UpperBody | ESM4::Armor::FO3_LeftHand | ESM4::Armor::FO3_RightHand, "suit\\space.nif");
+            suit.mBipedModels = suitList;
+            const ESM4::ArmorAddon left = addOnOf(ESM4::Armor::FO3_LeftHand, "suit\\left.nif");
+            ESM4::ArmorAddon right = addOnOf(ESM4::Armor::FO3_RightHand, "suit\\right.nif");
+            right.mModelFemale = "suit\\right_f.nif";
+            const ESM4::ArmorAddon fist = addOnOf(ESM4::Armor::FO3_RightHand, "hand\\powerfist.nif");
+            using Parts = std::vector<const ESM4::ArmorAddon*>;
+            const FalloutAddOns addOns = [&](ESM::FormId list) {
+                return list == suitList ? Parts{ &left, &right } : Parts{ &fist };
+            };
+            const auto models = [&](bool female, const std::vector<const ESM4::Armor*>& armor, ESM::FormId weapon) {
+                Models result;
+                for (const FalloutNpcPart& part :
+                    falloutNpcParts(race, female, nullptr, {}, armor, false, addOns, weapon).mParts)
+                    if (part.mSlot >= 0)
+                        result.push_back(part.mModel);
+                return result;
+            };
+            // the suit is in its lowest slot only, so its gloves do not take it off
+            EXPECT_EQ(models(false, { &suit }, {}), (Models{ "suit\\space.nif", "suit\\left.nif", "suit\\right.nif" }));
+            EXPECT_EQ(
+                models(true, { &suit }, {}), (Models{ "suit\\space.nif", "suit\\left.nif", "suit\\right_f.nif" }));
+            // the weapon comes last
+            EXPECT_EQ(models(false, { &suit }, weaponList),
+                (Models{ "suit\\space.nif", "suit\\left.nif", "hand\\powerfist.nif" }));
+            EXPECT_EQ(models(false, {}, weaponList),
+                (Models{ "male\\upperbody.nif", "male\\lefthand.nif", "hand\\powerfist.nif" }));
+            // and the left hand after the rest: the glove of the Pip-Boy goes over that of a suit
+            suit.mArmorFlags = ESM4::Armor::FO3_UpperBody;
+            const ESM4::Armor glove = armorOf(ESM4::Armor::FO3_LeftHand, "pipboyglove.nif");
+            EXPECT_EQ(models(false, { &glove, &suit }, {}),
+                (Models{ "suit\\space.nif", "pipboyglove.nif", "suit\\right.nif" }));
         }
 
         TEST(OFClassNpcPartsTest, aHatThatCoversTheHairTakesTheHairAway)

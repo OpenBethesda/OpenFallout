@@ -70,6 +70,7 @@ namespace OFScript
         radio.mRoomInReach.clear();
         radio.mRest = 0.f;
         radio.mUntilLook = 0.f;
+        radio.mLookNow = false;
         radio.mSinceLook = 0.f;
         radio.mDialogueOnly = false;
         radio.mLastTuned = 0;
@@ -84,8 +85,19 @@ namespace OFScript
 
     void FalloutScripts::setRadioBroadcast(FalloutScript::FormId station, bool on)
     {
+        // NV 0x8359E0: the state is a flag of the base form (0x511370), so of every station of it
+        ESM::FormId base;
+        const FalloutScript::FormId form = baseOf(station, base) ? base.toUint32() : 0;
         const std::lock_guard lock(mRadioMutex);
+        if (!mRadioPlayback.mBuilt)
+            buildRadioStations();
         mRadioBroadcast[station] = on;
+        for (const RadioStation& entry : mRadioPlayback.mStations)
+            if (form != 0 && entry.mBase == form)
+                mRadioBroadcast[entry.mReference] = on;
+        // One that goes off stops at once
+        if (!on)
+            runOnMainThread([this] { mRadioPlayback.mLookNow = true; });
     }
 
     bool FalloutScripts::radioBroadcast(FalloutScript::FormId station)
@@ -121,6 +133,7 @@ namespace OFScript
                 continue;
             RadioStation station;
             station.mReference = reference.mId.toUint32();
+            station.mBase = reference.mBaseObj.toUint32();
             station.mPositionReference = reference.mRadio.posReference.toUint32();
             station.mName = base->mFullName.empty() ? base->mEditorId : base->mFullName;
             station.mNonProxy = (base->mFlags & radioNonProxyFlag) != 0;
@@ -307,7 +320,7 @@ namespace OFScript
     void FalloutScripts::startRadioConversationNow(FalloutScript::FormId station, FalloutScript::FormId topic)
     {
         RadioPlayback& radio = mRadioPlayback;
-        if (station == 0)
+        if (station == 0 || isDisabled(station)) // 0x835C8C
             return;
         // What is said now is cut off: the conversation is the next thing the station says, as soon as the radio is asked
         if (radio.mReceiver.tuned() == station)
@@ -376,9 +389,10 @@ namespace OFScript
         radio.mUntilLook -= frametime;
 
         // ---- Which stations are in reach (every update interval) ----
-        if (radio.mUntilLook <= 0.f)
+        if (radio.mUntilLook <= 0.f || std::exchange(radio.mLookNow, false))
         {
-            radio.mUntilLook = settings.mUpdateInterval;
+            if (radio.mUntilLook <= 0.f)
+                radio.mUntilLook = settings.mUpdateInterval;
             const float seconds = radio.mSinceLook;
             radio.mSinceLook = 0.f;
             const osg::Vec3f at = player.getRefData().getPosition().asVec3();

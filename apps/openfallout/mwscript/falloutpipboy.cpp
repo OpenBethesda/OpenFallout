@@ -669,17 +669,47 @@ namespace OFScript
             tellPlayer(gameSettingText("sCantRemoveWornItem"), 2, 2.f);
             return 0;
         }
+        // 0x8929C6-0x892A17: nor one that is worn, in furniture
+        if (takesOff && currentFurnitureKind(mPlayer) != 0)
+        {
+            tellPlayer(gameSettingText("sAnimationCanNotUnequip"), 2, 2.f);
+            return 0;
+        }
         if (takesOff)
             mEquipment.unequip(mPlayer, item);
+        std::map<FalloutScript::FormId, int> owned = mActors.owners(mPlayer, item);
         const int removed = mActors.removeCopy(mPlayer, item, count, condition);
         if (removed > 0)
         {
+            for (const auto& [owner, left] : mActors.owners(mPlayer, item))
+                owned[owner] -= left;
             // Each copy is an object of its own in the world and keeps how worn it is
-            const FalloutScript::FormId first = placeAtMe(mPlayer, item, removed, dropDistance, 0);
+            // (what is told is the last of the numbers, which go up by one)
+            const FalloutScript::FormId last = placeAtMe(mPlayer, item, removed, dropDistance, 0);
+            const FalloutScript::FormId first = last != 0 ? last - (removed - 1) : 0;
             if (first != 0 && condition != FalloutScript::ActorState::fullCondition)
                 for (int i = 0; i < removed; ++i)
                     mReferenceState.setCondition(
                         first + i, FalloutScript::copyCondition(condition), FalloutScript::copyMods(condition));
+            // 0x8929A0: a copy that belongs to someone stays theirs; in a place with an owner another one that is worth
+            // little is the player's from then on
+            const FalloutScript::FormId cell = cellOf(mPlayer);
+            const FalloutScript::FormId own = cell != 0
+                    && cellOwnerOf(mStore.get<ESM4::Cell>().search(ESM::FormId::fromUint32(cell))).mForm != 0
+                    && itemValue(item) <= gameSettingOr("fValueofItemForNoOwnership", 45.0)
+                ? playerBase()
+                : 0;
+            auto stolen = owned.begin();
+            for (int i = 0; first != 0 && i < removed; ++i)
+            {
+                while (stolen != owned.end() && stolen->second <= 0)
+                    ++stolen;
+                const FalloutScript::FormId owner = stolen != owned.end() ? stolen->first : own;
+                if (stolen != owned.end())
+                    --stolen->second;
+                if (owner != 0)
+                    mObjectState.setOwner(first + i, owner);
+            }
         }
         return removed;
     }

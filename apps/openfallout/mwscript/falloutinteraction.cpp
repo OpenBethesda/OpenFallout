@@ -256,7 +256,7 @@ namespace OFScript
             const Interaction::Setting setting
                 = [this](std::string_view name, double fallback) { return gameSettingOr(name, fallback); };
             const int level = Interaction::lockLevel(
-                mReferenceState.lockLevel(lockRef), (locked->mLockFlags & 0x04) != 0, mProgress.level(), setting);
+                mReferenceState.lockLevel(lockRef), (locked->mLockFlags & 0x04) != 0, areaLevelOf(lockRef), setting);
             lock.mKeyOnly = Interaction::lockClass(level, setting) == Interaction::LockClass::Impossible; // 0x430B40
         }
         lock.mCellOwner = cellOwnerOf(cell);
@@ -640,7 +640,7 @@ namespace OFScript
             = [this](std::string_view name, double fallback) { return gameSettingOr(name, fallback); };
         const bool leveled = record != nullptr && (record->mLockFlags & 0x04) != 0;
         const int level
-            = Interaction::lockLevel(mReferenceState.lockLevel(reference), leveled, mProgress.level(), setting);
+            = Interaction::lockLevel(mReferenceState.lockLevel(reference), leveled, areaLevelOf(reference), setting);
         const Interaction::LockClass lockClass = Interaction::lockClass(level, setting);
 
         LockScreen screen;
@@ -874,7 +874,7 @@ namespace OFScript
                         = [this](std::string_view name, double fallback) { return gameSettingOr(name, fallback); };
                     const bool leveled = record != nullptr && (record->mLockFlags & 0x04) != 0;
                     const int level = Interaction::lockLevel(
-                        mReferenceState.lockLevel(reference), leveled, mProgress.level(), setting);
+                        mReferenceState.lockLevel(reference), leveled, areaLevelOf(reference), setting);
                     const Interaction::LockClass lockClass = Interaction::lockClass(level, setting);
                     result.mLockWord = Interaction::lockClassWord(lockClass);
                     result.mKeyOnly = lockClass == Interaction::LockClass::Impossible;
@@ -1076,7 +1076,7 @@ namespace OFScript
         state.mReference = reference;
         state.mPath.push_back(base.toUint32());
         state.mHackLevel = Interaction::hackLevel(
-            record->mDifficulty, (record->mTerminalFlags & 0x01) != 0, mProgress.level(), setting);
+            record->mDifficulty, (record->mTerminalFlags & 0x01) != 0, areaLevelOf(reference), setting);
         state.mHackParity = static_cast<int>(base.toUint32() & 1);
         if (closed && !record->mPasswordNote.isZeroOrUnset()
             && mActors.itemCount(mPlayer, record->mPasswordNote.toUint32()) > 0)
@@ -1534,9 +1534,24 @@ namespace OFScript
         // The hours the script gives are the ones that are left, with no limit of the menu on them (the command stores
         // them as they are; a number below one leaves none for the hourly count to pass)
         const std::lock_guard lock(mInteractionMutex);
-        if (!mRest.mActive)
-            return;
         const double left = std::isnan(hours) ? 0.0 : hours;
+        if (!mRest.mActive)
+        {
+            // NV 0x5C1A00: the hours are set, as hours of sleep, whether or not the player rests: they pass with no
+            // menu
+            if (left < 1.0)
+                return;
+            const int serial = mRest.mSerial;
+            const int ended = mRest.mEnded;
+            mRest = {};
+            mRest.mSerial = serial;
+            mRest.mEnded = ended;
+            mRest.mSleeping = true;
+            mRest.mActive = true;
+            mRest.mTotal = std::floor(left);
+            mPlayerSleeping = true;
+            return;
+        }
         // (a fraction of an hour above one counts as a whole one when the count reaches it: what the hourly check does
         // with a fraction is not traced)
         if (left < 1.0)
@@ -2246,28 +2261,108 @@ namespace OFScript
         }
     }
 
-    void FalloutScripts::unlockDoor(FalloutScript::FormId reference)
+    FalloutScript::FormId FalloutScripts::lockReferenceOf(FalloutScript::FormId reference)
     {
-        // 0x5691F0: the lock of the door itself (its XLOC, or one Lock made), else that of the door on the other side
+        // 0x569160: the lock of the reference itself (its XLOC, or one Lock made), else that of the door on the other
+        // side
         const auto hasLock = [this](FalloutScript::FormId door, const ESM4::Reference* record) {
             return (record != nullptr && record->mIsLocked) || mReferenceState.isLocked(door)
                 || mReferenceState.lockLevel(door) != 0;
         };
         const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(worldIdOf(reference));
-        FalloutScript::FormId lockRef = 0;
         if (hasLock(reference, record))
-            lockRef = reference;
-        else if (record != nullptr && !record->mDoor.destDoor.isZeroOrUnset())
-        {
-            const FalloutScript::FormId partner = record->mDoor.destDoor.toUint32();
-            if (hasLock(partner, mStore.get<ESM4::Reference>().search(record->mDoor.destDoor)))
-                lockRef = partner;
-        }
+            return reference;
+        if (record == nullptr || record->mDoor.destDoor.isZeroOrUnset())
+            return 0;
+        const FalloutScript::FormId partner = record->mDoor.destDoor.toUint32();
+        return hasLock(partner, mStore.get<ESM4::Reference>().search(record->mDoor.destDoor)) ? partner : 0;
+    }
+
+    void FalloutScripts::unlockDoor(FalloutScript::FormId reference)
+    {
+        const FalloutScript::FormId lockRef = lockReferenceOf(reference);
         if (lockRef == 0)
             return;
         // 0x430A90 with 0: the locked bit and the count at +0xC go; the level and the key stay
         mReferenceState.unlock(lockRef);
         runOnMainThread([this, lockRef] { mLockBreaks.erase(lockRef); });
+    }
+
+    void FalloutScripts::setUpLocks()
+    {
+        const auto terminalOf = [this](FalloutScript::FormId reference) {
+            ESM::FormId base;
+            return baseOf(reference, base) ? mStore.get<ESM4::Terminal>().search(base) : nullptr;
+        };
+        // 0x59D010: 2 for a lock that is broken, also when it is open
+        mInterpreter.setHandler("GetLocked", [this, terminalOf](FalloutScript::CallContext& call) {
+            if (call.mReference == 0)
+                return 0.0;
+            if (terminalOf(call.mReference) != nullptr)
+                return mReferenceState.isLocked(call.mReference) ? 1.0 : 0.0;
+            const FalloutScript::FormId lockRef = lockReferenceOf(call.mReference);
+            if (lockRef == 0)
+                return 0.0;
+            return lockIsBroken(lockRef) ? 2.0 : mReferenceState.isLocked(lockRef) ? 1.0 : 0.0;
+        });
+        // 0x59D100: the level of a lock whether it is open or not; -1 for a terminal that is open
+        mInterpreter.setHandler("GetLockLevel", [this, terminalOf](FalloutScript::CallContext& call) {
+            if (call.mReference == 0)
+                return 0.0;
+            const FalloutScript::Interaction::Setting setting
+                = [this](std::string_view name, double fallback) { return gameSettingOr(name, fallback); };
+            if (const ESM4::Terminal* terminal = terminalOf(call.mReference))
+            {
+                if (!mReferenceState.isLocked(call.mReference))
+                    return -1.0;
+                // 0x501120: what Lock gave it, else the difficulty of the record; 0x5011A0
+                const int level = mReferenceState.lockLevel(call.mReference);
+                return static_cast<double>((terminal->mTerminalFlags & 0x01) != 0
+                        ? FalloutScript::Interaction::hackLevel(level, true, areaLevelOf(call.mReference), setting)
+                        : level);
+            }
+            const FalloutScript::FormId lockRef = lockReferenceOf(call.mReference);
+            if (lockRef == 0)
+                return 0.0;
+            const ESM4::Reference* record = mStore.get<ESM4::Reference>().search(ESM::FormId::fromUint32(lockRef));
+            return static_cast<double>(FalloutScript::Interaction::lockLevel(mReferenceState.lockLevel(lockRef),
+                record != nullptr && (record->mLockFlags & 0x04) != 0, areaLevelOf(lockRef), setting));
+        });
+        // 0x5CBF80: an open door closes first; the level is a byte, 0 leaves the old one (0x5CC08B), and a terminal
+        // takes 0 to 5 (0x5CC02C). With a second number above 0 the cells of a load door are no longer opened by their
+        // owner (0x5CC0A7).
+        mInterpreter.setHandler("Lock", [this, terminalOf](FalloutScript::CallContext& call) {
+            if (call.mReference == 0)
+                return 0.0;
+            if (mOpenStates.restsOpen(call.mReference))
+                mOpenStates.request(call.mReference, false, *this);
+            const int level = FalloutScript::intArgument(call, 0);
+            if (terminalOf(call.mReference) != nullptr)
+            {
+                mReferenceState.lock(call.mReference, std::clamp(level, 0, 5));
+                return 0.0;
+            }
+            const FalloutScript::FormId lockRef = lockReferenceOf(call.mReference);
+            mReferenceState.lock(
+                lockRef != 0 ? lockRef : call.mReference, level != 0 ? static_cast<std::uint8_t>(level) : -1);
+            if (FalloutScript::intArgument(call, 1) > 0)
+                setOpenedByOwner(call.mReference, false);
+            return 0.0;
+        });
+        // 0x5CC120
+        mInterpreter.setHandler("UnLock", [this, terminalOf](FalloutScript::CallContext& call) {
+            if (call.mReference == 0)
+                return 0.0;
+            if (terminalOf(call.mReference) != nullptr)
+                mReferenceState.unlock(call.mReference);
+            else if (lockReferenceOf(call.mReference) != 0)
+            {
+                unlockDoor(call.mReference);
+                if (FalloutScript::intArgument(call, 0) > 0)
+                    setOpenedByOwner(call.mReference, true);
+            }
+            return 0.0;
+        });
     }
 
     void FalloutScripts::chargeTerminalTheft(FalloutScript::FormId reference)

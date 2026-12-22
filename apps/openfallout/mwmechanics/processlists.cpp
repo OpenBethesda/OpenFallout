@@ -10,6 +10,7 @@
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/livecellref.hpp"
 #include "../mwworld/refdata.hpp"
+#include "../mwworld/worldmodel.hpp"
 
 namespace OFMechanics
 {
@@ -121,16 +122,22 @@ namespace OFMechanics
 
     void ProcessLists::drop(const OFWorld::CellStore* cell)
     {
-        for (auto it = mActors.begin(); it != mActors.end();)
-        {
-            if (it->second->getPtr().getCell() == cell)
+        // The unload walks the cell's list from the front (0x5508B0) and puts each actor at the front of a queue
+        // (0x96E990), which is worked off from its front (0x96EB40): the first pushed leaves its section first
+        const OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
+        std::vector<std::pair<std::uint64_t, const OFWorld::LiveCellRefBase*>> leaving;
+        for (const auto& [key, actor] : mActors)
+            if (const OFWorld::Ptr& ptr = actor->getPtr(); ptr.getCell() == cell)
             {
-                leaveHigh(it->first);
-                std::erase(mToPlace, it->first);
-                it = mActors.erase(it);
+                const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+                leaving.emplace_back(ref.isSet() ? model.listKey(ref, !cell->isExterior()) : ~std::uint64_t(0), key);
             }
-            else
-                ++it;
+        std::sort(leaving.begin(), leaving.end());
+        for (const auto& [order, key] : leaving)
+        {
+            leaveHigh(key);
+            std::erase(mToPlace, key);
+            mActors.erase(key);
         }
     }
 

@@ -424,6 +424,7 @@ end
 
 function Shown:close()
     if self.element then
+        self.menu:setShown(false)
         self.element:destroy()
         self.element = nil
     end
@@ -449,6 +450,7 @@ function module.open(file, options)
         dragHooks = {},
     }, Shown)
     shown.version = menu:version()
+    menu:setShown(true)
     if options.passive then
         shown.element = ui.create {
             layer = options.layer or 'Windows',

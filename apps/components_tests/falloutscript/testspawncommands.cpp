@@ -597,10 +597,12 @@ namespace
         EXPECT_EQ(setup.variable(1), static_cast<double>(crate));
     }
 
-    TEST(FalloutScriptSpawnCommandsTest, theNumberOfItemsIsTheirTotal)
+    TEST(FalloutScriptSpawnCommandsTest, theInventoryCountIsTheRowsOfTheList)
     {
         Runner setup;
         setup.mActorRecords.mItems[guard] = { { pistol, 2 }, { junk, 5 } };
+        setup.mActors.addItem(guard, pistol, 2, 400); // a row of its own
+        setup.mActors.addOwned(guard, junk, 1, 1000, crate); // and one for what has an owner
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpGetContainerInventoryCount, arguments(0))) + end());
@@ -608,7 +610,7 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 7);
+        EXPECT_EQ(setup.variable(1), 4);
     }
 
     TEST(FalloutScriptSpawnCommandsTest, theValueOfAnItemIsSetForTheFormItStandsFor)

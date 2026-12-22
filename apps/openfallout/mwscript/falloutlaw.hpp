@@ -62,6 +62,8 @@ namespace OFScript
         void update(float frametime);
         /// What the character thinks of the player (0 to 100), or -1 when it cannot be worked out
         int dispositionToPlayer(FalloutScript::FormId self);
+        /// Whether a living High actor that is no teammate notices the player (0x973710)
+        bool playerNoticed();
         /// Whether a character that an alarm turned on the player still fights it (what the restrictions on waiting and
         /// travel ask)
         bool alarmSounding();
@@ -87,6 +89,7 @@ namespace OFScript
         bool onGuardPackage(FalloutScript::FormId actor) override;
         std::vector<FalloutScript::Witness> responders(FalloutScript::FormId caller, FalloutScript::FormId subject) override;
         std::vector<FalloutScript::Witness> watchers(FalloutScript::FormId victim) override;
+        FalloutScript::FormId memberThatSeesThePlayer(FalloutScript::FormId faction) override;
         void carryOut(const FalloutScript::Outcome& outcome, FalloutScript::FormId victim) override;
 
         // StandingWorld

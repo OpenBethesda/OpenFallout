@@ -75,7 +75,7 @@ namespace FalloutScript
         virtual void setWeather(FormId /*weather*/, bool /*override*/) {}
         /// A rest or a wait has hours left
         virtual bool timePasses() { return false; }
-        virtual void setTimeMultiplier(double /*multiplier*/) {}
+        virtual void setTimeMultiplier(double /*multiplier*/, bool /*keepsPitch*/) {}
 
         // ---- The machine
         virtual bool padConnected() { return false; }

@@ -1015,9 +1015,16 @@ namespace FalloutScript
         });
         // The alarm of an assault: the crime of attack against the character that calls (or the one named), which that
         // character answers by fighting
-        interpreter.setHandler("SendAssaultAlarm", [&law, &world](CallContext& call) {
-            const FormId victim = call.mArguments.empty() || formArgument(call, 0) == 0 ? call.mReference
-                                                                                          : formArgument(call, 0);
+        // 0x5DA2A0: the caller when neither a character nor a faction is named, the character when it is not the
+        // player, else a member of the faction
+        interpreter.setHandler("SendAssaultAlarm", [&law, &world, isPlayer](CallContext& call) {
+            const FormId named = formArgument(call, 0);
+            const FormId faction = formArgument(call, 1);
+            FormId victim = named;
+            if (named == 0 && faction == 0)
+                victim = call.mReference;
+            else if (named == 0 || isPlayer(named))
+                victim = faction != 0 ? world.memberThatSeesThePlayer(faction) : 0;
             if (victim == 0)
                 return 0.0;
             const Outcome outcome = law.assaultAlarm(victim, world.factionsOf(victim), world.watchers(victim));

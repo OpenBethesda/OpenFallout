@@ -79,11 +79,22 @@ void ESM4::IdleAnimation::load(ESM4::Reader& reader)
             case ESM::fourCC("MODB"):
                 reader.get(mBoundRadius);
                 break;
+            case ESM::fourCC("DATA"):
+                if (subHdr.dataSize == 6 || subHdr.dataSize == 8)
+                {
+                    std::uint8_t groupSection = 0;
+                    reader.get(groupSection);
+                    reader.get(mLoopMin);
+                    reader.get(mLoopMax);
+                    reader.skipSubRecordData(subHdr.dataSize - 3);
+                }
+                else
+                    reader.skipSubRecordData();
+                break;
             case ESM::fourCC("CTDA"): // formId
             case ESM::fourCC("CTDT"):
             case ESM::fourCC("CIS1"):
             case ESM::fourCC("CIS2"):
-            case ESM::fourCC("DATA"):
             case ESM::fourCC("MODD"):
             case ESM::fourCC("MODS"):
             case ESM::fourCC("MODT"):

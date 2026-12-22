@@ -138,7 +138,7 @@ namespace
         return arguments(1).add(intArg(value));
     }
 
-    TEST(FalloutScriptAnimationCommandsTest, an_idle_is_played_by_its_name_or_its_form)
+    TEST(FalloutScriptAnimationCommandsTest, an_idle_is_played_by_its_name)
     {
         Runner run;
         FalloutScript::Value named;
@@ -151,9 +151,9 @@ namespace
         // On no one, or with nothing to play, it does nothing
         run.mInterpreter.call(0x1190, 0, false, { named });
         run.mInterpreter.call(0x1190, gate, true, {});
-        ASSERT_EQ(run.mAnimations.mIdles.size(), 2u);
+        // The command takes the name only
+        ASSERT_EQ(run.mAnimations.mIdles.size(), 1u);
         EXPECT_EQ(run.mAnimations.mIdles[0], std::make_tuple(gate, std::string("SitDown"), FormId(0)));
-        EXPECT_EQ(run.mAnimations.mIdles[1], std::make_tuple(gate, std::string(), FormId(0x3BCC)));
     }
 
     TEST(FalloutScriptAnimationCommandsTest, a_texture_name_without_an_extension_is_a_dds_file)

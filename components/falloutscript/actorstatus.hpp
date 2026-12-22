@@ -171,8 +171,10 @@ namespace FalloutScript
             Cannibal,
             Sandman,
         };
-        void setFeeding(Feeding kind, FormId actor, bool on);
+        void setFeeding(Feeding kind, FormId actor, bool on, FormId victim = 0);
         bool feeding(Feeding kind, FormId actor) const;
+        /// Ends it and tells the one it was done to, 0 for none
+        FormId finishFeeding(Feeding kind, FormId actor);
 
         /// What an actor does now; the last thing told stays until it is told again or forgotten. The movement and the
         /// animation are told by the animation of the actor, the package by its mind: each changes its own fields.
@@ -197,8 +199,8 @@ namespace FalloutScript
         mutable std::mutex mMutex;
         std::map<FormId, ActorOverride> mOverrides;
         std::map<FormId, ActorActivity> mActivity;
-        std::set<FormId> mCannibal;
-        std::set<FormId> mSandman;
+        std::map<FormId, FormId> mCannibal; // the actor and the one it is done to
+        std::map<FormId, FormId> mSandman;
         bool mNoAvoidance = false;
     };
 

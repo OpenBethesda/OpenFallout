@@ -418,9 +418,10 @@ namespace FalloutScript
             return 0.0;
         });
         interpreter.setHandler("IsTimePassing", [&world](CallContext&) { return world.timePasses() ? 1.0 : 0.0; });
-        // The multiplier of the time of the whole game: 1 when the script gives none
+        // The multiplier of the time of the whole game: 1 when the script gives none; with the second argument sounds
+        // keep their pitch (0x5D5560, 0x5D5610)
         interpreter.setHandler("SetGlobalTimeMultiplier", [&world](CallContext& call) {
-            world.setTimeMultiplier(call.mArguments.empty() ? 1.0 : argument(call, 0));
+            world.setTimeMultiplier(call.mArguments.empty() ? 1.0 : argument(call, 0), intArgument(call, 1) != 0);
             return 0.0;
         });
         interpreter.setHandler("RemapWaterType", [&state](CallContext& call) {

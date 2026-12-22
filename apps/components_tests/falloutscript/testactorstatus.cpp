@@ -800,6 +800,9 @@ namespace
         run.ask(OpStartCannibal, raider, { static_cast<double>(crate) });
         EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, otherRaider));
         EXPECT_FALSE(run.mStatus.feeding(ActorStatus::Feeding::Cannibal, crate));
+        EXPECT_EQ(run.mStatus.finishFeeding(ActorStatus::Feeding::Cannibal, player), raider);
+        EXPECT_EQ(run.mStatus.finishFeeding(ActorStatus::Feeding::Cannibal, player), 0u);
+        EXPECT_EQ(run.ask(OpGetCannibal, player), 0.0);
     }
 
     TEST(FalloutScriptActorStatusTest, advance_pc_level_gives_the_player_the_next_level)
