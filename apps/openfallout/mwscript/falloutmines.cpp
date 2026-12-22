@@ -25,6 +25,7 @@
 #include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/sceneutil/visitor.hpp>
 
+#include "charactertype.hpp"
 #include "falloutlaw.hpp"
 
 #include "../mwbase/environment.hpp"
@@ -68,12 +69,6 @@ namespace OFScript
         {
             const ESM::FormId* form = id.getIf<ESM::FormId>();
             return form == nullptr || form->isZeroOrUnset() || !form->hasContentFile() ? 0 : form->toUint32();
-        }
-
-        bool isCharacterOrCreature(const OFWorld::Ptr& ptr)
-        {
-            return !ptr.isEmpty()
-                && (ptr.getType() == ESM4::Npc::sRecordId || ptr.getType() == ESM4::Creature::sRecordId);
         }
 
         /// What the record of a projectile says about one that is laid
@@ -177,10 +172,11 @@ namespace OFScript
         const osg::Vec3f centre(laid.mPosition[0], laid.mPosition[1], laid.mPosition[2]);
         const double buffer = gameSettingValue("fExplosionLOSBuffer");
         OFBase::World* world = OFBase::Environment::get().getWorld();
-        // What stands in the way of the blast keeps it off (a ray from just above the explosion to the middle of the target).
-        // The ray of a thing that is not a character ends inside the box of that thing, and what it hits within the length
-        // it travels inside the box is the thing itself, not a wall (the ray cast has no reference to leave out, and a large
-        // solid object would keep the blast off itself).
+        // (NV 0x9B1810 asks the target whether it is an actor, vfunc 0x100, which the player is)
+        // What stands in the way of the blast keeps it off (a ray from just above the explosion to the middle of the
+        // target). The ray of a thing that is not a character ends inside the box of that thing, and what it hits
+        // within the length it travels inside the box is the thing itself, not a wall (the ray cast has no reference to
+        // leave out, and a large solid object would keep the blast off itself).
         const auto reaches = [&](const OFWorld::Ptr& target) {
             const osg::Vec3f at = target.getRefData().getPosition().asVec3();
             const osg::Vec3f from = centre + osg::Vec3f(0.f, 0.f, 8.f);
