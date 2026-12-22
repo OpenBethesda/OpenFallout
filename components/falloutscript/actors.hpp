@@ -26,6 +26,13 @@ namespace FalloutScript
         /// The items the reference holds (the form of the item and how many). False when the host can not tell, for a
         /// reference in a cell that is not loaded: it is asked again by the next command that needs it.
         virtual bool initialItems(FormId holder, std::vector<std::pair<FormId, int>>& items) = 0;
+        /// initialItems in two: what the base container lists itself, in its order (a levelled list left out), and what
+        /// its levelled lists gave, in the order they gave it
+        virtual bool containerItems(
+            FormId holder, std::vector<std::pair<FormId, int>>& items, std::vector<std::pair<FormId, int>>& /*given*/)
+        {
+            return initialItems(holder, items);
+        }
         /// The factions the reference is in (the form of the faction and the rank). False when the host can not tell.
         virtual bool initialFactions(FormId actor, std::vector<std::pair<FormId, int>>& factions) = 0;
         /// The form the reference was made from (the base of a character or creature). False when the host can not
@@ -90,9 +97,14 @@ namespace FalloutScript
         /// How many of the item the holder has
         int itemCount(FormId holder, FormId item);
         void addItem(FormId holder, FormId item, int count);
-        /// Takes away up to `count` of the item (all it has when it has fewer) and tells how many it took: the copies of
-        /// full condition first, then the worn ones from the best to the worst
+        /// Takes away up to `count` of the item (all it has when it has fewer) and tells how many it took: the plain
+        /// copies first, then the stacks from the front of their list (NV 0x4C37D0)
         int removeItem(FormId holder, FormId item, int count);
+        /// The script's RemoveItem: the copy that is on goes first (0x5B50DA names its stack)
+        int removeItemByScript(FormId holder, FormId item, int count);
+        /// What GetItemCount answers (0x4C8F30, 0x59D8E0): an owned stack can be moved with more copies than the count
+        /// has left, which leaves a count below nothing, told without its sign
+        int scriptItemCount(FormId holder, FormId item);
         /// Takes away all of the items (the form and how many) or none: false, and nothing taken, when the holder has
         /// fewer of any. It is one step, so of two calls at once for the same items only as many succeed as the
         /// holder has the items for.
@@ -121,8 +133,9 @@ namespace FalloutScript
         /// Changes up to `count` copies from one condition and mods to another condition and mods (a mod is installed)
         /// and tells how many it changed
         int setCopy(FormId holder, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count = 1);
-        /// Everything the holder has (the form of the item and how many, in the order of the forms). False when the
-        /// host can not tell yet what the record holds, for a reference in a cell that is not loaded.
+        /// Everything the holder has (the form of the item and how many): what its base container lists, in its order,
+        /// then the rest in the order of the list of changes (0x4C94F0). False when the host can not tell yet what the
+        /// record holds, for a reference in a cell that is not loaded.
         bool items(FormId holder, std::vector<std::pair<FormId, int>>& result);
         /// Forgets what the holder has and what scripts did to it: the next question asks the record again, so the
         /// inventory is what a new one is (ResetInventory). Factions, death and the worn state are not touched.
@@ -136,10 +149,32 @@ namespace FalloutScript
             return (mRecords.hasQuestItemFlag(item) && mRecords.isPlayer(holder)) || mRecords.isNonPlayable(item);
         }
 
-        /// The owner of copies of an item (the extra 0x21, ExtraOwnership, of their stack; RemoveAllItems with its
-        /// second argument stamps it, NV 0x4CE7D7 and 0x4CE99B): `count` more copies the holder has carry `owner`.
-        /// Owned copies are stacks of their own (0x4126C0 never merges a list with 0x21); the owners are kept in the
-        /// save. A copy that leaves the holder by any other way takes its owner with it out of this count.
+        /// Copies of an item that have something of their own: an entry of the changes holds a list of such stacks (the
+        /// exe's extra data lists), and what its count has beyond them are plain copies
+        struct Stack
+        {
+            int mKey = fullCondition; // the condition with the mods over it (extras 0x25 and 0x8D)
+            FormId mOwner = 0; // extra 0x21
+            int mCount = 1; // extra 0x24
+            bool mWorn = false; // extra 0x16; one copy, as the exe splits it off (0x4BFFE0)
+        };
+        /// Puts one copy on, as a stack of its own (NV 0x4BFFE0), and tells its copy number; -1 when there is no such
+        /// copy. `copy` names it; -1 takes a plain one, or else one of the stack at the front. A copy that is on stays.
+        int putOn(FormId holder, FormId item, int copy = -1);
+        /// Takes the copy that is on off (0x4C0CF0): a plain one again, or back in a stack like it
+        void takeOff(FormId holder, FormId item);
+        /// The copy number of the copy that is on, -1 for none
+        int copyOn(FormId holder, FormId item);
+        /// The copy that is on changes its condition where it is (0x4BD030). False when none is on.
+        bool setConditionOn(FormId holder, FormId item, int condition);
+        /// Takes every copy of the item, for RemoveAllItems (0x4CEF82-0x4CF6A7): the stacks from the front, each with
+        /// its own count, and tells how many plain copies went after them
+        int takeAll(FormId holder, FormId item, std::vector<Stack>& stacks);
+        /// Adds copies with an owner (0 for none), which are a stack of their own: 0x4126C0 never merges a list that
+        /// has an owner into another
+        void addOwned(FormId holder, FormId item, int count, int copy, FormId owner);
+
+        /// Gives `count` of the plain copies an owner (ExtraOwnership, 0x21)
         void stampOwner(FormId holder, FormId item, FormId owner, int count);
         /// The owners of copies of the item and how many carry each; the rest of the count has no owner
         std::map<FormId, int> owners(FormId holder, FormId item);
@@ -242,15 +277,22 @@ namespace FalloutScript
             void remove(std::int64_t count);
         };
 
+        /// An item of the list of changes of a holder (InventoryChanges, extra 0x15)
+        struct Entry
+        {
+            FormId mItem = 0;
+            std::int64_t mDelta = 0; // the count beyond what the base container lists (0 until the records are known)
+            std::vector<Stack> mStacks; // a new one goes to the front (0x5AE3D0)
+        };
+
         struct Holder
         {
-            std::map<FormId, int> mItems; // what the holder has, once the records have been asked
-            /// The copies that are below full condition or have mods installed: copyKey -> how many. The rest of the count
-            /// is full and has no mods.
-            std::map<FormId, std::map<int, int>> mWorn;
-            /// The copies that carry an owner: item -> owner -> how many (stampOwner)
-            std::map<FormId, std::map<FormId, int>> mOwned;
-            std::map<FormId, ItemEdit> mItemEdits; // what scripts did until then
+            /// What the base container lists, levelled lists left out, once the records have been asked
+            std::vector<std::pair<FormId, int>> mBase;
+            /// A new item goes to the end (0x905820). A save writes the list from its front and a load puts each in
+            /// front of the others (0x4D3E60), so each load turns it round.
+            std::vector<Entry> mEntries;
+            std::map<FormId, ItemEdit> mItemEdits; // what scripts did to the counts until then
             std::map<FormId, int> mFactions; // the same for the factions
             std::map<FormId, int> mFactionEdits; // until then: the rank scripts gave, -1 for out of the faction
             bool mItemsKnown = false;
@@ -267,27 +309,19 @@ namespace FalloutScript
         void knowItems(FormId id, Holder& entry);
         /// The caller holds the lock
         void noteChange(FormId holder, FormId item, int count);
-        /// The caller holds the lock
-        int heldLocked(FormId id, FormId item);
-        /// No more owned copies than `held` (the caller holds the lock)
-        static void trimOwnedLocked(Holder& entry, FormId item, int held);
-        /// The caller holds the lock
+        // The caller of all of these holds the lock
+        static std::int64_t baseCount(const Holder& holder, FormId item);
+        static Entry* find(Holder& holder, FormId item);
+        static Entry& findOrAdd(Holder& holder, FormId item);
+        /// The count of the item, which can be below nothing (scriptItemCount)
+        static std::int64_t countOf(Holder& holder, FormId item);
+        static void changeCount(Holder& holder, Entry& entry, std::int64_t change);
+        /// The end of RemoveItem and AddItem: an entry that changes nothing leaves the list (0x4C686B, 0x4C3273)
+        static void dropEmpty(Holder& holder, FormId item);
+        Holder& known(FormId id);
+        int addLocked(FormId id, FormId item, int count, int key, FormId owner);
         int removeLocked(FormId id, FormId item, int count);
-        /// Takes `count` copies off the count without asking which: the caller says which stacks it took them from. The
-        /// caller holds the lock.
-        int removeCountLocked(FormId id, FormId item, int count);
-        /// Adds to the count only, and tells how many were added. The caller holds the lock.
-        int addCountLocked(FormId id, FormId item, int count);
-        /// The copies that are below full condition or have mods (copyKey -> how many), cut to what the holder has. The
-        /// caller holds the lock.
-        std::map<int, int> wornLocked(FormId id, FormId item);
-        /// The keys of the stacks in the order that copies are taken or listed: the plain ones before the ones with mods,
-        /// the best condition first
-        static std::vector<int> orderedKeys(const std::map<int, int>& worn);
-        /// How many copies of exactly that copyKey the holder has. The caller holds the lock.
-        int availableLocked(FormId id, FormId item, int key);
-        /// Forgets `count` copies of that copyKey. The caller holds the lock.
-        void takeWornLocked(FormId id, FormId item, int key, int count);
+        std::vector<ConditionStack> conditionsLocked(Holder& holder, FormId item);
         void knowFactions(FormId id, Holder& entry);
 
         ActorRecords& mRecords;

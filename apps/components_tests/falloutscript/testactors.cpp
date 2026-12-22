@@ -65,6 +65,7 @@ namespace
         bool itemInfo(FormId, FalloutScript::ItemInfo&) override { return false; }
 
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
+        std::map<FormId, std::vector<std::pair<FormId, int>>> mGiven; // by levelled lists
         std::map<FormId, std::vector<std::pair<FormId, int>>> mFactions;
         std::set<FormId> mUnknown;
         std::set<FormId> mStartDead;
@@ -98,6 +99,13 @@ namespace
                 return false;
             items = mItems[holder];
             return true;
+        }
+
+        bool containerItems(FormId holder, std::vector<std::pair<FormId, int>>& items,
+            std::vector<std::pair<FormId, int>>& given) override
+        {
+            given = mGiven[holder];
+            return initialItems(holder, items);
         }
 
         bool initialFactions(FormId actor, std::vector<std::pair<FormId, int>>& factions) override
@@ -347,6 +355,22 @@ namespace
         EXPECT_EQ(stacks[0].mCount, 1);
         EXPECT_EQ(stacks[1].mCondition, 200);
         EXPECT_EQ(stacks[1].mCount, 2);
+    }
+
+    // NV 0x482A90, 0x4C94F0: the base container's items keep their place, what the levelled lists gave comes after
+    TEST(FalloutScriptActorStateTest, the_items_of_the_base_container_come_first_and_keep_their_place)
+    {
+        FakeRecords records;
+        records.mItems[crate] = { { stimpak, 2 }, { caps, 5 }, { stimpak, 1 } };
+        records.mGiven[crate] = { { ncr, 1 }, { caps, 1 } };
+        ActorState state(records);
+        std::vector<std::pair<FormId, int>> items;
+        ASSERT_TRUE(state.items(crate, items));
+        EXPECT_EQ(items, (std::vector<std::pair<FormId, int>>{ { stimpak, 3 }, { caps, 6 }, { ncr, 1 } }));
+        EXPECT_EQ(state.removeItem(crate, stimpak, 3), 3);
+        state.addItem(crate, stimpak, 1);
+        ASSERT_TRUE(state.items(crate, items));
+        EXPECT_EQ(items, (std::vector<std::pair<FormId, int>>{ { stimpak, 1 }, { caps, 6 }, { ncr, 1 } }));
     }
 
     TEST(FalloutScriptActorStateTest, taking_items_takes_all_of_them_or_none)

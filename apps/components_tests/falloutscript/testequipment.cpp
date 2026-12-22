@@ -408,17 +408,89 @@ namespace
         EXPECT_EQ(setup.mEquipment.equippedCondition(guard, vest), 1000);
     }
 
-    TEST(FalloutScriptEquipmentTest, when_the_copy_that_is_on_is_taken_away_another_copy_is_on)
+    TEST(FalloutScriptEquipmentTest, when_the_copy_that_is_on_is_taken_away_the_item_is_off)
     {
         Wardrobe setup;
         setup.mState.addItem(guard, pistol, 1, 400);
         setup.mEquipment.equip(guard, pistol, 400);
-        // A script takes the copy that is on
+        // NV 0x4C55CB: the copy that goes is unequipped; the plain one stays in the pack
         EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1, 400), 1);
-        EXPECT_EQ(setup.mEquipment.weapon(guard), pistol);
-        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 1000);
-        EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1, 1000), 1);
         EXPECT_EQ(setup.mEquipment.weapon(guard), 0u);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 1);
+    }
+
+    // NV 0x4C01E4 to 0x4C0527, 0x4C0CF0
+    TEST(FalloutScriptEquipmentTest, a_plain_copy_goes_on_first_and_else_one_of_the_front_stack)
+    {
+        Wardrobe setup;
+        setup.mState.addItem(guard, pistol, 2, 900);
+        setup.mState.addItem(guard, pistol, 2, 300);
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 1000);
+        // taken off it is a plain copy again; with none left the front stack, the last one added, gives one
+        EXPECT_TRUE(setup.mEquipment.unequip(guard, pistol));
+        EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1, 1000), 1);
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 300);
+        EXPECT_TRUE(setup.mEquipment.setEquippedCondition(guard, pistol, 200));
+        // off again it stays a stack of its own, as nothing is like it
+        EXPECT_TRUE(setup.mEquipment.unequip(guard, pistol));
+        const std::vector<ActorState::ConditionStack> stacks = setup.mState.conditions(guard, pistol);
+        ASSERT_EQ(stacks.size(), 3u);
+        EXPECT_EQ(stacks[0].mCount, 2);
+        EXPECT_EQ(stacks[1].mCount, 1);
+        EXPECT_EQ(stacks[2].mCondition, 200);
+    }
+
+    // NV 0x5B50DA, 0x4C3D05
+    TEST(FalloutScriptEquipmentTest, a_script_that_removes_an_item_takes_the_copy_that_is_on)
+    {
+        Wardrobe setup;
+        setup.mState.addItem(guard, pistol, 1, 400);
+        setup.mEquipment.equip(guard, pistol, 400);
+        EXPECT_EQ(setup.mState.removeItemByScript(guard, pistol, 1), 1);
+        EXPECT_EQ(setup.mEquipment.weapon(guard), 0u);
+        ASSERT_EQ(setup.mState.conditions(guard, pistol).size(), 1u);
+        EXPECT_EQ(setup.mState.conditions(guard, pistol)[0].mCondition, 1000);
+        // what the game itself takes is a plain copy, and the one that is on stays
+        setup.mState.addItem(guard, pistol, 1);
+        setup.mEquipment.equip(guard, pistol);
+        EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1), 1);
+        EXPECT_EQ(setup.mEquipment.weapon(guard), pistol);
+    }
+
+    // NV 0x4C4D57 (a plain removal leaves an owned stack alone), 0x4CF454 (each stack goes with its own count)
+    TEST(FalloutScriptEquipmentTest, an_owned_stack_moves_whole_after_plain_copies_were_taken)
+    {
+        constexpr FormId crate = 0x01000200;
+        constexpr FormId owner = 0x01000777;
+        Wardrobe setup;
+        setup.mState.addOwned(crate, stimpak, 3, 1000, owner);
+        EXPECT_EQ(setup.mState.removeItem(crate, stimpak, 2), 2);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 1);
+        setup.mEquipment.removeAllItems(crate, crate + 1, false, true);
+        EXPECT_EQ(setup.mState.itemCount(crate + 1, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 0);
+        EXPECT_EQ(setup.mState.scriptItemCount(crate, stimpak), 2);
+        // and what is added after counts from nothing (0x4C323A)
+        setup.mState.addItem(crate, stimpak, 1);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 1);
+    }
+
+    TEST(FalloutScriptEquipmentTest, remove_all_items_goes_in_the_order_the_items_came)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        for (const FormId item : { stimpak, pistol, vest, cartridge })
+            setup.mState.addItem(crate, item, 1);
+        // one that leaves and comes back is at the end (0x4C2D67)
+        setup.mState.removeItem(crate, pistol, 1);
+        setup.mState.addItem(crate, pistol, 1);
+        std::vector<FormId> told;
+        setup.mEquipment.setItemAddedListener([&](FormId item, int) { told.push_back(item); });
+        setup.mEquipment.removeAllItems(crate, guard, false, false);
+        EXPECT_EQ(told, (std::vector<FormId>{ stimpak, vest, cartridge, pistol }));
     }
 
     TEST(FalloutScriptEquipmentTest, ammunition_is_chosen_apart_from_the_weapon)

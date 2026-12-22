@@ -2651,7 +2651,7 @@ namespace OFScript
         std::vector<FalloutScript::FormId> baseContainerItems(FalloutScript::FormId holder);
         /// initialItems in two: what the base lists itself, and what its levelled lists gave
         bool containerItems(FalloutScript::FormId holder, std::vector<std::pair<FalloutScript::FormId, int>>& items,
-            std::vector<std::pair<FalloutScript::FormId, int>>& given);
+            std::vector<std::pair<FalloutScript::FormId, int>>& given) override;
         bool initialFactions(
             FalloutScript::FormId actor, std::vector<std::pair<FalloutScript::FormId, int>>& factions) override;
         bool isBoundObject(FalloutScript::FormId form) override;

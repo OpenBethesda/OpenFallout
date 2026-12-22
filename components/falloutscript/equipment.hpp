@@ -277,6 +277,7 @@ namespace FalloutScript
             std::map<FormId, int> mArmorConditions;
             bool mDrawn = false;
             bool mSeeded = false; // what the character wears at the start is in mArmor
+            bool mMarked = false; // what is on is a stack of its own in the holder's list (ActorState::putOn)
         };
 
         /// What the actor holds and wears; a character that is looked at for the first time wears what its record says
@@ -291,9 +292,6 @@ namespace FalloutScript
         /// The condition that the copy of the item that is on has, in the copies that the actor holds. The caller holds
         /// the lock.
         int conditionOn(const Worn& worn, FormId item) const;
-        /// Which copy: the condition and mods asked for if the actor has a copy like that, else the best (-1 for no copy).
-        /// `mods` is the mods of the copy that is chosen.
-        int chooseCopy(FormId actor, FormId item, int asked, int askedMods, int& mods);
 
         void noteChange(FormId actor, FormId item, bool worn);
 

@@ -93,6 +93,7 @@ namespace FalloutScript
             starting.push_back(item);
         }
         worn.mArmor.insert(worn.mArmor.begin(), starting.begin(), starting.end());
+        worn.mMarked = false;
         return worn;
     }
 
@@ -100,62 +101,46 @@ namespace FalloutScript
     {
         // What a script took away (RemoveItem, RemoveAllItems) or gave away is off the character, which its item
         // hears as it does when the character takes it off
-        if (worn.mWeapon != 0 && mState.itemCount(actor, worn.mWeapon) <= 0)
-        {
-            noteChange(actor, worn.mWeapon, false);
-            worn.mWeapon = 0;
-            worn.mWeaponMods = 0;
-            worn.mDrawn = false;
-        }
         if (worn.mAmmo != 0 && mState.itemCount(actor, worn.mAmmo) <= 0)
         {
             noteChange(actor, worn.mAmmo, false);
             worn.mAmmo = 0;
         }
-        worn.mArmor.erase(std::remove_if(worn.mArmor.begin(), worn.mArmor.end(),
-                              [&](FormId item) {
-                                  if (mState.itemCount(actor, item) > 0)
-                                      return false;
-                                  noteChange(actor, item, false);
-                                  worn.mArmorConditions.erase(item);
-                                  return true;
-                              }),
-            worn.mArmor.end());
-        // The copy that is on is gone when the character has no copy like it (a script took it away and left others):
-        // another copy of the item is on then
+        // What is on is a stack of its own in the list of changes. One that has none yet (what a character starts in,
+        // what a save from before the list had) is put on now
+        if (!worn.mMarked)
+        {
+            const auto mark = [&](FormId item, int copy) {
+                if (mState.putOn(actor, item, copy) < 0)
+                    mState.putOn(actor, item);
+            };
+            if (worn.mWeapon != 0)
+                mark(worn.mWeapon, copyOf(worn.mWeaponCondition, worn.mWeaponMods));
+            for (const FormId item : worn.mArmor)
+                mark(item, conditionOn(worn, item));
+            worn.mMarked = true;
+        }
         if (worn.mWeapon != 0)
-            worn.mWeaponCondition
-                = chooseCopy(actor, worn.mWeapon, worn.mWeaponCondition, worn.mWeaponMods, worn.mWeaponMods);
-        for (const FormId item : worn.mArmor)
         {
-            const auto set = worn.mArmorConditions.find(item);
-            int noMods = 0;
-            const int condition = chooseCopy(
-                actor, item, set == worn.mArmorConditions.end() ? ActorState::fullCondition : set->second, 0, noMods);
-            if (condition >= ActorState::fullCondition)
-                worn.mArmorConditions.erase(item);
-            else
-                worn.mArmorConditions[item] = condition;
+            const int copy = mState.copyOn(actor, worn.mWeapon);
+            if (copy < 0)
+            {
+                noteChange(actor, worn.mWeapon, false);
+                worn.mWeapon = 0;
+                worn.mDrawn = false;
+            }
+            worn.mWeaponCondition = copy < 0 ? int(ActorState::fullCondition) : copyCondition(copy);
+            worn.mWeaponMods = copy < 0 ? 0 : copyMods(copy);
         }
-    }
-
-    int Equipment::chooseCopy(FormId actor, FormId item, int asked, int askedMods, int& mods)
-    {
-        const std::vector<ActorState::ConditionStack> stacks = mState.conditions(actor, item);
-        if (stacks.empty())
-        {
-            mods = 0;
-            return ActorState::fullCondition;
-        }
-        if (asked >= 0)
-            for (const ActorState::ConditionStack& stack : stacks)
-                if (stack.mCondition == asked && stack.mMods == askedMods)
-                {
-                    mods = askedMods;
-                    return asked;
-                }
-        mods = stacks.front().mMods;
-        return stacks.front().mCondition;
+        std::erase_if(worn.mArmor, [&](FormId item) {
+            const int copy = mState.copyOn(actor, item);
+            worn.mArmorConditions.erase(item);
+            if (copy < 0)
+                noteChange(actor, item, false);
+            else if (copyCondition(copy) < ActorState::fullCondition)
+                worn.mArmorConditions[item] = copyCondition(copy);
+            return copy < 0;
+        });
     }
 
     int Equipment::conditionOn(const Worn& worn, FormId item) const
@@ -179,7 +164,10 @@ namespace FalloutScript
                     noteChange(actor, other, false);
         for (const FormId other : worn.mArmor)
             if (covers(other))
+            {
+                mState.takeOff(actor, other);
                 worn.mArmorConditions.erase(other);
+            }
         worn.mArmor.erase(std::remove_if(worn.mArmor.begin(), worn.mArmor.end(), covers), worn.mArmor.end());
         worn.mArmor.push_back(item);
         if (condition < ActorState::fullCondition)
@@ -212,16 +200,38 @@ namespace FalloutScript
         const bool on = (info.mKind == ItemKind::Weapon && worn.mWeapon == item)
             || (info.mKind == ItemKind::Armor
                 && std::find(worn.mArmor.begin(), worn.mArmor.end(), item) != worn.mArmor.end());
-        const bool weaponOn = info.mKind == ItemKind::Weapon && worn.mWeapon == item;
-        int copyMods = 0;
-        const int copy = chooseCopy(actor, item, condition >= 0 ? condition : (on ? conditionOn(worn, item) : -1),
-            condition >= 0 ? mods : (weaponOn ? worn.mWeaponMods : 0), copyMods);
-        if (condition >= 0 && (copy != condition || copyMods != mods))
+        // Which copy: the one that was asked for, else the one that is on, else a plain one or the front stack's
+        // (0x4C01E4 to 0x4C0527)
+        const int asked = condition >= 0 ? copyOf(condition, mods) : -1;
+        const bool wears = info.mKind != ItemKind::Ammo;
+        const int before = wears ? mState.copyOn(actor, item) : -1;
+        int copyNumber = ActorState::fullCondition;
+        if (wears && !(on && asked < 0))
+        {
+            mState.takeOff(actor, item);
+            copyNumber = mState.putOn(actor, item, asked);
+        }
+        else if (wears)
+            copyNumber = before;
+        const auto putBack = [&] {
+            mState.takeOff(actor, item);
+            if (on)
+                mState.putOn(actor, item, before);
+        };
+        if (copyNumber < 0)
+        {
+            putBack();
             return Outcome::NotCarried;
+        }
+        const int copy = copyCondition(copyNumber);
+        const int copyMods = FalloutScript::copyMods(copyNumber);
         // A weapon or a piece of armor with no health left does not go on (one that is on and breaks stays on)
         if ((info.mKind == ItemKind::Weapon || info.mKind == ItemKind::Armor) && copy <= 0
             && !(on && conditionOn(worn, item) == copy))
+        {
+            putBack();
             return Outcome::Broken;
+        }
         switch (info.mKind)
         {
             case ItemKind::Weapon:
@@ -235,7 +245,10 @@ namespace FalloutScript
                     return Outcome::Equipped;
                 }
                 if (worn.mWeapon != 0)
+                {
+                    mState.takeOff(actor, worn.mWeapon);
                     noteChange(actor, worn.mWeapon, false);
+                }
                 worn.mWeapon = item;
                 worn.mWeaponCondition = copy;
                 worn.mWeaponMods = copyMods;
@@ -276,6 +289,7 @@ namespace FalloutScript
         tidy(actor, worn);
         if (worn.mWeapon == item)
         {
+            mState.takeOff(actor, item);
             worn.mWeapon = 0;
             worn.mWeaponMods = 0;
             worn.mDrawn = false;
@@ -291,6 +305,7 @@ namespace FalloutScript
         const auto armor = std::find(worn.mArmor.begin(), worn.mArmor.end(), item);
         if (armor == worn.mArmor.end())
             return false;
+        mState.takeOff(actor, item);
         worn.mArmor.erase(armor);
         worn.mArmorConditions.erase(item);
         noteChange(actor, item, false);
@@ -342,7 +357,7 @@ namespace FalloutScript
         if (before == condition)
             return true;
         // The copy that is on is the one that changes
-        if (mState.setCondition(actor, item, before, condition, 1, weapon ? worn.mWeaponMods : 0) < 1)
+        if (!mState.setConditionOn(actor, item, condition))
             return false;
         if (weapon)
             worn.mWeaponCondition = condition;
@@ -632,8 +647,6 @@ namespace FalloutScript
             for (const FormId item : mBaseContainer(source))
                 if (holds(item) && first.insert(item).second)
                     order.emplace_back(item, true);
-        // shortcut: the second loop goes in form order, as the exe's list of changes is not kept; only the order of the
-        // notices shows it
         for (const auto& entry : held)
             if (!first.contains(entry.first))
                 order.emplace_back(entry.first, false);
@@ -650,52 +663,24 @@ namespace FalloutScript
             // 0x4CE580, 0x4CED23 to 0x4CED5D
             if (mState.keptByRemoveAll(source, item))
                 continue;
-            const std::map<FormId, int> owners = mState.owners(source, item);
-            const std::vector<ActorState::ConditionStack> stacks = mState.conditions(source, item);
-            int total = 0;
-            int plain = 0;
-            for (const ActorState::ConditionStack& stack : stacks)
-            {
+            // Each stack goes with its own count, then the plain copies (0x4CEF82 to 0x4CF6A7); a worn copy is taken
+            // off as it goes (0x4CE913)
+            std::vector<ActorState::Stack> stacks;
+            const int leftover = mState.takeAll(source, item, stacks);
+            int total = leftover;
+            for (const ActorState::Stack& stack : stacks)
                 total += stack.mCount;
-                if (stack.mCondition == ActorState::fullCondition && stack.mMods == 0)
-                    plain += stack.mCount;
-            }
-            // The stacks: copies with an owner (0x4126C0 never merges a list with 0x21 into another), then those worn
-            // or modded. shortcut: which copies an owner is on is not kept (ActorState::trimOwnedLocked), so owned
-            // copies are taken to be plain ones first
-            std::vector<int> lists;
-            int leftover = plain;
-            int ownedTotal = 0;
-            for (const auto& entry : owners)
-            {
-                ownedTotal += entry.second;
-                const int on = std::min(entry.second, leftover);
-                if (on > 0)
-                    lists.push_back(on);
-                leftover -= on;
-            }
-            for (const ActorState::ConditionStack& stack : stacks)
-                if (!(stack.mCondition == ActorState::fullCondition && stack.mMods == 0))
-                    lists.push_back(stack.mCount);
-            const int unownedStacked = std::max(0, total - plain - (ownedTotal - (plain - leftover)));
-
-            // A worn copy is taken off as it goes (0x4CE913); what a script took is off the character
-            for (const ActorState::ConditionStack& stack : stacks)
-            {
-                const int removed = mState.removeItem(source, item, stack.mCount, stack.mCondition, stack.mMods);
-                if (moves)
-                    mState.addItem(target, item, removed, stack.mCondition, stack.mMods);
-            }
             if (moves)
             {
-                for (const auto& [owner, count] : owners)
-                    if (owned(owner))
-                        mState.stampOwner(target, item, owner, count);
-                if (owned(stamp) && item != caps)
-                    mState.stampOwner(
-                        target, item, stamp, unownedStacked + (!firstLoop && lists.empty() ? leftover : 0));
-                if (firstLoop && owned(base))
-                    mState.stampOwner(target, item, base, leftover);
+                for (const ActorState::Stack& stack : stacks)
+                {
+                    FormId owner = stack.mOwner != 0 ? stack.mOwner : (item != caps ? stamp : 0);
+                    if (!owned(owner))
+                        owner = 0;
+                    mState.addOwned(target, item, stack.mCount, stack.mKey, owner);
+                }
+                const FormId owner = firstLoop ? base : (stacks.empty() && item != caps ? stamp : 0);
+                mState.addOwned(target, item, leftover, ActorState::fullCondition, owned(owner) ? owner : 0);
             }
             if (!tell)
                 continue;
@@ -704,15 +689,15 @@ namespace FalloutScript
                 if (leftover > 0)
                     mItemAdded(item, leftover);
             }
-            else if (lists.empty())
+            else if (stacks.empty())
                 mItemAdded(item, total);
             else
             {
                 int left = total;
-                for (const int count : lists)
+                for (const ActorState::Stack& stack : stacks)
                 {
-                    left -= count;
-                    mItemAdded(item, left > 1 ? count : 1);
+                    left -= stack.mCount;
+                    mItemAdded(item, left > 1 ? stack.mCount : 1);
                 }
                 if (leftover > 0)
                     mItemAdded(item, leftover);
