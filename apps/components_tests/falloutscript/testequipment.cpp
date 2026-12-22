@@ -297,6 +297,26 @@ namespace
         EXPECT_THAT(setup.mEquipment.armor(guard), ElementsAre(armoredSuit));
     }
 
+    TEST(FalloutScriptEquipmentTest, the_best_armor_goes_on_for_each_part_of_the_body)
+    {
+        Wardrobe setup;
+        for (const FormId item : { vest, helmet, jumpsuit, armoredSuit })
+            setup.mRecords.mInfo[item].mHealth = 100;
+        setup.mState.removeItem(guard, armoredSuit, 1);
+        setup.mEquipment.equip(guard, jumpsuit);
+        setup.mEquipment.wearBestArmor(guard);
+        EXPECT_THAT(setup.mEquipment.armor(guard), UnorderedElementsAre(helmet, vest));
+
+        // Wear does not make it worse as long as there is health left; a broken one is passed over
+        setup.mState.addItem(guard, armoredSuit, 1, 0);
+        setup.mEquipment.wearBestArmor(guard);
+        EXPECT_THAT(setup.mEquipment.armor(guard), UnorderedElementsAre(helmet, vest));
+        setup.mState.addItem(guard, armoredSuit, 1, 100);
+        setup.mEquipment.wearBestArmor(guard);
+        EXPECT_THAT(setup.mEquipment.armor(guard), ElementsAre(armoredSuit)); // it covers the head too
+        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, armoredSuit), 100);
+    }
+
     TEST(FalloutScriptEquipmentTest, the_rating_and_threshold_are_those_of_what_is_worn)
     {
         Wardrobe setup;

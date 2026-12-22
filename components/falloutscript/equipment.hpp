@@ -120,6 +120,9 @@ namespace FalloutScript
         /// the item that is on already is put in place of by the other copy (it is not a change of what is worn). A weapon
         /// with mods installed is another copy than one without them: `mods` is the mask of the copy that is asked for.
         Outcome equip(FormId actor, FormId item, int condition = -1, int mods = 0);
+        /// Puts on the best armor for each part of the body out of all the character has, as the executables do when a
+        /// script gives a character something (FalloutNV.exe 0x6047C0, 0x4C8220; Fallout3.exe 0x555DB0, 0x488040)
+        void wearBestArmor(FormId actor);
         /// Takes the item off; false when it was not on
         bool unequip(FormId actor, FormId item);
         bool isEquipped(FormId actor, FormId item);

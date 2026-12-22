@@ -201,6 +201,17 @@ namespace OFScript
                 }
                 return kill(call);
             });
+        // A character that a script gives anything puts on the best armor it has (0x5B4E1A-0x5B4E60, Fallout3.exe
+        // 0x530DC1-0x530DF6); creatures do not. The best weapon is #293's to choose
+        if (FalloutScript::Handler give = mInterpreter.handlerOf("AddItem"))
+            mInterpreter.setHandler("AddItem", [this, give](FalloutScript::CallContext& call) {
+                const double result = give(call);
+                ESM::FormId base;
+                if (call.mReference != 0 && call.mReference != mPlayer && baseOf(call.mReference, base)
+                    && mStore.get<ESM4::Npc>().search(base) != nullptr)
+                    mEquipment.wearBestArmor(call.mReference);
+                return result;
+            });
         mDestruction.setRestoreListener([this](FalloutScript::FormId reference) { destructionRestored(reference); });
         // What scripts do with the items of the player is told on the head-up display for two seconds: "10 Stimpak(s)
         // added" with a gift box (AddItem 0x4824BF-0x48265B), "Stimpak removed" (RemoveItem 0x5B5160-0x5B52A7), "Vault

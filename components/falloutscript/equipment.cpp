@@ -259,6 +259,62 @@ namespace FalloutScript
         return Outcome::Equipped;
     }
 
+    void Equipment::wearBestArmor(FormId actor)
+    {
+        std::vector<std::pair<FormId, int>> held;
+        if (actor == 0 || !mState.items(actor, held))
+            return;
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const Wear::Settings settings = provider ? provider() : Wear::Settings();
+        struct Piece
+        {
+            FormId mItem;
+            std::uint32_t mSlots;
+            int mCondition;
+            double mScore;
+        };
+        std::vector<Piece> pieces;
+        for (const auto& [item, count] : held)
+        {
+            ItemInfo info;
+            if (count <= 0 || !mRecords.itemInfo(item, info) || info.mKind != ItemKind::Armor)
+                continue;
+            for (const ActorState::ConditionStack& stack : mState.conditions(actor, item))
+            {
+                // The executables hand the health in points to the curve that takes a share of it (0x4C84AE-0x4C84EF,
+                // 0x48826D-0x4882A7), so in New Vegas wear does not count until half a point is left
+                const double health = info.mHealth * static_cast<double>(stack.mCondition) / ActorState::fullCondition;
+                // A copy with data of its own (worn, or not whole) is passed over with no health (0x4C849D)
+                if (health <= 0 && (stack.mCondition < ActorState::fullCondition || isEquipped(actor, item)))
+                    continue;
+                const double rating = std::trunc(info.mRating);
+                const double score = settings.mFallout3
+                    ? rating * (settings.mArmorBase + (settings.mArmorMax - settings.mArmorBase) * health) // 0x582720
+                    : rating * Wear::armorFactor(health) + info.mThreshold; // 0x646360, 0x4C84FD
+                pieces.push_back({ item, info.mSlots, stack.mCondition, score });
+            }
+        }
+        std::uint32_t covered = 0; // by what is put on the upper body here
+        for (std::uint32_t slot = 1; slot < (1u << 20); slot <<= 1)
+        {
+            const Piece* best = nullptr;
+            for (const Piece& piece : pieces)
+                if ((piece.mSlots & slot) != 0 && (best == nullptr || piece.mScore > best->mScore))
+                    best = &piece;
+            if (best == nullptr || (covered & slot) != 0 || isEquipped(actor, best->mItem))
+                continue;
+            if (slot == BipedSlot::upperBody)
+                covered = best->mSlots;
+            else if ((best->mSlots & BipedSlot::upperBody) != 0)
+                continue; // what covers the upper body too is put on for that part only (0x60498A-0x6049AE)
+            equip(actor, best->mItem, best->mCondition);
+        }
+    }
+
     void Equipment::setUseHandler(std::function<void(FormId, FormId)> handler)
     {
         const std::lock_guard lock(mMutex);
