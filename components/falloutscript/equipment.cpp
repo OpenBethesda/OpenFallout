@@ -259,6 +259,23 @@ namespace FalloutScript
         return Outcome::Equipped;
     }
 
+    void Equipment::setUseHandler(std::function<void(FormId, FormId)> handler)
+    {
+        const std::lock_guard lock(mMutex);
+        mUseHandler = std::move(handler);
+    }
+
+    void Equipment::useCarried(FormId actor, FormId item)
+    {
+        std::function<void(FormId, FormId)> handler;
+        {
+            const std::lock_guard lock(mMutex);
+            handler = mUseHandler;
+        }
+        if (handler && mState.itemCount(actor, item) > 0)
+            handler(actor, item);
+    }
+
     bool Equipment::unequip(FormId actor, FormId item)
     {
         if (actor == 0)
@@ -271,6 +288,7 @@ namespace FalloutScript
             worn.mWeapon = 0;
             worn.mWeaponMods = 0;
             worn.mDrawn = false;
+            worn.mAmmo = 0; // the ammunition that was chosen goes with the weapon (0x88DA6E-0x88DA90)
             noteChange(actor, item, false);
             return true;
         }
@@ -434,6 +452,11 @@ namespace FalloutScript
         else
             setEquippedCondition(actor, held, static_cast<int>(std::min(target, double(ActorState::fullCondition))));
         return true;
+    }
+
+    bool Equipment::isWorn(FormId actor, FormId item)
+    {
+        return isEquipped(actor, item) && ammo(actor) != item;
     }
 
     bool Equipment::isEquipped(FormId actor, FormId item)
@@ -601,11 +624,36 @@ namespace FalloutScript
     void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists, ActorValues* values)
     {
         interpreter.setHandler("EquipItem", [&equipment](CallContext& call) {
-            equipment.equip(call.mReference, formArgument(call, 0));
+            const FormId actor = call.mReference;
+            const FormId item = formArgument(call, 0);
+            // One that is worn already stays as it is, with no line (0x5D01B2)
+            if (actor == 0 || item == 0 || equipment.isWorn(actor, item))
+                return 0.0;
+            using Notice = ActorState::ItemNotice;
+            const Equipment::Outcome outcome = equipment.equip(actor, item);
+            if (outcome == Equipment::Outcome::Broken)
+                equipment.state().noticeItem(actor, item, 1, Notice::Broken); // 0x88CB1D, 0x88CC03
+            if (outcome == Equipment::Outcome::Broken || outcome == Equipment::Outcome::Equipped
+                || outcome == Equipment::Outcome::AlreadyEquipped)
+                equipment.state().noticeItem(actor, item, 1, Notice::PutOnSound); // 0x88D1D6-0x88D232
+            else if (outcome == Equipment::Outcome::NotEquippable)
+                equipment.useCarried(actor, item);
+            // The line comes even when nothing went on (0x5D0215-0x5D0286)
+            if (intArgument(call, 2) == 0)
+                equipment.state().noticeItem(actor, item, 1, Notice::Equipped);
             return 0.0;
         });
         interpreter.setHandler("UnequipItem", [&equipment](CallContext& call) {
-            equipment.unequip(call.mReference, formArgument(call, 0));
+            const FormId actor = call.mReference;
+            const FormId item = formArgument(call, 0);
+            // Only what is worn comes off (0x5D03EA-0x5D03F6), which ammunition is not
+            if (actor == 0 || !equipment.isWorn(actor, item))
+                return 0.0;
+            using Notice = ActorState::ItemNotice;
+            if (equipment.unequip(actor, item))
+                equipment.state().noticeItem(actor, item, 1, Notice::TakenOffSound); // 0x88D93B, 0x88DAED
+            if (intArgument(call, 2) == 0)
+                equipment.state().noticeItem(actor, item, 1, Notice::Unequipped); // 0x5D0422-0x5D048E
             return 0.0;
         });
         // AddItem of a weapon itself (not out of a list) of a type below 10 gives copies at 0.999 of their health
@@ -619,6 +667,9 @@ namespace FalloutScript
                     && info.mAnimationType < 10)
                 {
                     equipment.addWithHealth(call.mReference, item, intArgument(call, 1), 0.999);
+                    if (intArgument(call, 2) != 1)
+                        equipment.state().noticeItem(
+                            call.mReference, item, intArgument(call, 1), ActorState::ItemNotice::Added);
                     return 0.0;
                 }
                 return adding(call);
@@ -636,7 +687,7 @@ namespace FalloutScript
                 for (const FormId item : itemsOfArgument(equipment.state(), lists, argument))
                 {
                     if (intArgument(call, 1) > 0 && equipment.state().itemCount(call.mReference, item) > 0
-                        && equipment.isEquipped(call.mReference, item))
+                        && equipment.isWorn(call.mReference, item))
                         equipment.unequip(call.mReference, item);
                     CallContext each = call;
                     each.mArguments[0].mNumber = static_cast<double>(item);
@@ -654,6 +705,10 @@ namespace FalloutScript
                 return 0.0;
             const double health = call.mArguments.size() > 2 ? argument(call, 2) : 1.0;
             equipment.addWithHealth(call.mReference, item, intArgument(call, 1), std::isnan(health) ? 1.0 : health);
+            // Told as AddItem tells it (0x5D9066, 0x4821A0)
+            if (call.mReference != 0 && intArgument(call, 3) != 1)
+                equipment.state().noticeItem(
+                    call.mReference, item, intArgument(call, 1), ActorState::ItemNotice::Added);
             return 0.0;
         });
         // No actor or no high process: 0 (0x5A5276-0x5A52A1); no weapon or fists: 100 (0x5A52EA)
@@ -675,7 +730,7 @@ namespace FalloutScript
             return 0.0;
         });
         interpreter.setHandler("GetEquipped", [&equipment](CallContext& call) {
-            return call.mReference != 0 && equipment.isEquipped(call.mReference, formArgument(call, 0)) ? 1.0 : 0.0;
+            return call.mReference != 0 && equipment.isWorn(call.mReference, formArgument(call, 0)) ? 1.0 : 0.0;
         });
         interpreter.setHandler("IsWeaponOut", [&equipment](CallContext& call) {
             return call.mReference != 0 && equipment.weaponDrawn(call.mReference) ? 1.0 : 0.0;

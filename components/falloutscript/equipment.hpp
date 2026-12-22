@@ -123,6 +123,9 @@ namespace FalloutScript
         /// Takes the item off; false when it was not on
         bool unequip(FormId actor, FormId item);
         bool isEquipped(FormId actor, FormId item);
+        /// Whether scripts see the item as worn (extra 0x16 or 0x17 on it): a weapon or armor that is on, but not the
+        /// ammunition in use, which the character's process keeps (GetEquipped 0x59DA90, 0x88CDE4)
+        bool isWorn(FormId actor, FormId item);
         /// Whether that copy of the item (the one at that condition, with those mods) is the one on
         bool isEquipped(FormId actor, FormId item, int condition, int mods = 0);
         /// The condition of the copy that is on, -1 when the item is not on. Ammunition has none: it is full.
@@ -161,6 +164,11 @@ namespace FalloutScript
         /// Gives copies of an item with a share of its health (1 is whole); an item that does not wear out is whole
         void addWithHealth(FormId actor, FormId item, int count, double fraction);
         ItemRecords& records() { return mRecords; }
+        /// What the host does with an item that EquipItem names and that is not worn: a character eats, drinks or takes
+        /// it, the player reads a book (0x88C830). Set before scripts run.
+        void setUseHandler(std::function<void(FormId actor, FormId item)> handler);
+        /// Uses an item that the actor carries
+        void useCarried(FormId actor, FormId item);
         ActorState& state() { return mState; }
         /// The health of the weapon in the hands in percent, 100 for the hands
         double weaponPercent(FormId actor);
@@ -259,6 +267,7 @@ namespace FalloutScript
         std::map<std::pair<FormId, FormId>, double> mWearRemainders;
         WearListener mWearListener;
         WearSettings mWearSettings;
+        std::function<void(FormId, FormId)> mUseHandler;
 
         ItemRecords& mRecords;
         ActorState& mState;

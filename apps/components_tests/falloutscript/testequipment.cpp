@@ -13,6 +13,7 @@
 
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -617,6 +618,62 @@ namespace
     Bytes itemArg(std::uint16_t item)
     {
         return arguments(1).add(refArg(item));
+    }
+
+    struct NoticeRunner : Runner
+    {
+        using Notice = ActorState::ItemNotice;
+        std::vector<std::tuple<FormId, int, Notice>> mTold;
+
+        NoticeRunner()
+        {
+            mSetup.mState.setItemNotice(
+                [this](FormId, FormId item, int count, Notice what) { mTold.emplace_back(item, count, what); });
+        }
+
+        void call(std::uint16_t opcode, FormId item, double second, double third)
+        {
+            mInterpreter.call(opcode, guard, true, { { static_cast<double>(item) }, { second }, { third } });
+        }
+    };
+
+    TEST(FalloutScriptEquipmentCommandsTest, the_items_a_script_gives_and_takes_are_told_unless_it_asks_for_silence)
+    {
+        // AddItem is quiet for a third number of 1 only (0x5B4DE9), RemoveItem for any but 0 (0x5B5160)
+        NoticeRunner run;
+        constexpr std::uint16_t addItem = 0x1002;
+        constexpr std::uint16_t removeItem = 0x1052;
+        run.call(addItem, stimpak, 2, 0);
+        run.call(addItem, stimpak, 1, 1);
+        run.call(addItem, pistol, 1, 2);
+        const int held = run.mSetup.mState.itemCount(guard, stimpak);
+        run.call(removeItem, stimpak, 1, 2);
+        run.call(removeItem, stimpak, 1000, 0);
+        run.call(removeItem, stimpak, 1, 0);
+        using Notice = NoticeRunner::Notice;
+        EXPECT_THAT(run.mTold,
+            ElementsAre(std::tuple(stimpak, 2, Notice::Added), std::tuple(pistol, 1, Notice::Added),
+                std::tuple(stimpak, held - 1, Notice::Removed)));
+    }
+
+    TEST(FalloutScriptEquipmentCommandsTest, what_a_script_puts_on_and_takes_off_is_told)
+    {
+        NoticeRunner run;
+        constexpr std::uint16_t equipItem = 0x10EE;
+        constexpr std::uint16_t unequipItem = 0x10EF;
+        std::vector<FormId> used;
+        run.mSetup.mEquipment.setUseHandler([&used](FormId, FormId item) { used.push_back(item); });
+        run.mSetup.mState.addItem(guard, stimpak, 1);
+        run.call(equipItem, vest, 0, 0);
+        run.call(equipItem, vest, 0, 0); // it is on: nothing
+        run.call(equipItem, stimpak, 0, 1); // used, with no line
+        run.call(unequipItem, vest, 0, 0);
+        run.call(unequipItem, vest, 0, 0); // it is off: nothing
+        using Notice = NoticeRunner::Notice;
+        EXPECT_THAT(run.mTold,
+            ElementsAre(std::tuple(vest, 1, Notice::PutOnSound), std::tuple(vest, 1, Notice::Equipped),
+                std::tuple(vest, 1, Notice::TakenOffSound), std::tuple(vest, 1, Notice::Unequipped)));
+        EXPECT_THAT(used, ElementsAre(stimpak));
     }
 
     TEST(FalloutScriptEquipmentCommandsTest, get_armor_rating_is_damage_resist_with_a_set_value_in_place_of_the_armor)

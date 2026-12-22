@@ -629,10 +629,10 @@ namespace OFScript
             const FalloutScript::Equipment::Outcome outcome = mEquipment.equipCopy(mPlayer, item, condition);
             if (outcome == FalloutScript::Equipment::Outcome::Broken)
             {
-                // A weapon or armor with no health left does not go on
+                // A weapon or armor with no health left does not go on: the sad Vault Boy says so (0x88CB0B, 0x88CBF1)
                 const std::string text = gameSettingText("sCantEquipBrokenItem");
                 if (!text.empty())
-                    tellPlayer(text);
+                    tellPlayer(text, 2);
             }
             return outcome == FalloutScript::Equipment::Outcome::Equipped ? "equipped" : std::string();
         }

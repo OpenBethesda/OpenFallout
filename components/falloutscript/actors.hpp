@@ -177,6 +177,21 @@ namespace FalloutScript
         /// overtaken by one (whether a fight can start, whether a blow can land). The lock may be taken again by the
         /// thread that has it, so the holder can mark a death itself.
         std::unique_lock<std::recursive_mutex> holdTransitions();
+        /// What a script did with an item of a holder that the player hears or reads about, when it did not ask for
+        /// silence
+        enum class ItemNotice
+        {
+            Added,
+            Removed,
+            Equipped, // the line of EquipItem, whatever came of it
+            Unequipped,
+            Broken, // it has no health left and does not go on
+            PutOnSound,
+            TakenOffSound,
+        };
+        /// What the host does then (it tells the player). The count is that of the item told. Set before scripts run.
+        void setItemNotice(std::function<void(FormId holder, FormId item, int count, ItemNotice)> notice);
+        void noticeItem(FormId holder, FormId item, int count, ItemNotice what);
         /// What the host does when a character is brought back by revive(): wakes it, if it was unconscious. Set
         /// before scripts run.
         void setReviveHandler(std::function<void(FormId)> handler);
@@ -331,6 +346,7 @@ namespace FalloutScript
         std::vector<Death> mDeaths;
         std::vector<ItemChange> mChanges;
         std::function<void(FormId)> mDeathListener;
+        std::function<void(FormId, FormId, int, ItemNotice)> mItemNotice;
         std::function<void(FormId)> mReviveHandler;
         std::function<bool(FormId)> mFallHandler;
     };

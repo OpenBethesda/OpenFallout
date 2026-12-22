@@ -198,9 +198,9 @@ namespace FalloutScript
         void restore(FormId actor);
         /// What ResurrectActor takes away (FalloutNV.exe 0x89F7C9-0x89F7FB, Fallout3.exe 0x7081B0): the limbs, the
         /// burst ones and the cause go with the extra that holds them (type 0x5F, 0x42E8E0: mask +0xC, cause +0x10,
-        /// the limbs' records +0x20); the killer ([actor+0xC0]) and the death hour (process +0xA8) stay; a critical
-        /// stage that is not 0 goes to 0 (0x5A29B0, 0x8A1A40(0)). Returns whether it did, so that the host does what
-        /// setting the stage does (0x8A1A70).
+        /// the killer +0x14, the limbs' records +0x20); the killer of ActorState ([actor+0xC0]) and the death hour
+        /// (process +0xA8) stay; a critical stage that is not 0 goes to 0 (0x5A29B0, 0x8A1A40(0)). Returns whether it
+        /// did, so that the host does what setting the stage does (0x8A1A70).
         bool resurrect(FormId actor);
 
         /// A new frame begins: the characters that lose limbs in it are counted again

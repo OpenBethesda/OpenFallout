@@ -549,7 +549,7 @@ namespace
         EXPECT_EQ(state.exploded(raider), 0);
         EXPECT_EQ(state.cause(raider), FalloutScript::DeathCause::none);
         EXPECT_EQ(state.criticalStage(raider), 0);
-        EXPECT_EQ(state.killer(raider), 0x00000014u);
+        EXPECT_EQ(state.killer(raider), 0u);
         EXPECT_EQ(state.deathHour(raider), 12);
         // already at stage 0: the stage is not set again
         EXPECT_FALSE(state.resurrect(raider));

@@ -514,6 +514,17 @@ namespace FalloutScript
         mDeathListener = std::move(listener);
     }
 
+    void ActorState::setItemNotice(std::function<void(FormId, FormId, int, ItemNotice)> notice)
+    {
+        mItemNotice = std::move(notice);
+    }
+
+    void ActorState::noticeItem(FormId holder, FormId item, int count, ItemNotice what)
+    {
+        if (mItemNotice && item != 0 && count > 0)
+            mItemNotice(holder, item, count, what);
+    }
+
     std::unique_lock<std::recursive_mutex> ActorState::holdTransitions()
     {
         return std::unique_lock(mTransitionMutex);
@@ -771,16 +782,26 @@ namespace FalloutScript
         const auto itemsOf = [&state, lists](FormId item) { return itemsOfArgument(state, lists, item); };
         interpreter.setHandler("AddItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
-            if (call.mReference != 0 && item != 0)
-                for (const FormId each : itemsOf(item))
-                    state.addItem(call.mReference, each, intArgument(call, 1));
+            if (call.mReference == 0 || item == 0)
+                return 0.0;
+            const std::vector<FormId> items = itemsOf(item);
+            for (const FormId each : items)
+                state.addItem(call.mReference, each, intArgument(call, 1));
+            // Only the last entry is told, and only a third number of 1 keeps it quiet (0x5B4DE9, 0x4824C2-0x4824DE)
+            if (!items.empty() && intArgument(call, 2) != 1)
+                state.noticeItem(call.mReference, items.back(), intArgument(call, 1), ActorState::ItemNotice::Added);
             return 0.0;
         });
         interpreter.setHandler("RemoveItem", [&state, itemsOf](CallContext& call) {
             const FormId item = formArgument(call, 0);
             if (call.mReference != 0 && item != 0)
                 for (const FormId each : itemsOf(item))
-                    state.removeItem(call.mReference, each, intArgument(call, 1));
+                {
+                    const int removed = state.removeItem(call.mReference, each, intArgument(call, 1));
+                    // Each member is told, and any third number but 0 keeps it quiet (0x5B5160)
+                    if (intArgument(call, 2) == 0)
+                        state.noticeItem(call.mReference, each, removed, ActorState::ItemNotice::Removed);
+                }
             return 0.0;
         });
         interpreter.setHandler("GetItemCount", [&state, itemsOf](CallContext& call) {

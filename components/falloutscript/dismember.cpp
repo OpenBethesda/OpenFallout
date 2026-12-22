@@ -378,6 +378,7 @@ namespace FalloutScript
         entry.mMask = 0;
         entry.mExploded = 0;
         entry.mCause = DeathCause::none;
+        entry.mKiller = 0;
         const bool staged = entry.mCritical != CriticalStage::none;
         entry.mCritical = CriticalStage::none;
         return staged;
