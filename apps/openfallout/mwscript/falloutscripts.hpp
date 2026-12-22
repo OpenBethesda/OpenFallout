@@ -98,6 +98,7 @@
 #include <components/falloutscript/restrictions.hpp>
 #include <components/falloutscript/roulette.hpp>
 #include <components/falloutscript/saveaccess.hpp>
+#include <components/falloutscript/saveworld.hpp>
 #include <components/falloutscript/slots.hpp>
 #include <components/falloutscript/spawncommands.hpp>
 #include <components/falloutscript/spawnrules.hpp>
@@ -1916,6 +1917,10 @@ namespace OFScript
         bool takePlaced(const OFWorld::Ptr& actor);
         /// Something else (a Lua teleport) put the character or creature somewhere, as a script's MoveTo does
         void notePlaced(const OFWorld::Ptr& actor);
+        /// Where the bodies of a character that is down lie while its 3D is not loaded (NV extra 0x3D), and the same
+        /// taken out again as they are put back; none when it has not been down (main thread)
+        void keepBodyPose(const OFWorld::Ptr& actor, std::vector<FalloutScript::Ragdoll::BodyPose> pose);
+        std::vector<FalloutScript::Ragdoll::BodyPose> takeBodyPose(const OFWorld::Ptr& actor);
 
         /// A character or creature near the player heals by its heal rate for that many simulated seconds (the player
         /// heals in update())
@@ -2992,7 +2997,9 @@ namespace OFScript
                 AngleY = 16,
                 AngleZ = 32,
                 Cell = 64,
-                All = 127
+                All = 127,
+                /// Not a part: where a saved game had the object, which no script asked for since
+                Restored = 128
             };
             Place mWhere;
             unsigned mParts = 0;
@@ -3022,6 +3029,8 @@ namespace OFScript
             void add(const Move& later)
             {
                 mWhere = later.applyTo(mWhere);
+                if ((later.mParts & Cell) != 0)
+                    mParts &= ~Restored;
                 mParts |= later.mParts;
                 mLoadedOnly = (mLoadedOnly & ~later.mParts) | later.mLoadedOnly;
                 if (later.mLoadedOnly != 0)
@@ -3485,6 +3494,7 @@ namespace OFScript
         /// in the middle of a script), and those whose cell was not loaded at the time, which hold until it is
         std::map<FalloutScript::FormId, Move> mPendingMoves;
         std::map<FalloutScript::FormId, Move> mRelocations;
+        FalloutScript::BodyPoses mBodyPoses; // where the dead lie whose 3D is not loaded (keepBodyPose)
         std::set<FalloutScript::FormId> mPlaced; // the characters and creatures MoveTo put somewhere (takePlaced)
         /// The scale scripts gave to objects that have not been given it yet (their cell was not loaded, or the world
         /// is changed at the start of the next frame): they get it when they can, and scripts see it from the call on,

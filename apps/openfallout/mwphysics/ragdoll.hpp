@@ -90,6 +90,13 @@ namespace OFPhysics
 
         /// Where the first body is (the pelvis of a person)
         btVector3 rootPosition() const;
+        /// Where the bone of the first body is
+        btVector3 rootBonePosition() const;
+
+        /// Where the bodies are and how they move, and the same put back; false when there are not as many bodies (NV
+        /// 0x562ED0: the art was changed, and the body falls anew)
+        std::vector<FalloutScript::Ragdoll::BodyPose> pose() const;
+        bool setPose(const std::vector<FalloutScript::Ragdoll::BodyPose>& pose);
 
         /// The bodies are put where `moved` takes them, as a script moves the body they belong to
         void moveBy(const btTransform& moved);

@@ -1152,6 +1152,7 @@ namespace OFScript
             mLockBreaks.clear();
             mTerminal.reset();
             mTerminalStates.clear();
+            mBodyPoses.clear();
             mHackGate = 0;
             mReactivate.reset();
             mDiscoveryTimer = 0;
@@ -6397,7 +6398,23 @@ namespace OFScript
     void FalloutScripts::notePlaced(const OFWorld::Ptr& actor)
     {
         if (const FalloutScript::FormId reference = scriptReferenceOf(actor); reference != 0)
+        {
             mPlaced.insert(reference);
+            mBodyPoses.erase(reference);
+        }
+    }
+
+    void FalloutScripts::keepBodyPose(const OFWorld::Ptr& actor, std::vector<FalloutScript::Ragdoll::BodyPose> pose)
+    {
+        const FalloutScript::FormId reference = scriptReferenceOf(actor);
+        if (reference != 0 && reference != mPlayer)
+            mBodyPoses[reference] = std::move(pose);
+    }
+
+    std::vector<FalloutScript::Ragdoll::BodyPose> FalloutScripts::takeBodyPose(const OFWorld::Ptr& actor)
+    {
+        auto node = mBodyPoses.extract(scriptReferenceOf(actor));
+        return node.empty() ? std::vector<FalloutScript::Ragdoll::BodyPose>() : std::move(node.mapped());
     }
 
     bool FalloutScripts::isUnconscious(const OFWorld::Ptr& actor) const
@@ -7711,6 +7728,8 @@ namespace OFScript
             // It is put there when its cell is loaded
             Move& relocation = mRelocations[reference];
             relocation.mWhere = where;
+            if ((move.mParts & Move::Cell) != 0)
+                relocation.mParts &= ~Move::Restored;
             relocation.mParts |= move.mParts;
             return;
         }
@@ -7762,7 +7781,11 @@ namespace OFScript
         const OFWorld::Ptr moved = world->moveObject(ptr, destination, where.mPosition);
         world->rotateObject(moved, where.mAngle, OFBase::RotationFlag_none);
         if ((move.mParts & Move::Cell) != 0 && isActor(reference))
+        {
             mPlaced.insert(reference);
+            if ((move.mParts & Move::Restored) == 0)
+                mBodyPoses.erase(reference); // 0x573931: a body that went to another cell lies there anew
+        }
         // NV 0x5CCECA: an actor that MoveToMarker moved fades in where it arrives
         if (move.mFadeIn && isActor(reference))
             OFBase::Environment::get().getMechanicsManager()->fadeInFallout(moved);

@@ -614,6 +614,8 @@ namespace OFWorld
         bool startRagdoll(const OFWorld::Ptr& ptr, const OFRender::Animation* bones = nullptr) override;
         void stopRagdoll(const OFWorld::Ptr& ptr) override;
         bool hasRagdoll(const OFWorld::ConstPtr& ptr) const override;
+        std::vector<std::pair<OFWorld::Ptr, std::vector<FalloutScript::Ragdoll::BodyPose>>>
+        ragdollPoses() const override;
 
         void pressGrab() override { mGrabPressed = true; }
         void updatePlayerGrab() override;

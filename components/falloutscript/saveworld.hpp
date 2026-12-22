@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "ragdollrules.hpp"
 #include "savestate.hpp"
 
 namespace FalloutScript
@@ -69,6 +70,12 @@ namespace FalloutScript
     constexpr std::uint32_t openStatesSectionVersion = 1;
     void writeOpenStates(OpenStates& states, SaveWriter& out);
     void readOpenStates(OpenStates& states, SaveReader& in, std::uint32_t version);
+
+    /// Where the bodies of the dead lie, by reference, each body in the order of the skeleton file
+    using BodyPoses = std::map<FormId, std::vector<Ragdoll::BodyPose>>;
+    constexpr std::uint32_t bodyPosesSectionVersion = 1;
+    void writeBodyPoses(const BodyPoses& poses, SaveWriter& out);
+    BodyPoses readBodyPoses(SaveReader& in, std::uint32_t version);
 }
 
 #endif

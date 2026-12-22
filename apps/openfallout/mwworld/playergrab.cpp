@@ -245,7 +245,8 @@ namespace OFWorld
             if (place.mPtr.isEmpty() || place.mPtr.mRef->isDeleted())
                 continue;
             // The rotation first: the move then finds the reference turned already, and takes the bodies nowhere
-            rotateObject(place.mPtr, place.mRotation, OFBase::RotationFlag_none);
+            if (!place.mPtr.getClass().isActor())
+                rotateObject(place.mPtr, place.mRotation, OFBase::RotationFlag_none);
             const OFWorld::Ptr moved = moveObject(place.mPtr, place.mPosition);
             mPhysics->placedObjectBody(moved, place.mRested);
         }

@@ -4047,6 +4047,12 @@ namespace OFMechanics
                 return true;
             }
 
+            if (c.mStep >= 3 && c.mPlayer)
+            {
+                // The turn step has no lines for the player, so it ends the package (0x9EE16A, 0x8ECB8C)
+                end();
+                return true;
+            }
             if (c.mStep >= 3)
             {
                 // The turn step (0x8EC460): the lines play, and the speaker ends itself once the chain is through and
@@ -4102,6 +4108,14 @@ namespace OFMechanics
                 arrived = falloutTravelDone(mind.position(), height, at, c.mRadius, false, radius, lying);
             }
 
+            // 0x8E9515 to 0x8E9567: one that is seated does not get up for it. When it is not within R of the target,
+            // or the player is not ready, the package goes on to the turn step at once.
+            const bool seated = kind != 0;
+            if (seated && mind.mHigh && !arrived)
+            {
+                c.mStep = 3;
+                return true;
+            }
             if (!arrived)
             {
                 // A Middle High process walks up when its mover is idle (vfunc 0x824, 0x91622A) and never talks
@@ -4155,7 +4169,11 @@ namespace OFMechanics
             {
                 // 0x8EA5A1 to 0x8EA5F4: the player must be ready (0x8DA420), unless the request ended
                 if (!c.mEnded && !playerReadyToTalk(frame, mind))
+                {
+                    if (seated)
+                        c.mStep = 3;
                     return true;
+                }
                 // 0x573170(player, speaker) at 0x8EAD89 -> 0x607990 -> 0x709470: the conversation opens with the
                 // speaker; step 2 then ends the package (0x8F0C97 -> 0x881680)
                 scripts.talkTo(mind.mPtr, c.mTopic);

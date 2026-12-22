@@ -1,6 +1,7 @@
 #ifndef OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_RAGDOLLRULES_H
 #define OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_RAGDOLLRULES_H
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <vector>
@@ -11,6 +12,17 @@ namespace FalloutScript::Ragdoll
     /// The layers of Havok that a body of a character has (NV table 0x11B0810)
     constexpr unsigned bipedLayer = 8;
     constexpr unsigned deadBipedLayer = 29;
+
+    /// Where one body of a ragdoll is and how it moves, as a save and an unloaded cell keep it (NV 0x563220): the
+    /// speeds are only kept of a body that moves
+    struct BodyPose
+    {
+        std::array<float, 3> mPosition{};
+        std::array<float, 4> mRotation{ 0, 0, 0, 1 };
+        bool mActive = false;
+        std::array<float, 3> mLinearVelocity{};
+        std::array<float, 3> mAngularVelocity{};
+    };
 
     /// Two parts of one body collide when the executable's table of parts says so (NV 0xC84740 for two bodies of the
     /// layer BIPED with the same group, the table 0x1268078 that 0xC828F0 fills). Parts are bits 8 to 12 of the filter.

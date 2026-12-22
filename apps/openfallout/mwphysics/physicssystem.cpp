@@ -557,6 +557,10 @@ namespace OFPhysics
         {
             mActors.erase(foundActor);
         }
+        // The 3D goes: a body that is down keeps where it lies (NV 0x570887, extra 0x3D)
+        if (const auto found = mRagdolls.find(ptr.mRef); found != mRagdolls.end() && !found->second.mObject)
+            if (OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
+                scripts->keepBodyPose(ptr, found->second.mRagdoll->pose());
         eraseRagdoll(ptr.mRef);
     }
 
@@ -885,6 +889,10 @@ namespace OFPhysics
                                 << path;
             return false;
         }
+        // One that was down when its cell was unloaded or the game was saved lies as it did (NV 0x562ED0)
+        if (OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
+            if (const auto pose = scripts->takeBodyPose(ptr); !pose.empty() && ragdoll->setPose(pose))
+                Log(Debug::Info) << "Ragdoll: " << ptr.getCellRef().getRefId() << " lies where it was";
         const btVector3 root = ragdoll->rootPosition();
         Log(Debug::Info) << "Ragdoll: " << ptr.getCellRef().getRefId() << " falls with " << data->second->mBones.size()
                          << " bodies and " << data->second->mJoints.size() << " constraints of " << path << " at "
@@ -1095,8 +1103,14 @@ namespace OFPhysics
     void PhysicsSystem::placedObjectBody(const OFWorld::Ptr& ptr, bool rested)
     {
         auto found = mRagdolls.find(ptr.mRef);
-        if (found == mRagdolls.end() || !found->second.mObject)
+        if (found == mRagdolls.end())
             return;
+        if (!found->second.mObject)
+        {
+            // the node of the character moved with its reference, the bones did not
+            found->second.mRagdoll->sync();
+            return;
+        }
         if (rested && mGrabbed.mRef != ptr.mRef)
         {
             eraseRagdoll(ptr.mRef);
@@ -1109,6 +1123,16 @@ namespace OFPhysics
     bool PhysicsSystem::hasRagdoll(const OFWorld::ConstPtr& ptr) const
     {
         return mRagdolls.count(ptr.mRef) != 0;
+    }
+
+    std::vector<std::pair<OFWorld::Ptr, std::vector<FalloutScript::Ragdoll::BodyPose>>>
+    PhysicsSystem::ragdollPoses() const
+    {
+        std::vector<std::pair<OFWorld::Ptr, std::vector<FalloutScript::Ragdoll::BodyPose>>> result;
+        for (const auto& [ref, entry] : mRagdolls)
+            if (!entry.mObject)
+                result.emplace_back(entry.mPtr, entry.mRagdoll->pose());
+        return result;
     }
 
     std::optional<float> PhysicsSystem::waterHeightAt(const btVector3& position) const
@@ -1219,10 +1243,23 @@ namespace OFPhysics
             }
             else if (entry.mRested && !entry.mRagdoll->isAsleep())
                 entry.mRested = false;
+            if (entry.mPtr.isEmpty())
+                continue;
+            if (!entry.mObject)
+            {
+                // (not the player's: 0x886D4D)
+                const osg::Vec3f at = Misc::Convert::toOsg(entry.mRagdoll->rootBonePosition());
+                if (at == entry.mAt || entry.mPtr == OFMechanics::getPlayer())
+                    continue;
+                entry.mAt = at;
+                BodyPlace place;
+                place.mPtr = entry.mPtr;
+                place.mPosition = at;
+                mObjectPlaces.push_back(std::move(place));
+                continue;
+            }
             // The reference of an object follows its bodies: where the node of the first body is, less its place in
             // the model
-            if (!entry.mObject || entry.mPtr.isEmpty())
-                continue;
             const osg::MatrixTransform* bone = entry.mRagdoll->firstBone();
             if (bone == nullptr || bone->getParentalNodePaths().empty())
                 continue;

@@ -521,4 +521,54 @@ namespace OFPhysics
     {
         return mParts.empty() ? btVector3(0, 0, 0) : mParts.front().mBody->getWorldTransform().getOrigin();
     }
+
+    btVector3 Ragdoll::rootBonePosition() const
+    {
+        if (mParts.empty())
+            return btVector3(0, 0, 0);
+        return (mParts.front().mBody->getWorldTransform() * mParts.front().mCenter.inverse()).getOrigin();
+    }
+
+    std::vector<FalloutScript::Ragdoll::BodyPose> Ragdoll::pose() const
+    {
+        const auto values = [](const btVector3& vector) {
+            return std::array<float, 3>{ static_cast<float>(vector.x()), static_cast<float>(vector.y()),
+                static_cast<float>(vector.z()) };
+        };
+        std::vector<FalloutScript::Ragdoll::BodyPose> result;
+        for (const Part& part : mParts)
+        {
+            const btRigidBody& body = *part.mBody;
+            const btQuaternion rotation = body.getWorldTransform().getRotation();
+            FalloutScript::Ragdoll::BodyPose& pose = result.emplace_back();
+            pose.mPosition = values(body.getWorldTransform().getOrigin());
+            pose.mRotation = { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()),
+                static_cast<float>(rotation.z()), static_cast<float>(rotation.w()) };
+            pose.mActive = body.isActive();
+            pose.mLinearVelocity = values(body.getLinearVelocity());
+            pose.mAngularVelocity = values(body.getAngularVelocity());
+        }
+        return result;
+    }
+
+    bool Ragdoll::setPose(const std::vector<FalloutScript::Ragdoll::BodyPose>& pose)
+    {
+        if (pose.size() != mParts.size())
+            return false;
+        const auto vector
+            = [](const std::array<float, 3>& values) { return btVector3(values[0], values[1], values[2]); };
+        for (std::size_t i = 0; i < pose.size(); ++i)
+        {
+            btRigidBody& body = *mParts[i].mBody;
+            const std::array<float, 4>& r = pose[i].mRotation;
+            const btTransform transform(btQuaternion(r[0], r[1], r[2], r[3]).normalized(), vector(pose[i].mPosition));
+            body.setCenterOfMassTransform(transform);
+            body.setInterpolationWorldTransform(transform);
+            body.setLinearVelocity(pose[i].mActive ? vector(pose[i].mLinearVelocity) : btVector3(0, 0, 0));
+            body.setAngularVelocity(pose[i].mActive ? vector(pose[i].mAngularVelocity) : btVector3(0, 0, 0));
+            body.forceActivationState(pose[i].mActive ? ACTIVE_TAG : ISLAND_SLEEPING);
+        }
+        sync();
+        return true;
+    }
 }

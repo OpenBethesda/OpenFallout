@@ -2976,4 +2976,9 @@ namespace OFWorld
     {
         return mPhysics->hasRagdoll(ptr);
     }
+
+    std::vector<std::pair<OFWorld::Ptr, std::vector<FalloutScript::Ragdoll::BodyPose>>> World::ragdollPoses() const
+    {
+        return mPhysics->ragdollPoses();
+    }
 }

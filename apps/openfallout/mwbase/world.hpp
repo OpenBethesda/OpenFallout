@@ -9,8 +9,10 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include <components/falloutscript/ragdollrules.hpp>
 #include <components/misc/rng.hpp>
 #include <components/vfs/pathutil.hpp>
 
@@ -568,6 +570,9 @@ namespace OFBase
         virtual bool startRagdoll(const OFWorld::Ptr& ptr, const OFRender::Animation* bones = nullptr) = 0;
         virtual void stopRagdoll(const OFWorld::Ptr& ptr) = 0;
         virtual bool hasRagdoll(const OFWorld::ConstPtr& ptr) const = 0;
+        /// Where the bodies of every character that is down are, for a save
+        virtual std::vector<std::pair<OFWorld::Ptr, std::vector<FalloutScript::Ragdoll::BodyPose>>>
+        ragdollPoses() const = 0;
 
         /// The player's grab with the Z key (fallout-rules.md "Grab"): the key was pressed
         virtual void pressGrab() = 0;

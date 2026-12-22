@@ -21,6 +21,7 @@
 #include <osg/ref_ptr>
 
 #include <components/falloutscript/grabrules.hpp>
+#include <components/falloutscript/ragdollrules.hpp>
 #include <components/vfs/pathutil.hpp>
 
 #include "../mwworld/ptr.hpp"
@@ -197,6 +198,8 @@ namespace OFPhysics
             const std::function<osg::ref_ptr<osg::MatrixTransform>(std::string_view)>& findBone);
         void stopRagdoll(const OFWorld::Ptr& ptr);
         bool hasRagdoll(const OFWorld::ConstPtr& ptr) const;
+        /// Where the bodies of every character that is down are, for a save
+        std::vector<std::pair<OFWorld::Ptr, std::vector<FalloutScript::Ragdoll::BodyPose>>> ragdollPoses() const;
 
         /// What the player's grab needs to know of the body of a reference before it starts (fallout-rules.md "Grab"):
         /// its first body (NV 0x4B52F0), whether Havok moves it (not keyframed or fixed, 0x95FF99), the mass of that
@@ -234,7 +237,8 @@ namespace OFPhysics
         /// The hold ends (NV 0x961280); the body keeps the speed it has
         void releaseGrab();
         /// Where the references of the objects whose bodies Havok moves are to stand after the last step, with whether
-        /// the bodies came to rest (then the object is solid again where it lies, once the reference is put there)
+        /// the bodies came to rest (then the object is solid again where it lies, once the reference is put there), and
+        /// those of the dead, which stand where the bone of their first body is (NV 0x886B30, 0x886EAD) and do not turn
         struct BodyPlace
         {
             OFWorld::Ptr mPtr;

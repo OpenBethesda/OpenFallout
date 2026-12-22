@@ -397,6 +397,36 @@ namespace
         EXPECT_EQ(again.bytes(), out.bytes());
     }
 
+    TEST(FalloutScriptSaveWorldTest, theBodiesOfTheDeadComeBackWhereTheyLay)
+    {
+        FalloutScript::Ragdoll::BodyPose still;
+        still.mPosition = { 1, 2, 3 };
+        still.mRotation = { 0.5f, 0.5f, 0.5f, 0.5f };
+        FalloutScript::Ragdoll::BodyPose falling = still;
+        falling.mActive = true;
+        falling.mLinearVelocity = { 0, 0, -50 };
+        falling.mAngularVelocity = { 1, 0, 2 };
+        SaveWriter out;
+        FalloutScript::writeBodyPoses({ { raider, { still, falling } }, { 0x05000300, { still } } }, out);
+
+        SaveReader in(out.bytes(), [](FormId saved) -> std::optional<FormId> {
+            if ((saved >> 24) == 5)
+                return std::nullopt;
+            return saved;
+        });
+        const FalloutScript::BodyPoses loaded = FalloutScript::readBodyPoses(in, 1);
+        EXPECT_TRUE(in.atEnd());
+        ASSERT_EQ(loaded.size(), 1u); // the plugin of the other is gone
+        const auto& bodies = loaded.at(raider);
+        ASSERT_EQ(bodies.size(), 2u);
+        EXPECT_EQ(bodies[0].mPosition, still.mPosition);
+        EXPECT_EQ(bodies[0].mRotation, still.mRotation);
+        EXPECT_FALSE(bodies[0].mActive);
+        EXPECT_TRUE(bodies[1].mActive);
+        EXPECT_EQ(bodies[1].mLinearVelocity, falling.mLinearVelocity);
+        EXPECT_EQ(bodies[1].mAngularVelocity, falling.mAngularVelocity);
+    }
+
     TEST(FalloutScriptSaveWorldTest, theOpenStatesOfAPluginThatIsGoneAreLeftOut)
     {
         OpenStates states;

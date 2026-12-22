@@ -758,7 +758,7 @@ namespace FalloutScript
             {
                 const std::optional<FormId> reference = in.form();
                 Move move;
-                move.mParts = in.u32() & Move::All;
+                move.mParts = in.u32() & (Move::All | Move::Restored);
                 if (readPlace(in, move.mWhere) && reference)
                     relocations[*reference] = move;
             }
@@ -870,7 +870,7 @@ namespace FalloutScript
                 host.mDisabled[entry.mReference] = !entry.mEnabled;
                 Move move;
                 move.mWhere = entry.mWhere;
-                move.mParts = Move::All;
+                move.mParts = Move::All | Move::Restored;
                 host.mRelocations[entry.mReference] = move;
                 references[entry.mReference].mScale = entry.mScale;
                 // What is left of a stack that was partly taken
@@ -1323,6 +1323,21 @@ namespace OFScript
                         cells.insert(*cell);
                 const std::lock_guard lock(mOpenedByOwnerMutex);
                 mOpenedByOwner = std::move(cells);
+            });
+        // Where the dead lie: those whose bodies are loaded, and those kept when their cell was unloaded (NV 0x84F2C7;
+        // a save of before has none, and they fall again where they died)
+        section(
+            "bodyposes", FalloutScript::bodyPosesSectionVersion,
+            [this](FalloutScript::SaveWriter& out) {
+                FalloutScript::BodyPoses poses = mBodyPoses;
+                for (auto& [actor, pose] : OFBase::Environment::get().getWorld()->ragdollPoses())
+                    if (const FalloutScript::FormId reference = scriptReferenceOf(actor);
+                        reference != 0 && reference != mPlayer)
+                        poses[reference] = std::move(pose);
+                FalloutScript::writeBodyPoses(poses, out);
+            },
+            [this](FalloutScript::SaveReader& in, std::uint32_t version) {
+                mBodyPoses = FalloutScript::readBodyPoses(in, version);
             });
         section(
             "terminals", 1,
