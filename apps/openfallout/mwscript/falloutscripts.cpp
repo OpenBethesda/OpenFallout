@@ -505,7 +505,14 @@ namespace OFScript
             return 0.0;
         });
         // V.A.T.S. is open while the screen of Lua says so
-        mInterpreter.setHandler("GetVATSMode", [this](FalloutScript::CallContext&) { return mVatsOpen ? 1.0 : 0.0; });
+        // 0x5A2590: the mode of V.A.T.S. (0x9C6C30): 1 while the player chooses, 4 while the attacks play. Its modes 2
+        // and 3 (a target, a part of it seen near) are one with 1 in the screen here.
+        mInterpreter.setHandler("GetVATSMode", [this](FalloutScript::CallContext&) {
+            if (!mVatsOpen)
+                return 0.0;
+            const std::lock_guard lock(mVatsValueMutex);
+            return mVatsValueMode == FalloutScript::VatsValue::Playback ? 4.0 : 1.0;
+        });
         FalloutScript::addActorValueCommands(mInterpreter, mActorValues, mActors, mProgress);
         FalloutScript::addActorTraitCommands(mInterpreter, *this);
         FalloutScript::addDialogueCommands(mInterpreter, mDialogue);
@@ -1069,6 +1076,7 @@ namespace OFScript
         mOpenStates.clear();
         mDoorsWithoutCollision.clear();
         mItemHolders.clear();
+        mAttachedCells.clear();
         mActorValues.clear();
         mLimbs.clear();
         resetDamage();
@@ -1143,7 +1151,7 @@ namespace OFScript
             mLockExperienceGiven.clear();
             mLockBreaks.clear();
             mTerminal.reset();
-            mTerminalLockouts.clear();
+            mTerminalStates.clear();
             mHackGate = 0;
             mReactivate.reset();
             mDiscoveryTimer = 0;
@@ -1375,6 +1383,7 @@ namespace OFScript
         updateDamage(frametime);
         updateSpawn();
         updateProgress(frametime);
+        runAttachedCells();
         // The order of a frame (0x86E650): the characters, the quests, then the objects of the cells
         runScripts(actorScriptOrder(withCarriers(mObjects.updating())), FalloutScript::BlockType::GameMode, {}, false);
         mQuests.update(frametime);
@@ -1467,6 +1476,7 @@ namespace OFScript
             Log(Debug::Info) << "Trigger volumes: " << (mTriggerShapes.size() - volumesBefore) << " in a loaded cell, "
                              << mTriggerShapes.size() << " in all";
         listScripts(cell);
+        mAttachedCells.push_back(cell.getCell()->getId());
         spawnCellLoaded(cell);
     }
 
@@ -1532,6 +1542,26 @@ namespace OFScript
             if (reference != mPlayer)
                 runScripts({ mPlayer }, blockType, filter, false);
             return;
+        }
+    }
+
+    void FalloutScripts::runAttachedCells()
+    {
+        const std::vector<ESM::RefId> cells = std::exchange(mAttachedCells, {});
+        for (const ESM::RefId& cell : cells)
+        {
+            std::vector<FalloutScript::FormId> inside;
+            for (const FalloutScript::FormId reference : cellScriptOrder(withCarriers(mObjects.updating())))
+            {
+                const auto object = mReferences.find(reference);
+                if (reference != mPlayer && object != mReferences.end() && object->second.isInCell()
+                    && object->second.getCell()->getCell()->getId() == cell)
+                    inside.push_back(reference);
+            }
+            for (const FalloutScript::FormId reference : inside)
+                if (const bool carried = runCarried(reference, FalloutScript::BlockType::GameMode, {});
+                    mObjects.update({ reference }, true) || carried)
+                    break;
         }
     }
 
@@ -7731,10 +7761,10 @@ namespace OFScript
         }
         const OFWorld::Ptr moved = world->moveObject(ptr, destination, where.mPosition);
         world->rotateObject(moved, where.mAngle, OFBase::RotationFlag_none);
-        if ((move.mParts & Move::Cell) != 0 && cls.isActor())
+        if ((move.mParts & Move::Cell) != 0 && isActor(reference))
             mPlaced.insert(reference);
         // NV 0x5CCECA: an actor that MoveToMarker moved fades in where it arrives
-        if (move.mFadeIn && cls.isActor())
+        if (move.mFadeIn && isActor(reference))
             OFBase::Environment::get().getMechanicsManager()->fadeInFallout(moved);
         // As the teleport of Lua does: the place a door is moved to is the one it opens and closes from
         if (cls.isDoor())

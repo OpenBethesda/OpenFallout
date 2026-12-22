@@ -43,12 +43,22 @@ namespace
         EXPECT_EQ(falloutAnimationFolder(sFirstPersonSkeleton), "meshes/characters/_1stperson/");
     }
 
-    TEST(OpenFalloutRenderFalloutFirstPersonPart, isInTheSlotOfAHand)
+    TEST(OpenFalloutRenderFalloutFirstPersonPart, isTheBodyTheHandsTheWeaponOrThePipBoy)
     {
-        EXPECT_TRUE(falloutIsFirstPersonPart(3));
-        EXPECT_TRUE(falloutIsFirstPersonPart(4));
-        EXPECT_FALSE(falloutIsFirstPersonPart(2));
-        EXPECT_FALSE(falloutIsFirstPersonPart(-1));
+        for (int slot = -1; slot < 20; ++slot)
+            EXPECT_EQ(falloutIsFirstPersonPart(slot), slot >= 2 && slot <= 6) << slot;
+    }
+
+    TEST(OpenFalloutRenderFalloutKeepsShape, leavesTheArmsInTheFirstPersonAndOneKindOfPipBoySleeve)
+    {
+        EXPECT_FALSE(falloutKeepsShape("UpperBody:0", true, true));
+        EXPECT_TRUE(falloutKeepsShape("UpperBody:0", false, true));
+        EXPECT_TRUE(falloutKeepsShape("Arms:0", true, true));
+        EXPECT_TRUE(falloutKeepsShape("Arms_PipboyOn", true, true));
+        EXPECT_FALSE(falloutKeepsShape("Arms_PipboyOff", true, true));
+        EXPECT_FALSE(falloutKeepsShape("Arms_PipboyOn", false, false));
+        EXPECT_TRUE(falloutKeepsShape("Arms_PipboyOff", false, false));
+        EXPECT_TRUE(falloutKeepsShape("", true, false));
     }
 
     struct OpenFalloutRenderChooseFalloutIdle : Test

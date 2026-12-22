@@ -1325,6 +1325,30 @@ namespace OFScript
                 mOpenedByOwner = std::move(cells);
             });
         section(
+            "terminals", 1,
+            [this](FalloutScript::SaveWriter& out) {
+                const std::lock_guard lock(mInteractionMutex);
+                out.count(mTerminalStates.size());
+                for (const auto& [reference, state] : mTerminalStates)
+                {
+                    out.form(reference);
+                    out.u8(state);
+                }
+            },
+            [this](FalloutScript::SaveReader& in, std::uint32_t) {
+                std::map<FalloutScript::FormId, std::uint8_t> states;
+                const std::size_t count = in.count(5);
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    const std::optional<FalloutScript::FormId> reference = in.form();
+                    const std::uint8_t state = in.u8();
+                    if (reference)
+                        states[*reference] = state;
+                }
+                const std::lock_guard lock(mInteractionMutex);
+                mTerminalStates = std::move(states);
+            });
+        section(
             "characters", 1, [this](FalloutScript::SaveWriter& out) { Access::writeCharacters(*this, out); },
             [this](
                 FalloutScript::SaveReader& in, std::uint32_t version) { Access::readCharacters(*this, in, version); });

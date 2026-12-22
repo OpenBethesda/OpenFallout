@@ -54,7 +54,15 @@ namespace OFRender
 
     bool falloutIsFirstPersonPart(int slot)
     {
-        return slot == 3 || slot == 4;
+        return slot >= 2 && slot <= 6;
+    }
+
+    bool falloutKeepsShape(std::string_view name, bool firstPerson, bool pipBoy)
+    {
+        const std::string lower = Misc::StringUtils::lowerCase(name);
+        if (firstPerson && lower.starts_with("upperbody"))
+            return false;
+        return lower.find(pipBoy ? "pipboyoff" : "pipboyon") == std::string::npos;
     }
 
     std::string chooseFalloutIdle(std::string_view folder, const std::vector<std::string>& files)

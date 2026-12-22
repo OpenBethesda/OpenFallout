@@ -23,9 +23,14 @@ namespace OFRender
     /// suffix is given back as it is.
     std::string falloutFirstPersonModel(std::string_view model);
 
-    /// Whether what is in a biped slot is one that the first person sees: the hands of the race, or the gloves in their
-    /// place. The rest of the body stays behind the player's eyes.
+    /// Whether what is in a biped slot is one that the first person sees: 2 to 6, the body, the hands, the weapon and
+    /// the Pip-Boy (NV 0x4AC1E0)
     bool falloutIsFirstPersonPart(int slot);
+
+    /// Whether a skinned shape of a worn or bare part is kept, by its name (NV 0x4AD4A0): the first person has no
+    /// `UpperBody` shapes, which leaves the arms, and of the shapes with `PipBoyOn` and `PipBoyOff` in their name one
+    /// kind is there, as something is in the slot of the Pip-Boy or not
+    bool falloutKeepsShape(std::string_view name, bool firstPerson, bool pipBoy);
 
     /// The animation a character plays when it stands, chosen among the paths of the files in the folder of its
     /// skeleton (lower case, as the virtual file system lists them, files of folders below that one included): the file

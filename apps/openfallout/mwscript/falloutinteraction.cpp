@@ -1055,6 +1055,28 @@ namespace OFScript
 
     // ---- Terminals ----
 
+    FalloutScripts::TerminalAccess FalloutScripts::terminalAccess(
+        FalloutScript::FormId reference, const ESM4::Terminal& record)
+    {
+        if (!record.mPasswordNote.isZeroOrUnset() && mActors.itemCount(mPlayer, record.mPasswordNote.toUint32()) > 0)
+            return TerminalAccess::Password;
+        std::uint8_t state = 0;
+        {
+            const std::lock_guard lock(mInteractionMutex);
+            if (const auto found = mTerminalStates.find(reference); found != mTerminalStates.end())
+                state = found->second;
+        }
+        if ((state & 0x80) != 0 || !mReferenceState.isLocked(reference))
+            return TerminalAccess::Open;
+        // 0x501990: the second try is for a perk (the entry point 20). A terminal of difficulty 5 (0x501A30: the one a
+        // script gave it, else that of its record) asks for a key
+        const int lockouts = state & 0x7F;
+        const bool again = mPerks.apply(FalloutScript::EntryPoint::ignoreLockedTerminal, mPlayer, 0.0) != 0.0;
+        if (mReferenceState.lockLevel(reference) == 5 || lockouts >= 2 || (lockouts == 1 && !again))
+            return TerminalAccess::Shut;
+        return TerminalAccess::Hack;
+    }
+
     bool FalloutScripts::openTerminal(const OFWorld::Ptr& object, const OFWorld::Ptr& actor)
     {
         if (object.isEmpty() || actor.isEmpty() || actor != OFBase::Environment::get().getWorld()->getPlayerPtr()
@@ -1069,35 +1091,23 @@ namespace OFScript
             return false;
 
         // A terminal is closed until it is hacked or its password is carried, unless its record says it is not
-        const bool closed = mReferenceState.isLocked(reference);
+        const TerminalAccess access = terminalAccess(reference, *record);
         const Interaction::Setting setting
             = [this](std::string_view name, double fallback) { return gameSettingOr(name, fallback); };
         TerminalState state;
         state.mReference = reference;
         state.mPath.push_back(base.toUint32());
-        state.mHackLevel = Interaction::hackLevel(
-            record->mDifficulty, (record->mTerminalFlags & 0x01) != 0, areaLevelOf(reference), setting);
+        state.mHackLevel = Interaction::hackLevel(mReferenceState.lockLevel(reference),
+            (record->mTerminalFlags & 0x01) != 0, areaLevelOf(reference), setting);
         state.mHackParity = static_cast<int>(base.toUint32() & 1);
-        if (closed && !record->mPasswordNote.isZeroOrUnset()
-            && mActors.itemCount(mPlayer, record->mPasswordNote.toUint32()) > 0)
+        if (access == TerminalAccess::Password)
         {
-            mReferenceState.unlock(reference);
-            tellPlayer("Password accepted.");
+            if (mReferenceState.isLocked(reference))
+                tellPlayer("Password accepted.");
         }
-        else if (closed)
+        else if (access != TerminalAccess::Open)
         {
-            int lockouts = 0;
-            {
-                const std::lock_guard lock(mInteractionMutex);
-                const auto found = mTerminalLockouts.find(reference);
-                if (found != mTerminalLockouts.end())
-                    lockouts = found->second;
-            }
-            // A terminal that locked the player out stays shut; once it is a second try for a perk that lets one
-            // (FalloutNV.exe 0x501990: the byte of the terminal, and the entry point 20 of the perks). A terminal of
-            // difficulty 5 asks for a key, and has no game of hacking (0x966c60 answers 2 for it too)
-            const bool again = mPerks.apply(FalloutScript::EntryPoint::ignoreLockedTerminal, mPlayer, 0.0) != 0.0;
-            if (record->mDifficulty > 4 || lockouts >= 2 || (lockouts == 1 && !again))
+            if (access == TerminalAccess::Shut)
                 state.mLockedOut = true;
             else
             {
@@ -1345,7 +1355,7 @@ namespace OFScript
         state.mSerial = ++mTerminalSerial;
         if (correct)
         {
-            mReferenceState.unlock(state.mReference);
+            mTerminalStates[state.mReference] |= 0x80; // 0x7671DF
             // A terminal that belongs to someone costs the karma of a theft (0x501310)
             if (mLaw)
                 mLaw->tamperedWith(state.mReference, true);
@@ -1360,7 +1370,9 @@ namespace OFScript
         else if (state.mPuzzle->lockedOut())
         {
             // The terminal is shut: the next visit finds it so (a second try only for a perk), and the screen closes
-            ++mTerminalLockouts[state.mReference];
+            // 0x7674E3
+            std::uint8_t& saved = mTerminalStates[state.mReference];
+            saved = static_cast<std::uint8_t>(saved + 1);
             state.mLockedOut = true;
         }
     }
@@ -2294,12 +2306,15 @@ namespace OFScript
             ESM::FormId base;
             return baseOf(reference, base) ? mStore.get<ESM4::Terminal>().search(base) : nullptr;
         };
-        // 0x59D010: 2 for a lock that is broken, also when it is open
+        // 0x59D010: 2 for a lock that is broken, also when it is open, and for a terminal that is shut for the player.
+        // One that was hacked is locked still.
         mInterpreter.setHandler("GetLocked", [this, terminalOf](FalloutScript::CallContext& call) {
             if (call.mReference == 0)
                 return 0.0;
-            if (terminalOf(call.mReference) != nullptr)
-                return mReferenceState.isLocked(call.mReference) ? 1.0 : 0.0;
+            if (const ESM4::Terminal* terminal = terminalOf(call.mReference))
+                return terminalAccess(call.mReference, *terminal) == TerminalAccess::Shut ? 2.0
+                    : mReferenceState.isLocked(call.mReference)                           ? 1.0
+                                                                                          : 0.0;
             const FalloutScript::FormId lockRef = lockReferenceOf(call.mReference);
             if (lockRef == 0)
                 return 0.0;
@@ -2340,6 +2355,9 @@ namespace OFScript
             if (terminalOf(call.mReference) != nullptr)
             {
                 mReferenceState.lock(call.mReference, std::clamp(level, 0, 5));
+                const std::lock_guard lock(mInteractionMutex);
+                if (const auto found = mTerminalStates.find(call.mReference); found != mTerminalStates.end())
+                    found->second &= 0x7F; // 0x5CC066
                 return 0.0;
             }
             const FalloutScript::FormId lockRef = lockReferenceOf(call.mReference);
@@ -2354,7 +2372,11 @@ namespace OFScript
             if (call.mReference == 0)
                 return 0.0;
             if (terminalOf(call.mReference) != nullptr)
+            {
                 mReferenceState.unlock(call.mReference);
+                const std::lock_guard lock(mInteractionMutex);
+                mTerminalStates.erase(call.mReference); // 0x5CC1FD
+            }
             else if (lockReferenceOf(call.mReference) != 0)
             {
                 unlockDoor(call.mReference);

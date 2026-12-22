@@ -139,6 +139,7 @@ namespace ESM4
     struct Reference;
     struct IdleAnimation;
     struct Weapon;
+    struct Terminal;
 }
 
 namespace FalloutScript
@@ -3471,6 +3472,9 @@ namespace OFScript
         /// the world is the last.
         void runScripts(const std::vector<FalloutScript::FormId>& order, std::uint16_t blockType,
             const FalloutScript::BlockFilter& filter, bool stops);
+        /// A cell that is attached runs the scripts of its objects once by itself (0x54BD0B), before those of the frame
+        void runAttachedCells();
+        std::vector<ESM::RefId> mAttachedCells;
         /// The scripts of the copies that the holder carries (0x4D2480); whether one stirred the world
         bool runCarried(
             FalloutScript::FormId holder, std::uint16_t blockType, const FalloutScript::BlockFilter& filter);
@@ -3697,10 +3701,21 @@ namespace OFScript
         std::optional<FalloutScript::Hacking::Dictionary> mHackingDictionary;
         std::optional<TerminalState> mTerminal;
         int mTerminalSerial = 0;
-        /// How many times each terminal locked the player out (the low 7 bits of the byte the executable keeps for it:
-        /// 1 is a second try for a perk, 2 or more is shut until a script opens it). Not saved yet. Under
-        /// mInteractionMutex.
-        std::unordered_map<FalloutScript::FormId, int> mTerminalLockouts;
+        /// The byte the executable keeps for each terminal (extra 0x50, 0x41BF50): the bit 0x80 is a terminal that was
+        /// hacked (0x501870), the low 7 count how often it locked the player out (0x501990: 1 is a second try for a
+        /// perk, 2 or more is shut until a script opens it). Hacking does not unlock it: GetLocked answers as before.
+        /// Under mInteractionMutex.
+        std::map<FalloutScript::FormId, std::uint8_t> mTerminalStates;
+        /// What a terminal is for the player (0x966C60)
+        enum class TerminalAccess
+        {
+            Password,
+            Open,
+            Shut,
+            Hack
+        };
+        /// mInteractionMutex not held
+        TerminalAccess terminalAccess(FalloutScript::FormId reference, const ESM4::Terminal& record);
         /// The seconds that are left before a board can be laid out again, counted down in every frame
         double mHackGate = 0;
         /// Closes the screen of the terminal and keeps what is left of its lockout; mInteractionMutex held

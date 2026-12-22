@@ -37,6 +37,45 @@
 
 namespace OFRender
 {
+    namespace
+    {
+        /// Takes the shapes out of a part that falloutKeepsShape does not keep
+        class DropShapes : public osg::NodeVisitor
+        {
+        public:
+            DropShapes(bool firstPerson, bool pipBoy)
+                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+                , mFirstPerson(firstPerson)
+                , mPipBoy(pipBoy)
+            {
+            }
+
+            void apply(osg::Node& node) override
+            {
+                if (!falloutKeepsShape(node.getName(), mFirstPerson, mPipBoy))
+                    mDropped.push_back(&node);
+                else
+                    traverse(node);
+            }
+
+            void trim(osg::Node& part)
+            {
+                traverse(part);
+                for (const osg::ref_ptr<osg::Node>& node : mDropped)
+                {
+                    const osg::Node::ParentList parents = node->getParents();
+                    for (osg::Group* parent : parents)
+                        parent->removeChild(node);
+                }
+            }
+
+        private:
+            bool mFirstPerson;
+            bool mPipBoy;
+            std::vector<osg::ref_ptr<osg::Node>> mDropped;
+        };
+    }
+
     ESM4NpcAnimation::ESM4NpcAnimation(const OFWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode,
         Resource::ResourceSystem* resourceSystem, bool firstPerson)
         : FalloutActorAnimation(ptr, std::move(parentNode), resourceSystem)
@@ -383,20 +422,11 @@ namespace OFRender
             images.mHairColour = osg::Vec3f(
                 traits.mHairColour.red / 255.f, traits.mHairColour.green / 255.f, traits.mHairColour.blue / 255.f);
 
-        // A piece whose own model has the hands (a slot that it empties) is not drawn in the first person: the hand of
-        // the race is there in its place
         OFClass::FalloutNpcParts shown = parts;
+        const bool pipBoy = std::ranges::find(shown.mParts, 6, &OFClass::FalloutNpcPart::mSlot) != shown.mParts.end();
         if (mFirstPerson)
-        {
             std::erase_if(shown.mParts,
                 [](const OFClass::FalloutNpcPart& part) { return !falloutIsFirstPersonPart(part.mSlot); });
-            const OFClass::FalloutNpcParts bare = OFClass::falloutNpcParts(*race, isFemale, nullptr, {}, {});
-            for (const OFClass::FalloutNpcPart& hand : bare.mParts)
-                if (hand.mKind == OFClass::FalloutPartKind::Hand
-                    && std::ranges::find(shown.mParts, hand.mSlot, &OFClass::FalloutNpcPart::mSlot)
-                        == shown.mParts.end())
-                    shown.mParts.push_back(hand);
-        }
         std::size_t inserted = 0;
         std::size_t missing = 0;
         std::size_t morphed = 0;
@@ -425,6 +455,7 @@ namespace OFRender
             }
             ++inserted;
             mFalloutParts.push_back(part);
+            DropShapes(mFirstPerson, pipBoy).trim(*part);
             const FalloutPartLook look = shapeFalloutPart(*part, npcPart, symmetric, asymmetric, images);
             morphed += look.mMorphed;
             switch (npcPart.mKind)

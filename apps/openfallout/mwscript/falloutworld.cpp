@@ -31,6 +31,7 @@
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwmechanics/falloutpackages.hpp"
 #include "../mwrender/camera.hpp"
 #include "../mwworld/cell.hpp"
 #include "../mwworld/cellstore.hpp"
@@ -213,10 +214,11 @@ namespace OFScript
             return poseOf(ptr.getRefData().getPosition());
         }
 
-        /// IsInDangerousWater (eval 0x5A36B0): an actor that is in water (the flag at +0x14C of the actor) whose water type
-        /// (the one of its cell, else that of its worldspace) has the first bit of its flags, "causes damage" (0x580060,
-        /// the byte at +0x71 of the water record, FNAM). The place of the actor stands for the flag: its feet are below
-        /// the water level of its cell. The water type the executable falls back on (0x11CA53C) is not looked for.
+        /// IsInDangerousWater (eval 0x5A36B0): an actor that is in water (the flag at +0x14C of the actor) whose water
+        /// type (the one of its cell, else that of its worldspace) has the first bit of its flags, "causes damage"
+        /// (0x580060, the byte at +0x71 of the water record, FNAM). The place of the actor stands for the flag: its
+        /// feet are below the water level of its cell. With no type the water is the form 0x18 of the first plugin
+        /// (0x11CA53C, 0x46ABB6).
         bool inDangerousWater(FalloutScript::FormId actor) override
         {
             if (!onMainThread())
@@ -242,6 +244,8 @@ namespace OFScript
                 if (worldspace != nullptr)
                     water = worldspace->mWater;
             }
+            if (water.isZeroOrUnset())
+                water = ESM::FormId{ 0x18, OFMechanics::falloutFirstPlugin(world->getContentFiles()) };
             const ESM4::Water* record = water.isZeroOrUnset() ? nullptr : mHost.mStore.get<ESM4::Water>().search(water);
             return record != nullptr && (record->mWaterFlags & 0x01) != 0;
         }
