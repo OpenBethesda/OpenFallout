@@ -518,6 +518,14 @@ namespace FalloutScript
         return true;
     }
 
+    void Chargen::setClassTags(const std::array<std::int32_t, 4>& places)
+    {
+        const std::lock_guard lock(mMutex);
+        mTagSlots.clear();
+        for (const std::int32_t skill : places)
+            mTagSlots.push_back(isSkill(skill) ? skill : 0);
+    }
+
     bool Chargen::hasTrait(FormId trait) const
     {
         const std::lock_guard lock(mMutex);

@@ -58,12 +58,15 @@ void ESM4::Class::load(ESM4::Reader& reader)
                 break;
             case ESM::fourCC("DATA"):
             {
-                // The DATA of Fallout 3 and New Vegas is 28 bytes: four tag skills (4 bytes each, -1 for none), the flags (4
-                // bytes: 1 playable, 2 guard), the services and the trainer. The executable keeps the flags at +0x54 of the
-                // class, which is the 16th byte of DATA (Fallout3.exe 0x54D490 tests bit 1 of it for IsGuard). The files of
-                // the other games are laid out another way and keep their data unread
-                constexpr std::uint32_t flagsOffset = 16;
-                std::uint8_t data[flagsOffset + sizeof(mFo3Flags)] = {};
+                // The DATA of Fallout 3 and New Vegas is 28 bytes: four tag skills (4 bytes each, -1 for none), the
+                // flags (4 bytes: 1 playable, 2 guard), the services and the trainer. The executable keeps the flags at
+                // +0x54 of the class, which is the 16th byte of DATA (Fallout3.exe 0x54D490 tests bit 1 of it for
+                // IsGuard). The files of the other games are laid out another way and keep their data unread The old
+                // DATA of 24 bytes has three tag skills, so the flags come 4 bytes sooner (FalloutNV.exe 0x5F6B1A,
+                // 0x5F6B91-0x5F6BD7)
+                const std::uint32_t tagSkills = subHdr.dataSize == 24 ? 3 : 4;
+                const std::uint32_t flagsOffset = tagSkills * sizeof(std::int32_t);
+                std::uint8_t data[4 * sizeof(std::int32_t) + sizeof(mFo3Flags)] = {};
                 const std::uint32_t size = std::min<std::uint32_t>(subHdr.dataSize, sizeof(data));
                 if (size == 0 || !reader.get(data, size))
                 {
@@ -72,8 +75,11 @@ void ESM4::Class::load(ESM4::Reader& reader)
                 }
                 if (subHdr.dataSize > size)
                     reader.skipSubRecordData(subHdr.dataSize - size);
-                if (size >= sizeof(data))
+                if (size >= flagsOffset + sizeof(mFo3Flags))
+                {
                     std::memcpy(&mFo3Flags, data + flagsOffset, sizeof(mFo3Flags));
+                    std::memcpy(mTagSkills.data(), data, tagSkills * sizeof(std::int32_t));
+                }
                 break;
             }
             case ESM::fourCC("ATTR"):

@@ -380,6 +380,16 @@ namespace
         EXPECT_FALSE(chargen.tagged(0));
     }
 
+    TEST(FalloutScriptChargenTest, a_new_game_starts_with_the_tags_of_the_class_in_their_places)
+    {
+        Chargen chargen;
+        chargen.setClassTags({ 41, -1, 38, 7 });
+        EXPECT_THAT(chargen.tags(), ElementsAre(38, 41));
+        // the place without a skill is free, the others are written over
+        EXPECT_TRUE(chargen.setTagSlot(0, 40));
+        EXPECT_THAT(chargen.tags(), ElementsAre(38, 40));
+    }
+
     TEST(FalloutScriptChargenTest, a_screen_of_special_is_not_done_while_more_points_are_given_than_it_has)
     {
         Chargen chargen;

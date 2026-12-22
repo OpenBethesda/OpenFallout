@@ -201,6 +201,10 @@ namespace FalloutScript
         /// the games fill them one after the other. The skill leaves the place it had; false, and nothing changed,
         /// for a place that is none or a number that is no skill of the game.
         bool setTagSlot(int slot, int skill);
+        /// A new game starts with the tags of the player's class, place by place (its CLAS DATA, read by
+        /// IsPlayerTagSkill through 0x884350 and 0x5A5F40): a number that is no skill of the game leaves its place
+        /// empty
+        void setClassTags(const std::array<std::int32_t, 4>& places);
 
         bool hasTrait(FormId trait) const;
         std::vector<FormId> traits() const;
