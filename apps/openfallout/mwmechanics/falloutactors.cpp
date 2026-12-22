@@ -515,6 +515,12 @@ namespace OFMechanics
             const std::map<const OFWorld::LiveCellRefBase*, OFWorld::Ptr>* mUnminded = nullptr;
         };
 
+        /// Whether the form is the one that the games know by its number in their first plugin
+        bool isFixedForm(ESM::FormId form, std::uint32_t number, const Frame& frame)
+        {
+            return form.mIndex == number && form.mContentFile == falloutFirstPlugin(frame.mWorld.getContentFiles());
+        }
+
         const std::vector<const ESM4::AIPackage*>& packagesOf(const OFWorld::Ptr& ptr)
         {
             if (ptr.getType() == ESM4::Creature::sRecordId)
@@ -1581,8 +1587,8 @@ namespace OFMechanics
             else if (type == ESM4::Furniture::sRecordId)
                 target.mKind = Kind::Furniture;
             else if (type == ESM4::Static::sRecordId
-                && (ref.get<ESM4::Static>()->mBase->mId == ESM::FormId::fromUint32(0x34)
-                    || ref.get<ESM4::Static>()->mBase->mId == ESM::FormId::fromUint32(0x3B)))
+                && (isFixedForm(ref.get<ESM4::Static>()->mBase->mId, 0x34, frame)
+                    || isFixedForm(ref.get<ESM4::Static>()->mBase->mId, 0x3B, frame)))
                 target.mKind = Kind::Marker; // 0x11CA248, 0x11CA244 (0x46B63F, 0x46B53A)
             else
             {
@@ -3703,7 +3709,7 @@ namespace OFMechanics
                         const OFWorld::Ptr target = OFBase::Environment::get().getWorldModel()->getPtr(
                             ESM::FormId::fromUint32(package->mLocation.location));
                         if (!target.isEmpty() && target.getType() == ESM4::Static::sRecordId
-                            && target.get<ESM4::Static>()->mBase->mId == ESM::FormId::fromUint32(0x34))
+                            && isFixedForm(target.get<ESM4::Static>()->mBase->mId, 0x34, frame))
                         {
                             FalloutGoal goal;
                             bool hasFacing = false;

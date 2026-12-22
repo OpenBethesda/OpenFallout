@@ -44,6 +44,9 @@ namespace OFPhysics
         PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld, OFRender::DebugDrawer* debugDrawer);
         ~PhysicsTaskScheduler();
 
+        /// Waits until no worker runs a simulation
+        void waitForWorkers();
+
         /// @brief move actors taking into account desired movements and collisions
         /// @param numSteps how much simulation step to run
         /// @param timeAccum accumulated time from previous run to interpolate movements
@@ -94,7 +97,6 @@ namespace OFPhysics
         void afterPostStep();
         void afterPostSim();
         void syncWithMainThread();
-        void waitForWorkers();
         void prepareWork(float& timeAccum, std::vector<Simulation>& simulations, osg::Timer_t frameStart,
             unsigned int frameNumber, osg::Stats& stats);
 

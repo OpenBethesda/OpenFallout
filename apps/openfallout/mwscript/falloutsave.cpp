@@ -1190,11 +1190,11 @@ namespace OFScript
         section(
             "grab", 1,
             [this](FalloutScript::SaveWriter& out) {
-                out.u32(mGrabbedRef);
+                out.form(mGrabbedRef);
                 out.f32(mGrabDistance);
             },
             [this](FalloutScript::SaveReader& in, std::uint32_t) {
-                mGrabbedRef = in.u32();
+                mGrabbedRef = in.form().value_or(0);
                 mGrabDistance = in.f32();
                 mGrabLoaded = mGrabbedRef != 0;
             });

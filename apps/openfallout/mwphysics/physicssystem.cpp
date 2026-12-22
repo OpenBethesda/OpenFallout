@@ -817,7 +817,11 @@ namespace OFPhysics
         mTimeAccum += dt;
 
         if (!skipSimulation && dt > 0.f && !mRagdolls.empty())
+        {
+            // The ragdoll world reads the shapes of the objects around it, which a worker can still be scaling
+            mTaskScheduler->waitForWorkers();
             stepRagdolls(dt);
+        }
 
         if (skipSimulation)
             mTaskScheduler->resetSimulation(mActors);
@@ -1046,6 +1050,8 @@ namespace OFPhysics
                 other = manifold.getBody1();
             else if (manifold.getBody1() == &body)
                 other = manifold.getBody0();
+            if (other == nullptr)
+                continue; // a contact of two other bodies
             if (const btRigidBody* touched = btRigidBody::upcast(other);
                 touched != nullptr && touched->getInvMass() > 0)
                 hold.mHeaviestTouched = std::max(hold.mHeaviestTouched, static_cast<float>(1 / touched->getInvMass()));
@@ -1141,6 +1147,10 @@ namespace OFPhysics
             mTaskScheduler->forEachOverlap(min - margin, max + margin, [&](const btCollisionObject& object) {
                 const int group = object.getBroadphaseHandle()->m_collisionFilterGroup;
                 if ((group & solid) == 0 || !seen.insert(&object).second)
+                    return;
+                // the controller of a dead character that has no bodies is in nobody's way
+                if (group == CollisionType_Actor
+                    && (object.getBroadphaseHandle()->m_collisionFilterMask & CollisionType_Actor) == 0)
                     return;
                 // the static collision of an object whose bodies Havok moves is not copied either
                 if ((group & (CollisionType_Actor | CollisionType_World | CollisionType_Door)) != 0)

@@ -60,6 +60,15 @@ namespace
         EXPECT_NEAR(lying.mHeight, 2 * 76.1823, 1e-9);
     }
 
+    TEST(FalloutScriptCharacterBodyTest, the_legs_of_the_smallest_body_have_a_radius_still)
+    {
+        const Body tiny = body(deathclaw, 0.01);
+        ASSERT_EQ(tiny.mKind, Kind::LyingWithLegs);
+        for (const Capsule& capsule : tiny.mCapsules)
+            EXPECT_GT(capsule.mRadius, 0);
+        EXPECT_GT(tiny.mStepHeight, 0);
+    }
+
     TEST(FalloutScriptCharacterBodyTest, a_body_longer_across_lies_along_x_with_the_legs_still_off_y)
     {
         const Body lying = body(Bound{ {}, { 60, 20, 30 } }, 1);

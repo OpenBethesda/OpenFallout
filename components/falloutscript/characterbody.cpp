@@ -79,12 +79,14 @@ namespace FalloutScript::CharacterBody
         {
             result.mKind = Kind::LyingWithLegs;
             const double d = m - r;
+            // (the unit it takes off is not scaled: a body of a hundredth of its size would have less than none)
+            const double legs = std::max(d - 1, 0.1);
             result.mCapsules.push_back({ shifted(a, 0, 0, 2 * d + r), shifted(b, 0, 0, 2 * d + r), r });
-            result.mCapsules.push_back({ shifted(a, 0, -8, d + 1), shifted(a, 0, -8, d - 1), d - 1 });
-            result.mCapsules.push_back({ shifted(b, 0, 8, d + 1), shifted(b, 0, 8, d - 1), d - 1 });
+            result.mCapsules.push_back({ shifted(a, 0, -8, d + 1), shifted(a, 0, -8, d - 1), legs });
+            result.mCapsules.push_back({ shifted(b, 0, 8, d + 1), shifted(b, 0, 8, d - 1), legs });
             result.mHeight = 2 * m;
             // the legs touch the ground: the middle of their lower balls
-            result.mStepHeight = d - 1;
+            result.mStepHeight = legs;
         }
         double halfWidth = 0;
         double halfLength = 0;
