@@ -44,6 +44,7 @@ file(GLOB UNITTEST_SRC_FILES
     mwrender/testwaterlook.cpp
 
     mwscript/testactorvaluetext.cpp
+    mwscript/testcharactertype.cpp
     mwscript/testgameoptions.cpp
 
     mwsound/testfalloutsound.cpp

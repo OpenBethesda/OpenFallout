@@ -1,3 +1,4 @@
+#include "charactertype.hpp"
 #include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
@@ -72,12 +73,6 @@ namespace OFScript
 
         /// The farthest the camera ray of the reticle commands goes (the executable's limit, 50000 units)
         constexpr float maxReticleRange = 50000.f;
-
-        bool isCharacterOrCreature(const OFWorld::Ptr& ptr)
-        {
-            return !ptr.isEmpty()
-                && (ptr.getType() == ESM4::Npc::sRecordId || ptr.getType() == ESM4::Creature::sRecordId);
-        }
 
         /// The 3D of the reference, read only: these run on the Lua worker too, where the other getAnimation would take
         /// a paged static out of its page and change the scene during the traversal. shortcut: a paged static answers
