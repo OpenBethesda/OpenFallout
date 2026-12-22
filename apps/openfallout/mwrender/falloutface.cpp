@@ -503,10 +503,15 @@ namespace OFRender
         return tint.mChanged;
     }
 
-    std::size_t chooseHairShape(osg::Node& part, bool hat)
+    std::size_t chooseHairShape(osg::Node& part, bool hat, bool covered)
     {
         CollectHairShapes collect;
         part.accept(collect);
+        if (covered && collect.mHat.empty())
+        {
+            part.setNodeMask(0);
+            return 1;
+        }
         if (collect.mHat.empty() || collect.mNoHat.empty())
             return 0;
         std::size_t removed = 0;

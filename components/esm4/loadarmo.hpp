@@ -189,6 +189,7 @@ namespace ESM4
         ESM::FormId mEnchantment;
 
         std::vector<ESM::FormId> mAddOns; // TES5 ARMA
+        ESM::FormId mBipedModels; // BIPL, the list (FLST) of its add-on parts (ARMA; NV item+0x164)
         Data mData;
 
         /// TNAM of New Vegas: the armor (an audio template, as `ArmorHeavyAudioTemplate`) whose sounds this one has when it

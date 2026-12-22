@@ -59,6 +59,15 @@ namespace
         EXPECT_EQ(addon.mBodyTemplate.type, 1u);
     }
 
+    TEST(ESM4ArmorAddonTest, readsTheBipedSlotsOfFallout3AndNewVegas)
+    {
+        const ESM4::ArmorAddon addon
+            = load(subRecord("BMDT", std::string("\x19\x04\0\0\x20\0\0\0", 8)) + zString("EDID", "Helmet"));
+        EXPECT_EQ(addon.mBodyTemplate.bodyPart, 0x419u);
+        EXPECT_EQ(addon.mBodyTemplate.flags, 0x20);
+        EXPECT_EQ(addon.mEditorId, "Helmet");
+    }
+
     TEST(ESM4ArmorAddonTest, readsTheBodyTemplateOfSkyrimWithTheTypeOnlyWhenThereIsOne)
     {
         std::string parts;

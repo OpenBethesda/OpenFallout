@@ -66,15 +66,20 @@ namespace OFClass
     }
 
     FalloutNpcParts falloutNpcParts(const ESM4::Race& race, bool isFemale, const ESM4::Hair* hair,
-        const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor, bool player)
+        const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor, bool player,
+        std::uint32_t addOnSlots)
     {
         // Which of the pieces show, and the parts of the body they cover
         const ESM4::WornPieces worn = ESM4::wornPieces(armor, isFemale);
         const std::uint32_t covered = worn.mCovered;
 
         FalloutNpcParts result;
-        // A hat, or a headband, that does not take the hair away shows the hair that fits under it
-        result.mHatOn = (covered & (ESM4::Armor::FO3_Hat | ESM4::Armor::FO3_Headband)) != 0;
+        // FalloutNV.exe 0x6062E0 (Fallout3.exe 0x556210): the head slot hides the whole head with its hair (0x606371),
+        // the hat slot changes the hair for the one that fits under a hat (0x6064BA), and the hair slot hides the hair
+        // but not that one (0x60646C). The headband slot is not asked about.
+        const std::uint32_t onHead = covered | addOnSlots;
+        result.mHatOn = (onHead & ESM4::Armor::FO3_Hat) != 0;
+        result.mHairCovered = (onHead & ESM4::Armor::FO3_Hair) != 0;
 
         // The slots of the head: what is worn there hangs on the head bone when its file does not say where it goes
         constexpr std::uint32_t headSlots = ESM4::Armor::FO3_Head | ESM4::Armor::FO3_Hair | ESM4::Armor::FO3_Headband
@@ -121,7 +126,7 @@ namespace OFClass
         // Then the head (0x441744: 0x4418B0 runs 0x43ED90 after the load, then 0x43FB80). Its parts go in the order of
         // 0x654720: those of the race but the eyes, the hair (0x655320), the eyes (0x6558B0), and the head parts of the
         // character, each followed by its extra parts (0x6144D8 to 0x614528)
-        const bool face = (covered & ESM4::Armor::FO3_Head) == 0;
+        const bool face = (onHead & ESM4::Armor::FO3_Head) == 0;
         const std::vector<ESM4::Race::BodyPart>& parts = isFemale ? race.mHeadPartsFemale : race.mHeadParts;
         // The parts of the head of the race are, in order, the head, the ears (a picture only), the mouth, the upper
         // and lower teeth, the tongue, and the left and right eye
@@ -140,7 +145,7 @@ namespace OFClass
             for (std::size_t i = 0; i < 8 && i < parts.size(); ++i)
                 if (!parts[i].mesh.empty() && !parts[i].texture.empty())
                     racePart(i);
-        if (hair != nullptr && !hair->mModel.empty() && (covered & ESM4::Armor::FO3_Hair) == 0)
+        if (face && hair != nullptr && !hair->mModel.empty() && (!result.mHairCovered || result.mHatOn))
             result.mParts.push_back(
                 { hair->mModel.getOriginal(), falloutTexturePath(hair->mIcon), FalloutPartKind::Hair, true });
         if (face && parts.size() >= 8 && !parts[6].mesh.empty() && !parts[7].mesh.empty())

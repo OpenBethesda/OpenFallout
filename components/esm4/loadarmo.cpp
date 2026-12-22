@@ -220,6 +220,9 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("REPL"): // the list of the things that mend it
                 reader.getFormId(mRepairList);
                 break;
+            case ESM::fourCC("BIPL"): // FO3, FONV
+                reader.getFormId(mBipedModels);
+                break;
             case ESM::fourCC("ETYP"):
                 if (subHdr.dataSize == sizeof(mEquipmentType))
                     reader.get(mEquipmentType);
@@ -273,7 +276,6 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("EAMT"):
             case ESM::fourCC("EITM"):
             case ESM::fourCC("VMAD"):
-            case ESM::fourCC("BIPL"): // FO3
             case ESM::fourCC("MODS"): // FO3
             case ESM::fourCC("MO3S"): // FO3
             case ESM::fourCC("BNAM"): // FONV

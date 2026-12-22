@@ -71,7 +71,8 @@ namespace OFClass
     struct FalloutNpcParts
     {
         std::vector<FalloutNpcPart> mParts;
-        bool mHatOn = false; ///< a worn piece takes the place of a hat or of a headband, so the hair is the short one
+        bool mHatOn = false; ///< a worn piece covers the hat slot, so the hair is the one that fits under a hat
+        bool mHairCovered = false; ///< a worn piece covers the hair slot: only the hair under a hat shows
     };
 
     /// A picture that a record names (the ICON of a race, hair or eyes: "Characters\\Male\\HeadHuman.dds") as a path of
@@ -85,9 +86,11 @@ namespace OFClass
     /// They are in the order FalloutNV.exe puts them on a character as its cell loads (Fallout 3 the same): the
     /// slots 0 to 19 (the race's body in 2 to 4), then the head (race parts, hair, eyes, head parts), then the pieces
     /// whose model has flag bit 0, unless `player`, which takes those with the other slots.
+    /// `addOnSlots` are the biped slots that the add-on parts (Armor::mBipedModels) of what is worn cover, which count
+    /// for what a head shows (0x4C8D7A).
     FalloutNpcParts falloutNpcParts(const ESM4::Race& race, bool isFemale, const ESM4::Hair* hair,
         const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor,
-        bool player = false);
+        bool player = false, std::uint32_t addOnSlots = 0);
 
     /// The model of the head of the race for the sex (the first part of the head, as opposed to the ears, mouth, teeth,
     /// tongue and eyes), as the race names it; empty when it names none. The face texture of a character belongs to it.

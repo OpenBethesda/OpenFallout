@@ -54,6 +54,7 @@ namespace OFRender
             osg::ref_ptr<osg::Image> mEyes;
             /// Whether the hair is the one that fits under a hat
             bool mHat = false;
+            bool mHairCovered = false;
             /// The colour of the hair, each channel from 0 to 1; not set when the character has none
             std::optional<osg::Vec3f> mHairColour;
         };

@@ -83,6 +83,16 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
                 reader.get(mBodyTemplate.unknown3); // probably padding
                 reader.get(mBodyTemplate.type);
                 break;
+            case ESM::fourCC("BMDT"): // FO3, FONV: the biped slots and the general flags
+                if (subHdr.dataSize == 8)
+                {
+                    reader.get(mBodyTemplate.bodyPart);
+                    reader.get(mBodyTemplate.flags);
+                    reader.skipSubRecordData(3);
+                }
+                else
+                    reader.skipSubRecordData();
+                break;
             case ESM::fourCC("BOD2"): // TES5+
                 reader.get(mBodyTemplate.bodyPart);
                 mBodyTemplate.flags = 0;
@@ -131,7 +141,6 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
             case ESM::fourCC("NAM2"): // txst formid male
             case ESM::fourCC("NAM3"): // txst formid female
             case ESM::fourCC("SNDD"): // footset sound formid
-            case ESM::fourCC("BMDT"): // FO3
             case ESM::fourCC("DATA"): // FO3
             case ESM::fourCC("ETYP"): // FO3
             case ESM::fourCC("FULL"): // FO3

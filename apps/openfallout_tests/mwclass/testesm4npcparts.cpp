@@ -184,17 +184,25 @@ namespace OFClass
             const ESM4::Hair hair = hairOf("hair\\bob.nif");
             const ESM4::HeadPart beard = headPartOf("hair\\beard.nif");
             const ESM4::Armor helmet = armorOf(ESM4::Armor::FO3_Head, "suit\\helmet.nif");
-            // the hair is the hair of a slot of its own: the helmet does not hide it unless it covers it too
+            // NV 0x606371: the hair is on the head that the helmet hides
             EXPECT_EQ(falloutNpcModels(race, false, &hair, { &beard }, { &helmet }),
-                (Models{ "suit\\helmet.nif", "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif",
-                    "hair\\bob.nif" }));
+                (Models{ "suit\\helmet.nif", "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif" }));
+            // an add-on part of a suit that covers the head does the same (0x4C8D7A)
+            const ESM4::Armor suit = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\stealth.nif");
+            const FalloutNpcParts inSuit
+                = falloutNpcParts(race, false, &hair, { &beard }, { &suit }, false, ESM4::Armor::FO3_Head);
+            EXPECT_EQ(std::count_if(inSuit.mParts.begin(), inSuit.mParts.end(),
+                          [](const FalloutNpcPart& part) {
+                              return part.mKind == FalloutPartKind::Hair || part.mKind == FalloutPartKind::Head;
+                          }),
+                0);
         }
 
         TEST(OFClassNpcPartsTest, aHatThatCoversTheHairTakesTheHairAway)
         {
             const ESM4::Race race = humanRace();
             const ESM4::Hair hair = hairOf("hair\\bob.nif");
-            const ESM4::Armor hat = armorOf(ESM4::Armor::FO3_Hat | ESM4::Armor::FO3_Hair, "suit\\hat.nif");
+            const ESM4::Armor hat = armorOf(ESM4::Armor::FO3_Hair, "suit\\hat.nif");
             const Models models = falloutNpcModels(race, false, &hair, {}, { &hat });
             EXPECT_EQ(std::count(models.begin(), models.end(), "hair\\bob.nif"), 0);
             EXPECT_EQ(std::count(models.begin(), models.end(), "male\\head.nif"), 1);
@@ -347,7 +355,7 @@ namespace OFClass
                 0);
         }
 
-        TEST(OFClassNpcPartsTest, aHatOrAHeadbandPutsTheHairUnderIt)
+        TEST(OFClassNpcPartsTest, aHatPutsTheHairUnderItAndAHeadbandDoesNot)
         {
             const ESM4::Race race = humanRace();
             const ESM4::Hair hair = hairOf("hair\\bob.nif");
@@ -364,13 +372,14 @@ namespace OFClass
             EXPECT_EQ(std::count_if(underCap.mParts.begin(), underCap.mParts.end(),
                           [](const FalloutNpcPart& part) { return part.mKind == FalloutPartKind::Hair; }),
                 1);
-            EXPECT_TRUE(falloutNpcParts(race, false, &hair, {}, { &band }).mHatOn);
-            // a helmet that covers the hair takes it away
+            EXPECT_FALSE(falloutNpcParts(race, false, &hair, {}, { &band }).mHatOn);
+            // one that covers the hair too shows the hair under it all the same, when the hair has one (NV 0x6064BA)
             const FalloutNpcParts underHelmet = falloutNpcParts(race, false, &hair, {}, { &helmet });
             EXPECT_TRUE(underHelmet.mHatOn);
+            EXPECT_TRUE(underHelmet.mHairCovered);
             EXPECT_EQ(std::count_if(underHelmet.mParts.begin(), underHelmet.mParts.end(),
                           [](const FalloutNpcPart& part) { return part.mKind == FalloutPartKind::Hair; }),
-                0);
+                1);
         }
 
         // The head parts of the test: the records by form ID, the way the store has them

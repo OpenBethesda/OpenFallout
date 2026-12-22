@@ -11,6 +11,7 @@
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadclot.hpp>
 #include <components/esm4/loadeyes.hpp>
+#include <components/esm4/loadflst.hpp>
 #include <components/esm4/loadhair.hpp>
 #include <components/esm4/loadhdpt.hpp>
 #include <components/esm4/loadnpc.hpp>
@@ -101,7 +102,7 @@ namespace OFRender
         std::string_view variant;
         if (kind == Kind::Hair)
         {
-            chooseHairShape(part, images.mHat);
+            chooseHairShape(part, images.mHat, images.mHairCovered);
             variant = images.mHat ? "hat" : "nohat";
         }
 
@@ -314,9 +315,17 @@ namespace OFRender
         if (eyes != nullptr)
             images.mEyes = loadFalloutImage(OFClass::falloutTexturePath(eyes->mIcon));
 
-        const OFClass::FalloutNpcParts parts = OFClass::falloutNpcParts(*race, isFemale, hair, headParts,
-            OFClass::ESM4Npc::getEquippedArmor(mPtr), mPtr == OFBase::Environment::get().getWorld()->getPlayerPtr());
+        const std::vector<const ESM4::Armor*>& armor = OFClass::ESM4Npc::getEquippedArmor(mPtr);
+        std::uint32_t addOnSlots = 0;
+        for (const ESM4::Armor* piece : armor)
+            if (const ESM4::FormIdList* list = store->get<ESM4::FormIdList>().search(piece->mBipedModels))
+                for (const ESM::FormId id : list->mObjects)
+                    if (const ESM4::ArmorAddon* part = store->get<ESM4::ArmorAddon>().search(id))
+                        addOnSlots |= part->mBodyTemplate.bodyPart;
+        const OFClass::FalloutNpcParts parts = OFClass::falloutNpcParts(*race, isFemale, hair, headParts, armor,
+            mPtr == OFBase::Environment::get().getWorld()->getPlayerPtr(), addOnSlots);
         images.mHat = parts.mHatOn;
+        images.mHairCovered = parts.mHairCovered;
         // What the armor adds to the sound of the steps: power armor has its own, other heavy armor the common one
         setArmorSoundKind(OFSound::armorSoundKind(mPtr));
         // A body with no texture of the editor gets its tone from the coefficients as the face does, from the .egt of

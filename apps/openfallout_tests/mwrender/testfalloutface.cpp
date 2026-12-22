@@ -515,6 +515,9 @@ namespace
         EXPECT_EQ(chooseHairShape(*beard, true), 0u);
         EXPECT_EQ(chooseHairShape(*beard, false), 0u);
         EXPECT_EQ(beard->getNumChildren(), 1u);
+        // with the hair slot covered it does not show, as it has no shape for under a hat
+        EXPECT_EQ(chooseHairShape(*beard, true, true), 1u);
+        EXPECT_EQ(beard->getNodeMask(), 0u);
 
         osg::ref_ptr<osg::Group> onlyHat = new osg::Group;
         osg::ref_ptr<osg::Group> hat = new osg::Group;
