@@ -16,6 +16,7 @@
 #include "interpreter.hpp"
 #include "playerprogress.hpp"
 #include "savestate.hpp"
+#include "teammatebarks.hpp"
 #include "vanillacommands.hpp"
 
 namespace FalloutScript
@@ -145,6 +146,9 @@ namespace FalloutScript
         /// Forgets everything, as for a new game
         void clear();
 
+        /// What the player's teammates call out
+        TeammateBarks& barks() { return mBarks; }
+
         /// The overrides of an actor (none: all off). Setting the last override off forgets the actor.
         ActorOverride overrideOf(FormId actor) const;
         void setOverride(FormId actor, const ActorOverride& state);
@@ -193,6 +197,7 @@ namespace FalloutScript
         std::vector<FormId> takeDisableQueue();
 
     private:
+        TeammateBarks mBarks;
         /// Sets one flag of the overrides of the actor, holding the lock for all of it
         void editOverride(FormId actor, bool ActorOverride::*flag, bool on);
 

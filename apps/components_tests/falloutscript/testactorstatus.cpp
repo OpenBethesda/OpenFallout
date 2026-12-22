@@ -888,4 +888,28 @@ namespace
                  OpIsRidingHorse, OpIsTorchOut, OpGetDisease })
             EXPECT_TRUE(run.mInterpreter.hasHandler(code)) << std::hex << code;
     }
+
+    TEST(FalloutScriptTeammateBarksTest, a_call_is_kept_back_by_its_own_time_and_by_one_that_matters_as_much)
+    {
+        using Kind = FalloutScript::TeammateBarks::Kind;
+        FalloutScript::TeammateBarks barks;
+        constexpr FalloutScript::FormId boone = 0x100;
+        EXPECT_TRUE(barks.call(boone, Kind::HealthHalf, 0));
+        EXPECT_TRUE(barks.call(boone, Kind::HealthQuarter, 1000)); // it matters more
+        EXPECT_FALSE(barks.call(boone, Kind::HealthHalf, 179999)); // three minutes
+        EXPECT_TRUE(barks.call(boone, Kind::HealthHalf, 180000));
+        EXPECT_FALSE(barks.call(boone, Kind::UsedDoctorBag, 181799)); // it matters less for 1.8 seconds
+        EXPECT_TRUE(barks.call(boone + 1, Kind::UsedDoctorBag, 181799));
+    }
+
+    TEST(FalloutScriptTeammateBarksTest, only_a_loss_of_health_down_to_half_or_a_quarter_calls)
+    {
+        using Kind = FalloutScript::TeammateBarks::Kind;
+        FalloutScript::TeammateBarks barks;
+        EXPECT_EQ(barks.healthCall(1, 40, 100), std::nullopt); // the first look
+        EXPECT_EQ(barks.healthCall(1, 45, 100), std::nullopt);
+        EXPECT_EQ(barks.healthCall(1, 26, 100), Kind::HealthHalf);
+        EXPECT_EQ(barks.healthCall(1, 26, 100), std::nullopt);
+        EXPECT_EQ(barks.healthCall(1, 25, 100), Kind::HealthQuarter);
+    }
 }

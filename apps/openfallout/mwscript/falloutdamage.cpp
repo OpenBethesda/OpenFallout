@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <random>
 #include <type_traits>
@@ -32,6 +33,7 @@
 #include <components/esm4/loadweap.hpp>
 #include <components/falloutscript/arguments.hpp>
 #include <components/falloutscript/hitreactions.hpp>
+#include <components/falloutscript/levelling.hpp>
 #include <components/falloutscript/worldrules.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -181,6 +183,24 @@ namespace OFScript
         mDestruction.setListener([this](FalloutScript::FormId reference, const FalloutScript::DestructionOutcome& outcome) {
             destructionChanged(reference, outcome);
         });
+        // KillActor pays the player for the kill it is told to be the killer of, before the death and whatever share of
+        // the damage the player did (0x5BE36A-0x5BE3F8; the death pays by its own rule on top, 0x89E6FE). Fallout 3's
+        // pays nothing (0x522030)
+        if (FalloutScript::Handler kill = mInterpreter.handlerOf("KillActor"); kill && isNewVegas())
+            mInterpreter.setHandler("KillActor", [this, kill](FalloutScript::CallContext& call) {
+                ESM::FormId base;
+                if (call.mReference != 0 && isActor(call.mReference) && mPlayer != 0
+                    && FalloutScript::formArgument(call, 0) == mPlayer && baseOf(call.mReference, base))
+                {
+                    ensureLevellingRules();
+                    int level = 1;
+                    levelOf(call.mReference, mProgress.level(), level);
+                    const bool creature = mStore.get<ESM4::Creature>().search(base) != nullptr;
+                    rewardExperience(
+                        FalloutScript::Levelling::killExperience(mProgress.rules(), creature, level, gameDifficulty()));
+                }
+                return kill(call);
+            });
         mDestruction.setRestoreListener([this](FalloutScript::FormId reference) { destructionRestored(reference); });
         // What scripts do with the items of the player is told on the head-up display for two seconds: "10 Stimpak(s)
         // added" with a gift box (AddItem 0x4824BF-0x48265B), "Stimpak removed" (RemoveItem 0x5B5160-0x5B52A7), "Vault
@@ -365,6 +385,26 @@ namespace OFScript
                 setDisabled(actor, true);
         mDestruction.update(frametime);
         mKnocks.advance(frametime);
+        // A teammate that lost health says how bad it is (0x898650). The other calls are made where they happen
+        if (!isNewVegas())
+            return;
+        const std::int64_t now
+            = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                  .count();
+        FalloutScript::TeammateBarks& barks = mActorStatus.barks();
+        for (const FalloutScript::FormId actor : mObjectState.teammates())
+        {
+            const auto kind = barks.healthCall(actor, mActorValues.current(actor, FalloutScript::ActorValue::health),
+                mActorValues.permanent(actor, FalloutScript::ActorValue::health));
+            if (!kind || mActors.isDead(actor) || !barks.call(actor, *kind, now))
+                continue;
+            const FalloutScript::FormId topic = [&] {
+                const std::lock_guard lock(mDialogueMutex);
+                return mDialogue.findTopic(std::string(FalloutScript::TeammateBarks::rule(*kind).mTopic));
+            }();
+            if (topic != 0)
+                sayTopic(actor, topic, mPlayer);
+        }
     }
 
     void FalloutScripts::noteDeathTime(FalloutScript::FormId actor)

@@ -135,6 +135,7 @@ namespace FalloutScript
 
     void ActorStatus::clear()
     {
+        mBarks.clear();
         const std::lock_guard lock(mMutex);
         mOverrides.clear();
         mActivity.clear();
