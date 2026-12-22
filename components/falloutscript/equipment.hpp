@@ -270,6 +270,7 @@ namespace FalloutScript
             FormId mActor = 0;
             FormId mItem = 0;
             bool mWorn = false;
+            std::uint32_t mScript = 0; // the number of the copy (ActorState::Stack)
         };
         /// The changes since this was last called (at most 1024 are kept), for the events of the items (OnEquip,
         /// OnUnequip), which the game raises when it is ready for scripts to run

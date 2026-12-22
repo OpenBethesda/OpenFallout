@@ -35,6 +35,8 @@ namespace FalloutScript
         const Script& script() const { return *mScript; }
         FormId owner() const { return mOwner; }
         bool forQuest() const { return mForQuest; }
+        /// The script goes on for another object, with its variables (an item that is dropped or picked up)
+        void setOwner(FormId owner) { mOwner = owner; }
 
         /// The value of a variable by its 1-based index, 0 for one the script does not have
         double variable(std::uint32_t index) const;

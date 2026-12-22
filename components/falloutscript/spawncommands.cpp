@@ -210,7 +210,16 @@ namespace FalloutScript
             const FormId holder = item != 0 ? world.holderOfItem(item) : 0;
             if (holder == 0)
                 return 0.0;
-            moveItem(actors, holder, formArgument(call, 0), item, 1);
+            const FormId to = formArgument(call, 0);
+            ActorState::Stack copy;
+            if (const std::uint32_t script = world.runningCopy();
+                script != 0 && actors.takeScriptCopy(holder, item, script, copy))
+            {
+                if (to != 0)
+                    actors.addOwned(to, item, 1, copy.mKey, copy.mOwner);
+            }
+            else if (script == 0)
+                moveItem(actors, holder, to, item, 1);
             return 0.0;
         });
         interpreter.setHandler("DropMe", [&actors, &world](CallContext& call) {
@@ -219,7 +228,13 @@ namespace FalloutScript
             if (holder == 0)
                 return 0.0;
             std::vector<ActorState::ConditionStack> stacks;
-            if (moveItem(actors, holder, 0, item, 1, &stacks) > 0)
+            ActorState::Stack copy;
+            if (const std::uint32_t script = world.runningCopy(); script != 0)
+            {
+                if (actors.takeScriptCopy(holder, item, script, copy))
+                    dropStacks(actors, world, holder, item, { { copyCondition(copy.mKey), 1, copyMods(copy.mKey) } });
+            }
+            else if (moveItem(actors, holder, 0, item, 1, &stacks) > 0)
                 dropStacks(actors, world, holder, item, stacks);
             return 0.0;
         });

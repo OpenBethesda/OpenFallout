@@ -75,6 +75,9 @@ namespace FalloutScript
             return 0;
         }
 
+        /// The number of the copy whose script runs (ActorState::Stack), 0 for none
+        virtual std::uint32_t runningCopy() { return 0; }
+
         /// The character or container that holds the item whose script runs; 0 for an item that lies in the world
         virtual FormId holderOfItem(FormId item)
         {

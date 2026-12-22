@@ -2762,6 +2762,7 @@ namespace OFScript
         // ActorRecords (#295): 0x55D310, a base of form type 0x1B, 0x2A or 0x2B (the one the leveled list gave)
         bool holdsItems(FalloutScript::FormId holder) override;
         bool hasQuestItemFlag(FalloutScript::FormId item) override;
+        bool hasScript(FalloutScript::FormId item) override { return itemScript(item) != 0; }
         bool isNonPlayable(FalloutScript::FormId item) override;
         bool isPlayer(FalloutScript::FormId reference) override { return reference == mPlayer; }
         // ItemRecords (#295): an actor (vfunc 0x100) with a process (0x8D8520), as hasProcess
@@ -3464,6 +3465,15 @@ namespace OFScript
         /// The references of `running` that are characters or creatures, in the order their scripts run: the High ones
         /// (0x978550 at 0x86E9FA), then the others, without the disabled ones, which are in no process list
         std::vector<FalloutScript::FormId> actorScriptOrder(const std::vector<FalloutScript::FormId>& running);
+        /// Those that run, with the loaded ones that carry items with scripts (0x5656D0)
+        std::vector<FalloutScript::FormId> withCarriers(std::vector<FalloutScript::FormId> running);
+        /// Runs the scripts of what each reference carries and then its own (0x565870). When `stops`, one that stirs
+        /// the world is the last.
+        void runScripts(const std::vector<FalloutScript::FormId>& order, std::uint16_t blockType,
+            const FalloutScript::BlockFilter& filter, bool stops);
+        /// The scripts of the copies that the holder carries (0x4D2480); whether one stirred the world
+        bool runCarried(
+            FalloutScript::FormId holder, std::uint16_t blockType, const FalloutScript::BlockFilter& filter);
         /// The others, cell by cell (0x455490)
         std::vector<FalloutScript::FormId> cellScriptOrder(const std::vector<FalloutScript::FormId>& running);
         std::vector<FalloutScript::FormId> mPendingEnabledLoad;

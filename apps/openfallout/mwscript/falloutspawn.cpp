@@ -219,6 +219,8 @@ namespace OFScript
             return made;
         }
 
+        std::uint32_t runningCopy() override { return mHost.mObjects.runningCopy(); }
+
         FalloutScript::FormId holderOfItem(FalloutScript::FormId item) override
         {
             const auto found = mHost.mItemHolders.find(item);

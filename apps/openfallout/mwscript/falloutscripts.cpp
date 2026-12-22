@@ -1282,9 +1282,11 @@ namespace OFScript
             const FalloutScript::BlockFilter filter
                 = [this](const FalloutScript::Block& block) { return menuBlockRuns(block); };
             // The order of a frame (0x86E650): the characters, the quests, then the objects of the cells
-            mObjects.updateMenu(actorScriptOrder(mObjects.menuUpdating()), filter);
+            runScripts(actorScriptOrder(withCarriers(mObjects.menuUpdating())), FalloutScript::BlockType::MenuMode,
+                filter, false);
             mQuests.updateMenu(frametime, filter);
-            mObjects.updateMenu(cellScriptOrder(mObjects.menuUpdating()), filter, true);
+            runScripts(cellScriptOrder(withCarriers(mObjects.menuUpdating())), FalloutScript::BlockType::MenuMode,
+                filter, true);
             // The radio goes on while a menu is open (the Pip-Boy is where it is tuned): a line that ends is followed by the
             // next
             updateRadio(frametime);
@@ -1374,9 +1376,9 @@ namespace OFScript
         updateSpawn();
         updateProgress(frametime);
         // The order of a frame (0x86E650): the characters, the quests, then the objects of the cells
-        mObjects.update(actorScriptOrder(mObjects.updating()));
+        runScripts(actorScriptOrder(withCarriers(mObjects.updating())), FalloutScript::BlockType::GameMode, {}, false);
         mQuests.update(frametime);
-        mObjects.update(cellScriptOrder(mObjects.updating()), true);
+        runScripts(cellScriptOrder(withCarriers(mObjects.updating())), FalloutScript::BlockType::GameMode, {}, true);
     }
 
     void FalloutScripts::runOnMainThread(std::function<void()> action)
@@ -1474,7 +1476,10 @@ namespace OFScript
         std::vector<std::tuple<std::uint64_t, std::uint64_t, FalloutScript::FormId>> pushes;
         cell.forEach([&](const OFWorld::Ptr& ptr) {
             const FalloutScript::FormId reference = referenceOf(ptr);
-            if (reference != 0 && mObjects.has(reference) && !isCharacterOrCreature(ptr))
+            // 0x5656D0: what has a script, or is a container that holds an item with one
+            if (reference != 0 && !isCharacterOrCreature(ptr)
+                && (mObjects.has(reference)
+                    || (ptr.getType() == ESM4::Container::sRecordId && !mActors.scriptCopies(reference).empty())))
             {
                 const ESM::RefNum ref = ptr.getCellRef().getRefNum();
                 pushes.emplace_back(model.listKey(ref, !cell.isExterior()), model.pushStamp(ref), reference);
@@ -1501,6 +1506,60 @@ namespace OFScript
                 order.push_back(reference);
         order.insert(order.end(), left.begin(), left.end());
         return order;
+    }
+
+    std::vector<FalloutScript::FormId> FalloutScripts::withCarriers(std::vector<FalloutScript::FormId> running)
+    {
+        const std::set<FalloutScript::FormId> own(running.begin(), running.end());
+        for (const FalloutScript::FormId holder : mActors.scriptHolders())
+            if (holder != mPlayer && !own.contains(holder) && mReferences.contains(holder))
+                running.push_back(holder);
+        return running;
+    }
+
+    void FalloutScripts::runScripts(const std::vector<FalloutScript::FormId>& order, std::uint16_t blockType,
+        const FalloutScript::BlockFilter& filter, bool stops)
+    {
+        for (const FalloutScript::FormId reference : order)
+        {
+            const bool carried = runCarried(reference, blockType, filter);
+            const bool own = blockType == FalloutScript::BlockType::MenuMode
+                ? mObjects.updateMenu({ reference }, filter, true)
+                : mObjects.update({ reference }, true);
+            if (!stops || !(carried || own))
+                continue;
+            // The scripts of the player are run all the same (0x4555DF)
+            if (reference != mPlayer)
+                runScripts({ mPlayer }, blockType, filter, false);
+            return;
+        }
+    }
+
+    bool FalloutScripts::runCarried(
+        FalloutScript::FormId holder, std::uint16_t blockType, const FalloutScript::BlockFilter& filter)
+    {
+        bool stirred = false;
+        std::vector<FalloutScript::ActorState::ScriptCopy> copies = mActors.scriptCopies(holder);
+        for (std::size_t i = 0; i < copies.size();)
+        {
+            const FalloutScript::FormId item = copies[i].mItem;
+            const std::uint32_t removals = mActors.removals(holder);
+            mItemHolders[item] = holder;
+            stirred |= mObjects.runCopy(copies[i].mScript, item, itemScript(item), blockType, 0, filter).mStirred;
+            ++i;
+            if (mActors.removals(holder) == removals)
+                continue;
+            // Something was taken from the holder: the walk goes on with the next item, as the list is now
+            while (i < copies.size() && copies[i].mItem == item)
+                ++i;
+            const std::vector<FalloutScript::ActorState::ScriptCopy> now = mActors.scriptCopies(holder);
+            std::erase_if(copies, [&, at = std::size_t(0)](const auto& copy) mutable {
+                return at++ >= i && std::ranges::none_of(now, [&](const auto& left) {
+                    return left.mItem == copy.mItem && left.mScript == copy.mScript;
+                });
+            });
+        }
+        return stirred;
     }
 
     std::vector<FalloutScript::FormId> FalloutScripts::cellScriptOrder(
@@ -3200,32 +3259,37 @@ namespace OFScript
     void FalloutScripts::raiseItemEvents()
     {
         namespace BlockType = FalloutScript::BlockType;
-        const auto raise = [this](FalloutScript::FormId item, FalloutScript::FormId holder, std::uint16_t blockType) {
+        const auto raise = [this](FalloutScript::FormId item, FalloutScript::FormId holder, std::uint32_t copy,
+                               std::uint16_t blockType) {
             const FalloutScript::FormId script = itemScript(item);
-            if (script == 0 || mObjects.add(item, script) == nullptr)
+            if (script == 0)
                 return;
             mItemHolders[item] = holder;
             // A block that names a container is for that container, or for a character made from that record
             FalloutScript::FormId base = 0;
             baseFormOf(holder, base);
-            mObjects.trigger(item, blockType, holder, [holder, base](const FalloutScript::Block& block) {
+            mObjects.runCopy(copy, item, script, blockType, holder, [holder, base](const FalloutScript::Block& block) {
                 return block.mNames != FalloutScript::BlockNames::Form || block.mForm == holder || block.mForm == base;
             });
         };
         // Both lists are taken before a block runs, so that what the blocks do (an OnAdd that equips the item) is told
         // at the next frame and not in this one
-        const std::vector<FalloutScript::ActorState::ItemChange> added = mActors.takeChanges();
         const std::vector<FalloutScript::Equipment::WornChange> worn = mEquipment.takeChanges();
+        const std::vector<FalloutScript::ActorState::ItemChange> added = mActors.takeChanges();
         // A script takes items away without a drop (RemoveItem): the OnDrop blocks run when something is dropped
         for (const FalloutScript::ActorState::ItemChange& change : added)
         {
-            if (change.mCount > 0)
-                raise(change.mItem, change.mHolder, BlockType::OnAdd);
+            for (const std::uint32_t copy : change.mScripts)
+                raise(change.mItem, change.mHolder, copy, BlockType::OnAdd);
             if (change.mHolder == mPlayer)
                 noteChallengeAcquired(change.mItem, change.mCount);
         }
         for (const FalloutScript::Equipment::WornChange& change : worn)
-            raise(change.mItem, change.mActor, change.mWorn ? BlockType::OnEquip : BlockType::OnUnequip);
+            raise(change.mItem, change.mActor,
+                change.mScript != 0 ? change.mScript : mActors.scriptOn(change.mActor, change.mItem),
+                change.mWorn ? BlockType::OnEquip : BlockType::OnUnequip);
+        for (const std::uint32_t copy : mActors.takeGone())
+            mObjects.forgetCopy(copy);
     }
 
     bool FalloutScripts::pickUp(const OFWorld::Ptr& item, const OFWorld::Ptr& actor)
@@ -3241,6 +3305,8 @@ namespace OFScript
         if (!itemInfo(form, info))
             return false;
         // A weapon or armor lying in the world is as worn as it was when it was dropped (or placed)
+        if (itemScript(form) != 0)
+            mObjects.referenceToCopy(reference, mActors.giveMoved(form), form);
         mActors.addItem(holder, form, std::max(item.getCellRef().getCount(), 1), mReferenceState.condition(reference),
             mReferenceState.mods(reference));
         setDisabled(reference, true);
@@ -7725,6 +7791,8 @@ namespace OFScript
                 made.mRing = rolled ? ringCentre : i % 9;
                 made.mRingStart = ringStart;
                 mMadeBases[id] = object;
+                if (stack != nullptr)
+                    mObjects.copyToReference(mActors.takeMoved(object), id);
                 last = id;
             }
         if (last == 0)
@@ -7932,6 +8000,8 @@ namespace OFScript
         if (!request.mDropped)
             return;
         // The stack left the holder when the script dropped it; with no object to hold it, it is not lost
+        if (itemScript(request.mBase) != 0)
+            mObjects.referenceToCopy(id, mActors.giveMoved(request.mBase), request.mBase);
         mActors.addItem(request.mNear, request.mBase, request.mCount, request.mCondition, request.mMods);
         mReferenceState.setCondition(id, 1000, 0);
         log("Drop: the stack of " + FalloutScript::hex(request.mBase) + " went back to " + FalloutScript::hex(request.mNear));

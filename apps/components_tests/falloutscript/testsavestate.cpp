@@ -361,6 +361,22 @@ namespace
         EXPECT_TRUE(in.atEnd());
     }
 
+    TEST(FalloutScriptSaveStateTest, the_variables_of_the_scripts_of_carried_copies_come_back)
+    {
+        ObjectRunner before;
+        before.mObjects.add(crate, scriptOfCrates)->setVariable(1, 41);
+        before.mObjects.referenceToCopy(crate, 7, otherCrate);
+        const std::string bytes = objects(before.mObjects);
+
+        ObjectRunner after;
+        readObjects(after.mObjects, bytes);
+        EXPECT_EQ(objects(after.mObjects), bytes);
+        after.mObjects.runCopy(7, otherCrate, scriptOfCrates, FalloutScript::BlockType::OnEquip, 0);
+        after.mObjects.copyToReference(7, crate);
+        ASSERT_NE(after.mObjects.instance(crate), nullptr);
+        EXPECT_EQ(after.mObjects.instance(crate)->variable(1), 41);
+    }
+
     TEST(FalloutScriptSaveStateTest, the_variables_of_object_scripts_are_given_when_the_script_is)
     {
         ObjectRunner before;

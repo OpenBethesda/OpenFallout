@@ -709,6 +709,7 @@ namespace OFScript
                     --stolen->second;
                 if (owner != 0)
                     mObjectState.setOwner(first + i, owner);
+                mObjects.copyToReference(mActors.takeMoved(item), first + i);
             }
         }
         return removed;

@@ -65,6 +65,8 @@ namespace
     class Records : public FalloutScript::ActorRecords, public FalloutScript::ItemRecords
     {
     public:
+        std::set<FormId> mScripted;
+        bool hasScript(FormId item) override { return mScripted.count(item) != 0; }
         bool initialItems(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
         bool initialFactions(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
         bool itemInfo(FormId item, ItemInfo& info) override
@@ -85,6 +87,35 @@ namespace
             }
         }
     };
+
+    TEST(FalloutScriptSaveCharactersTest, the_numbers_of_the_copies_with_scripts_come_back_and_are_not_given_again)
+    {
+        Records records;
+        records.mScripted = { pistol };
+        ActorState state(records);
+        state.addItem(guard, pistol, 2);
+        const auto copies = state.scriptCopies(guard);
+        ASSERT_EQ(copies.size(), 2u);
+
+        SaveWriter out;
+        FalloutScript::writeActors(state, out);
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_THAT(loaded.scriptHolders(), testing::ElementsAre(guard));
+        std::set<std::uint32_t> numbers;
+        for (const auto& copy : loaded.scriptCopies(guard))
+            numbers.insert(copy.mScript);
+        EXPECT_THAT(numbers, testing::UnorderedElementsAre(copies[0].mScript, copies[1].mScript));
+        const auto changes = loaded.takeChanges();
+        ASSERT_EQ(changes.size(), 1u);
+        EXPECT_EQ(changes[0].mScripts.size(), 2u);
+
+        loaded.addItem(raider, pistol, 1);
+        ASSERT_EQ(loaded.scriptCopies(raider).size(), 1u);
+        EXPECT_EQ(numbers.count(loaded.scriptCopies(raider)[0].mScript), 0u);
+    }
 
     TEST(FalloutScriptSaveCharactersTest, what_scripts_gave_and_took_and_who_died_comes_back)
     {

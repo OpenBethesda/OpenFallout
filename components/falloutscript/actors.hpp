@@ -6,6 +6,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -57,6 +58,8 @@ namespace FalloutScript
         /// Biped flag 0x40 of an item of form type 0x18, 0x1A or 0x60 (0x480D90): an item that is not playable
         virtual bool isNonPlayable(FormId /*item*/) { return false; }
         virtual bool isPlayer(FormId /*reference*/) { return false; }
+        /// Whether the item's form has a script (0x4826D0)
+        virtual bool hasScript(FormId /*item*/) { return false; }
     };
 
     /// What scripts do to characters, creatures and containers, as far as nothing else in the game does it yet: the
@@ -158,7 +161,33 @@ namespace FalloutScript
             int mCount = 1; // extra 0x24
             bool mWorn = false; // extra 0x16; one copy, as the exe splits it off (0x4BFFE0)
             bool mLocked = false; // extra 0x3E (ExtraCannotWear): a worn copy that does not come off
+            /// Extra 0x0D: the number of the script instance of the copy, 0 for an item with no script. Each copy of an
+            /// item with one is a stack of its own (0x482255 to 0x4823E9).
+            std::uint32_t mScript = 0;
         };
+        /// The copies with a script that the holder has, in the order their scripts run (0x4D2480)
+        struct ScriptCopy
+        {
+            FormId mItem = 0;
+            std::uint32_t mScript = 0;
+        };
+        std::vector<ScriptCopy> scriptCopies(FormId holder);
+        /// Who holds such copies, as far as anything has asked what they hold
+        std::set<FormId> scriptHolders() const;
+        /// The number of the copy that is on, else of the one that came off since takeChanges, 0 for none
+        std::uint32_t scriptOn(FormId holder, FormId item);
+        /// How often something was taken from the holder (NV 0x4C1C90 marks it): the walk of its scripts goes on with
+        /// the next item then
+        std::uint32_t removals(FormId holder) const;
+        /// Takes that copy, for RemoveMe and DropMe; false when the holder has it no more
+        bool takeScriptCopy(FormId holder, FormId item, std::uint32_t script, Stack& taken);
+        /// A copy that is taken keeps its number for the next holder that is given one of the item, until takeChanges.
+        /// This takes the number for something else (an object in the world), 0 when there is none; and this says that
+        /// the next copy of the item is this one (an object that is picked up).
+        std::uint32_t takeMoved(FormId item);
+        std::uint32_t giveMoved(FormId item);
+        /// The copies that are gone since this was last called
+        std::vector<std::uint32_t> takeGone();
         /// Puts one copy on, as a stack of its own (NV 0x4BFFE0), and tells its copy number; -1 when there is no such
         /// copy. `copy` names it; -1 takes a plain one, or else one of the stack at the front. A copy that is on stays.
         int putOn(FormId holder, FormId item, int copy = -1);
@@ -192,6 +221,7 @@ namespace FalloutScript
             FormId mHolder = 0;
             FormId mItem = 0;
             int mCount = 0;
+            std::vector<std::uint32_t> mScripts; // the copies that were added, of an item with a script
         };
         /// The changes since this was last called (the first of them kept at most 4096): the game raises the events
         /// of the items (OnAdd, OnDrop) from them when it is ready for scripts to run, not in the middle of one.
@@ -304,6 +334,8 @@ namespace FalloutScript
             std::map<FormId, int> mFactionEdits; // until then: the rank scripts gave, -1 for out of the faction
             bool mItemsKnown = false;
             bool mFactionsKnown = false;
+            std::optional<std::vector<ScriptCopy>> mScriptCopies; // unset when the list has changed
+            std::uint32_t mRemovals = 0;
         };
 
         /// What a stack is kept under: the condition (0 to 1000) with the mods over its ten low bits. A copy of full
@@ -315,7 +347,13 @@ namespace FalloutScript
         Holder& holder(FormId id) { return mHolders[id]; }
         void knowItems(FormId id, Holder& entry);
         /// The caller holds the lock
-        void noteChange(FormId holder, FormId item, int count);
+        void noteChange(FormId holder, FormId item, int count, std::vector<std::uint32_t> scripts = {});
+        /// Makes each copy of an item with a script a stack of its own with a number; tells the new numbers. `moved`
+        /// lets them be those of copies that were taken from another holder.
+        std::vector<std::uint32_t> numberCopies(Holder& holder, FormId item, bool moved);
+        const std::vector<ScriptCopy>& scriptCopiesLocked(FormId id);
+        /// A stack leaves its holder
+        void noteLeaves(FormId holder, FormId item, const Stack& stack);
         // The caller of all of these holds the lock
         static std::int64_t baseCount(const Holder& holder, FormId item);
         static Entry* find(Holder& holder, FormId item);
@@ -338,6 +376,11 @@ namespace FalloutScript
         /// One death or revival at a time, from the change of the state to the end of the listener
         std::recursive_mutex mTransitionMutex;
         std::map<FormId, Holder> mHolders;
+        std::set<FormId> mScriptHolders;
+        std::uint32_t mLastScript = 0;
+        std::map<FormId, std::vector<std::uint32_t>> mMoved; // the copies on their way, the next one first
+        std::vector<std::uint32_t> mGone;
+        std::map<std::pair<FormId, FormId>, std::uint32_t> mTakenOff; // by the holder and the item
         /// Mutable since a reference that starts dead is found out the first time it is asked about (the caller holds
         /// the lock)
         mutable std::set<FormId> mDead;

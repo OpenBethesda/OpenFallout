@@ -245,6 +245,20 @@ namespace FalloutScript
                     writeSaved(saved.mKinds, saved.mVariables, out);
                 }
             }
+            // Version 3: the scripts of the copies of items that someone carries, by the number of the copy
+            out.count(objects.mCopies.size() + objects.mSavedCopies.size());
+            for (const auto& [copy, object] : objects.mCopies)
+            {
+                out.u32(copy);
+                out.form(object.mScript);
+                writeVariables(*object.mInstance, out);
+            }
+            for (const auto& [copy, saved] : objects.mSavedCopies)
+            {
+                out.u32(copy);
+                out.form(saved.mScript);
+                writeSaved(saved.mKinds, saved.mVariables, out);
+            }
         }
 
         static void read(ObjectScripts& objects, SaveReader& in, std::uint32_t version)
@@ -292,6 +306,19 @@ namespace FalloutScript
                 saved.mScript = *script;
                 saved.mKinds = std::move(variables.mKinds);
                 saved.mVariables = std::move(variables.mValues);
+            }
+            objects.mCopies.clear();
+            objects.mSavedCopies.clear();
+            if (version < 3)
+                return;
+            const std::size_t copies = in.count(12);
+            for (std::size_t i = 0; i < copies; ++i)
+            {
+                const std::uint32_t copy = in.u32();
+                const std::optional<FormId> script = in.form();
+                SavedVariables variables = readVariables(in);
+                if (copy != 0 && script)
+                    objects.mSavedCopies[copy] = { *script, std::move(variables.mKinds), std::move(variables.mValues) };
             }
         }
     };

@@ -40,7 +40,7 @@ namespace FalloutScript
             ++mArmorRevisions[actor];
         constexpr std::size_t mostChanges = 1024;
         if (mChanges.size() < mostChanges)
-            mChanges.push_back({ actor, item, worn });
+            mChanges.push_back({ actor, item, worn, mState.scriptOn(actor, item) });
     }
 
     std::uint32_t Equipment::revision(FormId actor) const

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 #include "arguments.hpp"
 #include "formlists.hpp"
@@ -49,6 +50,10 @@ namespace FalloutScript
         mKillingLimbs.clear();
         mDeaths.clear();
         mChanges.clear();
+        mScriptHolders.clear();
+        mMoved.clear();
+        mGone.clear();
+        mTakenOff.clear();
     }
 
     void ActorState::resetItems(FormId id)
@@ -69,10 +74,16 @@ namespace FalloutScript
         for (const FormId item : items)
             if (const std::int64_t count = countOf(entry, item); count > 0)
                 noteChange(id, item, -static_cast<int>(count));
+        for (const Entry& change : entry.mEntries)
+            for (const Stack& stack : change.mStacks)
+                if (stack.mScript != 0)
+                    mGone.push_back(stack.mScript);
         entry.mBase.clear();
         entry.mEntries.clear();
         entry.mItemEdits.clear();
         entry.mItemsKnown = false;
+        entry.mScriptCopies.reset();
+        mScriptHolders.erase(id);
     }
 
     std::int64_t ActorState::baseCount(const Holder& holder, FormId item)
@@ -126,6 +137,7 @@ namespace FalloutScript
         // 0x4C6367: no copies left, no stacks left (0x470470)
         if (countOf(holder, item) <= 0)
             entry->mStacks.clear();
+        holder.mScriptCopies.reset();
         if (holder.mItemsKnown && entry->mDelta == 0 && entry->mStacks.empty())
             holder.mEntries.erase(holder.mEntries.begin() + (entry - holder.mEntries.data()));
     }
@@ -258,7 +270,7 @@ namespace FalloutScript
             // 0x4C2F09 to 0x4C3108: into the first stack that is like it, else a new one at the front. An owner is
             // never like another (0x4126F7), nor is a copy that is on
             const auto like = std::find_if(change.mStacks.begin(), change.mStacks.end(), [&](const Stack& stack) {
-                return owner == 0 && stack.mOwner == 0 && !stack.mWorn && stack.mKey == key;
+                return owner == 0 && stack.mOwner == 0 && !stack.mWorn && stack.mKey == key && stack.mScript == 0;
             });
             if (like != change.mStacks.end())
                 like->mCount += added;
@@ -266,7 +278,7 @@ namespace FalloutScript
                 change.mStacks.insert(change.mStacks.begin(), Stack{ key, owner, added, false });
         }
         dropEmpty(entry, item);
-        noteChange(id, item, added);
+        noteChange(id, item, added, numberCopies(entry, item, true));
         return added;
     }
 
@@ -362,7 +374,7 @@ namespace FalloutScript
             // Plain copies, which the stacks with an owner hear nothing of; the one that is on goes last
             std::int64_t plain = countOf(entry, item) + removed;
             for (const Stack& stack : change.mStacks)
-                if (stack.mKey != fullCondition || stack.mWorn)
+                if (stack.mKey != fullCondition || stack.mWorn || stack.mScript != 0)
                     plain -= stack.mCount;
             left -= static_cast<int>(std::clamp<std::int64_t>(plain, 0, left));
         }
@@ -379,7 +391,10 @@ namespace FalloutScript
                 left -= taken;
                 stack.mCount -= taken;
                 if (stack.mCount <= 0)
+                {
+                    noteLeaves(id, item, stack);
                     change.mStacks.erase(change.mStacks.begin() + i);
+                }
             }
         dropEmpty(entry, item);
         noteChange(id, item, -removed);
@@ -422,9 +437,10 @@ namespace FalloutScript
             Stack made = stacked ? *source : Stack();
             made.mKey = to;
             made.mCount = 1;
-            const bool bare = to == fullCondition && made.mOwner == 0 && !made.mWorn;
+            const bool bare = to == fullCondition && made.mOwner == 0 && !made.mWorn && made.mScript == 0;
             const auto like = std::find_if(stacks.begin(), stacks.end(), [&](const Stack& stack) {
-                return stack.mKey == to && stack.mOwner == made.mOwner && stack.mWorn == made.mWorn;
+                return stack.mKey == to && stack.mOwner == made.mOwner && stack.mWorn == made.mWorn
+                    && stack.mScript == 0 && made.mScript == 0;
             });
             const bool merges = like != stacks.end();
             if (!bare && !merges && stacked && source->mCount == 1)
@@ -462,7 +478,8 @@ namespace FalloutScript
             change->mStacks.begin(), change->mStacks.end(), [](const Stack& stack) { return stack.mWorn; });
         if (on == change->mStacks.end())
             return removeLocked(id, item, count);
-        const bool own = on->mKey != fullCondition || on->mOwner != 0;
+        const bool own = on->mKey != fullCondition || on->mOwner != 0 || on->mScript != 0;
+        noteLeaves(id, item, *on);
         change->mStacks.erase(on);
         if (!own)
             return removeLocked(id, item, count);
@@ -508,7 +525,7 @@ namespace FalloutScript
         // stack with only an owner is not looked at
         std::int64_t plain = total;
         for (const Stack& stack : change.mStacks)
-            if (stack.mWorn || stack.mKey != fullCondition)
+            if (stack.mWorn || stack.mKey != fullCondition || stack.mScript != 0)
                 plain -= stack.mCount;
         int left = removed - static_cast<int>(std::clamp<std::int64_t>(plain, 0, removed));
         // 0x4C53CF: then the stacks from the front, whatever they are
@@ -519,7 +536,10 @@ namespace FalloutScript
             left -= taken;
             stack.mCount -= taken;
             if (stack.mCount <= 0)
+            {
+                noteLeaves(id, item, stack);
                 change.mStacks.erase(change.mStacks.begin());
+            }
         }
         // (a holder whose records are not known loses what it was asked for, and not only what it is known to have)
         changeCount(entry, change, entry.mItemsKnown ? -removed : -count);
@@ -548,7 +568,10 @@ namespace FalloutScript
         stacks.swap(change.mStacks);
         std::int64_t moved = 0;
         for (const Stack& stack : stacks)
+        {
             moved += stack.mCount;
+            noteLeaves(id, item, stack);
+        }
         const int plain = static_cast<int>(std::max<std::int64_t>(total - moved, 0));
         changeCount(entry, change, -(moved + plain));
         dropEmpty(entry, item);
@@ -610,8 +633,14 @@ namespace FalloutScript
         on->mWorn = false;
         on->mLocked = false;
         const auto like = std::find_if(stacks.begin(), stacks.end(), [&](const Stack& stack) {
-            return &stack != &*on && stack.mKey == on->mKey && stack.mOwner == 0 && on->mOwner == 0 && !stack.mWorn;
+            return &stack != &*on && stack.mKey == on->mKey && stack.mOwner == 0 && on->mOwner == 0 && !stack.mWorn
+                && stack.mScript == 0;
         });
+        if (on->mScript != 0)
+        {
+            mTakenOff[{ id, item }] = on->mScript;
+            return; // it has something of its own still
+        }
         if (on->mKey == fullCondition && on->mOwner == 0)
             stacks.erase(on);
         else if (like != stacks.end())
@@ -685,11 +714,164 @@ namespace FalloutScript
         return true;
     }
 
-    void ActorState::noteChange(FormId holder, FormId item, int count)
+    void ActorState::noteLeaves(FormId holder, FormId item, const Stack& stack)
     {
+        if (stack.mScript != 0)
+            mMoved[item].push_back(stack.mScript);
+        if (stack.mScript != 0 && stack.mWorn)
+            mTakenOff[{ holder, item }] = stack.mScript;
+    }
+
+    std::vector<std::uint32_t> ActorState::numberCopies(Holder& holder, FormId item, bool moved)
+    {
+        std::vector<std::uint32_t> numbers;
+        if (!holder.mItemsKnown || !mRecords.hasScript(item))
+            return numbers;
+        std::int64_t plain = countOf(holder, item);
+        if (plain <= 0)
+            return numbers;
+        const auto number = [&](Stack stack) {
+            stack.mCount = 1;
+            const auto found = moved ? mMoved.find(item) : mMoved.end();
+            if (found != mMoved.end() && !found->second.empty())
+            {
+                stack.mScript = found->second.front();
+                found->second.erase(found->second.begin());
+            }
+            else
+                stack.mScript = ++mLastScript;
+            numbers.push_back(stack.mScript);
+            return stack;
+        };
+        std::vector<Stack>& stacks = findOrAdd(holder, item).mStacks;
+        for (std::size_t i = 0; i < stacks.size(); ++i)
+        {
+            plain -= stacks[i].mCount;
+            if (stacks[i].mScript != 0)
+                continue;
+            const int copies = stacks[i].mCount;
+            stacks[i] = number(stacks[i]);
+            for (int copy = 1; copy < copies; ++copy)
+            {
+                Stack another = stacks[i];
+                another.mWorn = another.mLocked = false;
+                stacks.insert(stacks.begin() + i, number(another));
+                ++i;
+            }
+        }
+        for (; plain > 0; --plain)
+            stacks.insert(stacks.begin(), number(Stack()));
+        holder.mScriptCopies.reset();
+        return numbers;
+    }
+
+    const std::vector<ActorState::ScriptCopy>& ActorState::scriptCopiesLocked(FormId id)
+    {
+        Holder& entry = known(id);
+        if (!entry.mScriptCopies)
+        {
+            for (std::size_t i = 0; i < entry.mBase.size(); ++i)
+                numberCopies(entry, entry.mBase[i].first, false);
+            for (std::size_t i = 0; i < entry.mEntries.size(); ++i)
+                numberCopies(entry, entry.mEntries[i].mItem, false);
+            std::vector<ScriptCopy>& copies = entry.mScriptCopies.emplace();
+            for (const Entry& change : entry.mEntries)
+                for (const Stack& stack : change.mStacks)
+                    if (stack.mScript != 0)
+                        copies.push_back({ change.mItem, stack.mScript });
+            if (copies.empty())
+                mScriptHolders.erase(id);
+            else
+                mScriptHolders.insert(id);
+        }
+        return *entry.mScriptCopies;
+    }
+
+    std::vector<ActorState::ScriptCopy> ActorState::scriptCopies(FormId holder)
+    {
+        const std::lock_guard lock(mMutex);
+        return scriptCopiesLocked(holder);
+    }
+
+    std::set<FormId> ActorState::scriptHolders() const
+    {
+        const std::lock_guard lock(mMutex);
+        return mScriptHolders;
+    }
+
+    std::uint32_t ActorState::scriptOn(FormId id, FormId item)
+    {
+        const std::lock_guard lock(mMutex);
+        scriptCopiesLocked(id);
+        if (const Entry* change = find(known(id), item))
+            for (const Stack& stack : change->mStacks)
+                if (stack.mWorn)
+                    return stack.mScript;
+        const auto off = mTakenOff.find({ id, item });
+        return off != mTakenOff.end() ? off->second : 0;
+    }
+
+    std::uint32_t ActorState::removals(FormId id) const
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mHolders.find(id);
+        return found != mHolders.end() ? found->second.mRemovals : 0;
+    }
+
+    bool ActorState::takeScriptCopy(FormId id, FormId item, std::uint32_t script, Stack& taken)
+    {
+        const std::lock_guard lock(mMutex);
+        Holder& entry = known(id);
+        Entry* change = find(entry, item);
+        if (change == nullptr || script == 0)
+            return false;
+        const auto copy = std::find_if(change->mStacks.begin(), change->mStacks.end(),
+            [script](const Stack& stack) { return stack.mScript == script; });
+        if (copy == change->mStacks.end())
+            return false;
+        taken = *copy;
+        noteLeaves(id, item, *copy);
+        change->mStacks.erase(copy);
+        changeCount(entry, *change, -1);
+        dropEmpty(entry, item);
+        noteChange(id, item, -1);
+        return true;
+    }
+
+    std::uint32_t ActorState::takeMoved(FormId item)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto found = mMoved.find(item);
+        if (found == mMoved.end() || found->second.empty())
+            return 0;
+        const std::uint32_t number = found->second.front();
+        found->second.erase(found->second.begin());
+        return number;
+    }
+
+    std::uint32_t ActorState::giveMoved(FormId item)
+    {
+        const std::lock_guard lock(mMutex);
+        std::vector<std::uint32_t>& moved = mMoved[item];
+        moved.insert(moved.begin(), ++mLastScript);
+        return moved.front();
+    }
+
+    std::vector<std::uint32_t> ActorState::takeGone()
+    {
+        const std::lock_guard lock(mMutex);
+        return std::exchange(mGone, {});
+    }
+
+    void ActorState::noteChange(FormId holder, FormId item, int count, std::vector<std::uint32_t> scripts)
+    {
+        if (Holder& entry = mHolders[holder]; count < 0)
+            ++entry.mRemovals;
+        if (count != 0)
+            scriptCopiesLocked(holder);
         constexpr std::size_t mostChanges = 4096;
         if (count != 0 && mChanges.size() < mostChanges)
-            mChanges.push_back({ holder, item, count });
+            mChanges.push_back({ holder, item, count, std::move(scripts) });
         if (count != 0 && mChangeListener)
             mChangeListener(holder);
     }
@@ -699,6 +881,10 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         std::vector<ItemChange> changes;
         changes.swap(mChanges);
+        for (const auto& [item, numbers] : mMoved)
+            mGone.insert(mGone.end(), numbers.begin(), numbers.end());
+        mMoved.clear();
+        mTakenOff.clear();
         return changes;
     }
 

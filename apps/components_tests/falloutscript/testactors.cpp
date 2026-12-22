@@ -71,6 +71,8 @@ namespace
         std::set<FormId> mStartDead;
         std::map<FormId, FormId> mBases;
         std::set<FormId> mNotBound;
+        std::set<FormId> mScripted;
+        bool hasScript(FormId item) override { return mScripted.count(item) != 0; }
         int mItemQuestions = 0;
 
         bool isBoundObject(FormId form) override { return mNotBound.count(form) == 0; }
@@ -737,6 +739,48 @@ namespace
         EXPECT_EQ(changes[0].mHolder, guard);
         EXPECT_EQ(changes[0].mItem, stimpak);
         EXPECT_EQ(changes[0].mCount, -7);
+    }
+
+    TEST(FalloutScriptActorStateTest, each_copy_of_an_item_with_a_script_has_a_number_that_goes_with_it)
+    {
+        FakeRecords records;
+        records.mScripted = { stimpak };
+        records.mItems[guard] = { { caps, 40 }, { stimpak, 2 } };
+        records.mItems[crate] = {};
+        ActorState state(records);
+
+        // What the record gives gets its numbers when they are asked for, and no event
+        const std::vector<ActorState::ScriptCopy> first = state.scriptCopies(guard);
+        ASSERT_EQ(first.size(), 2u);
+        EXPECT_NE(first[0].mScript, first[1].mScript);
+        EXPECT_THAT(state.scriptHolders(), ElementsAre(guard));
+        EXPECT_THAT(state.takeChanges(), IsEmpty());
+
+        state.addItem(guard, stimpak, 2);
+        const std::vector<ActorState::ItemChange> added = state.takeChanges();
+        ASSERT_EQ(added.size(), 1u);
+        ASSERT_EQ(added[0].mScripts.size(), 2u);
+        EXPECT_EQ(state.itemCount(guard, stimpak), 4);
+        EXPECT_EQ(state.scriptCopies(guard).size(), 4u);
+
+        // One that is taken and given to another keeps its number
+        ActorState::Stack taken;
+        const std::uint32_t before = state.removals(guard);
+        ASSERT_TRUE(state.takeScriptCopy(guard, stimpak, added[0].mScripts[1], taken));
+        EXPECT_FALSE(state.takeScriptCopy(guard, stimpak, added[0].mScripts[1], taken));
+        EXPECT_NE(state.removals(guard), before);
+        state.addItem(crate, stimpak, 1);
+        ASSERT_EQ(state.scriptCopies(crate).size(), 1u);
+        EXPECT_EQ(state.scriptCopies(crate)[0].mScript, added[0].mScripts[1]);
+        EXPECT_THAT(state.scriptHolders(), ElementsAre(guard, crate));
+        state.takeChanges();
+        EXPECT_THAT(state.takeGone(), IsEmpty());
+
+        // One that nobody is given is gone
+        EXPECT_EQ(state.removeItem(crate, stimpak, 1), 1);
+        EXPECT_THAT(state.scriptHolders(), ElementsAre(guard));
+        state.takeChanges();
+        EXPECT_THAT(state.takeGone(), ElementsAre(added[0].mScripts[1]));
     }
 
     TEST(FalloutScriptActorStateTest, a_holder_lists_what_it_has_and_the_changes_are_told_once)

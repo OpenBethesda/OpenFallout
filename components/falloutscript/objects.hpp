@@ -61,6 +61,24 @@ namespace FalloutScript
         bool trigger(
             FormId reference, std::uint16_t blockType, FormId actionReference = 0, const BlockFilter& filter = {});
 
+        /// What runCopy did: whether the script has such a block, and whether it stirred the world
+        struct CopyRun
+        {
+            bool mHasBlock = false;
+            bool mStirred = false;
+        };
+        /// Runs the blocks of the event on the script of a copy of an item that someone carries (ActorState::Stack). It
+        /// has an instance of its own under the number of the copy, and the object of its commands is the item.
+        CopyRun runCopy(std::uint32_t copy, FormId item, FormId script, std::uint16_t blockType, FormId actionReference,
+            const BlockFilter& filter = {});
+        /// The number of the copy whose script runs now, 0 for none
+        std::uint32_t runningCopy() const { return mRunningCopy; }
+        void forgetCopy(std::uint32_t copy);
+        /// The copy is put into the world as that reference, or the reference is picked up as that copy: the instance
+        /// goes with it
+        void copyToReference(std::uint32_t copy, FormId reference);
+        void referenceToCopy(FormId reference, std::uint32_t copy, FormId item);
+
         /// Runs a block of the script of a magic effect that works on the character: ScriptEffectStart when the effect
         /// begins (the script starts over, with its variables), ScriptEffectUpdate while it runs, and ScriptEffectFinish
         /// when it ends (the script is forgotten after it). The character is the object of the script, which the
@@ -140,6 +158,8 @@ namespace FalloutScript
         };
 
         std::shared_ptr<const Script> prepared(const ESM4::ScriptDefinition& definition, FormId form = 0);
+        /// Makes the instance of a script for a reference or an item; false (and told, once) when it can not be run
+        bool make(Object& object, FormId owner, FormId script);
         bool run(const std::vector<FormId>& order, const std::set<FormId>& references, std::uint16_t blockType,
             const BlockFilter& filter, bool stops);
 
@@ -161,6 +181,9 @@ namespace FalloutScript
         ScriptFinder mFinder;
         std::map<FormId, Object> mObjects;
         std::map<FormId, SavedInstance> mSaved;
+        std::map<std::uint32_t, Object> mCopies;
+        std::map<std::uint32_t, SavedInstance> mSavedCopies;
+        std::uint32_t mRunningCopy = 0;
         /// The references that run GameMode: the loaded ones whose script has such a block
         std::set<FormId> mUpdating;
         /// The references that run MenuMode while a menu is open: the loaded ones whose script has such a block
