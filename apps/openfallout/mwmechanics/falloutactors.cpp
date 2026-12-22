@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <limits>
 #include <map>
@@ -263,6 +264,13 @@ namespace OFMechanics
         std::uint32_t mMove = 0; // the movement word the follower published last (0x8846E0)
         // What the mover passed on of the handler's plan (ActorMover +0x10, 0x9DDF28): its movement this frame
         FalloutScript::PathFollower::Point mMoved{};
+        /// For the log of a walker that does not get on: where it last did, for how long it has not, when that is told
+        /// next, and how many paths it began since and how many of them went round others
+        osg::Vec3f mHaltAt;
+        float mHaltTime = 0.f;
+        float mHaltTell = 2.f;
+        int mHaltPaths = 0;
+        int mHaltRepaths = 0;
         std::string mPathStatus; // why the last path asked for was not one (said when a package cannot be walked)
         bool mAtGoal = false; // a goal that stays is reached
         bool mSpoke = false; // a Dialogue package: it has said what it came to say, and is done when the lines are over
@@ -3022,6 +3030,49 @@ namespace OFMechanics
             }
         }
 
+        /// Tells every 2 seconds why a walker that stays within 16 units does not get on
+        void tellHalt(FalloutActors::Mind& mind, const PathFollower::Actor& actor, const PathFollower::Frame& out,
+            PathFollower::Result result, float duration)
+        {
+            const osg::Vec3f here = mind.position();
+            if ((here - mind.mHaltAt).length2() > 16.f * 16.f)
+            {
+                mind.mHaltAt = here;
+                mind.mHaltTime = 0.f;
+                mind.mHaltTell = 2.f;
+                mind.mHaltPaths = 0;
+                mind.mHaltRepaths = 0;
+                return;
+            }
+            mind.mHaltTime += duration;
+            if (mind.mHaltTime < mind.mHaltTell)
+                return;
+            mind.mHaltTell += 2.f;
+            std::string others;
+            const auto add = [&](const PathFollower::Other& other) {
+                const float x = other.mPosition[0] - here.x();
+                const float y = other.mPosition[1] - here.y();
+                if (x * x + y * y < 150.f * 150.f)
+                    others
+                        += std::format("; {:X} at {:.0f},{:.0f} away {:.0f} radius {:.0f} moving {} still {} seated {}",
+                            other.mId, other.mPosition[0], other.mPosition[1], std::sqrt(x * x + y * y), other.mRadius,
+                            other.mMoving, other.mStill, other.mInFurniture);
+            };
+            for (const PathFollower::Other& other : actor.mOthers)
+                add(other);
+            if (actor.mPlayer)
+                add(*actor.mPlayer);
+            Log(Debug::Info) << "Halt " << mind.mPtr.getCellRef().getRefId()
+                             << std::format(
+                                    " {:.1f}s at {:.1f},{:.1f},{:.1f} heading {:.2f} result {} step {:.2f},{:.2f} "
+                                    "paths {} round {} partial {} touches {} leads {} radius {:.0f} speed {:.0f}: ",
+                                    mind.mHaltTime, here.x(), here.y(), here.z(), out.mHeading,
+                                    static_cast<int>(result), out.mMovement[0], out.mMovement[1], mind.mHaltPaths,
+                                    mind.mHaltRepaths, mind.mPartial, actor.mBlockedByActor, actor.mMoving,
+                                    actor.mRadius, actor.mSpeed)
+                             << mind.mFollower.describe() << others;
+        }
+
         /// One frame of walking to the place, as the path handler of the executables walks it (NV 0x9E0470, 0x9E0A00).
         /// The actor is there within `arrival` units of the place (0: the request's goal radius) and may run.
         Walk walkTo(const Frame& frame, FalloutActors::Mind& mind, const osg::Vec3f& destination, float duration,
@@ -3071,6 +3122,7 @@ namespace OFMechanics
             othersOf(frame, mind, actor);
             if (!mind.mFollower.active())
             {
+                ++mind.mHaltPaths;
                 NavMeshSearch::Request request = requestOf(frame, mind.mPtr, arrival);
                 // 0x9DB740 / 0x9DB793: the actors around it go in the request as circles (0x9E71B0)
                 request.mAvoidObjects = mind.mFollower.avoidAround(actor, duration, request.mRadius);
@@ -3097,6 +3149,7 @@ namespace OFMechanics
             PathFollower::Result result = mind.mFollower.update(actor, duration, out);
             if (result == PathFollower::Result::Repath)
             {
+                ++mind.mHaltRepaths;
                 // 0x9E1052 to 0x9E1220: a new request from where it stands to the same end, round the circles; the
                 // search answers at once here (0x6EB9D0 without bBackgroundPathing), so the new handler takes over in
                 // state 4 and moves in the same frame (0x9DC0F1)
@@ -3134,6 +3187,7 @@ namespace OFMechanics
                 result = mind.mFollower.update(actor, duration, out);
             }
             mind.mMoved = mind.mFollower.planned();
+            tellHalt(mind, actor, out, result, duration);
             // NV 0x9DDC00 publishes the word for the animation (0x895110), which plays the group of it at the speed of
             // the rules for the gait of the word
             animation->setPathMovement(out.mMove, (out.mMove & 0x200u) != 0 ? runs : walk);

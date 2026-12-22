@@ -202,6 +202,8 @@ namespace FalloutScript::PathFollower
         bool waiting() const { return mAvoidance == 2; }
         /// The movement it planned this frame, in its own frame (+0x1C; zero on a frame it did not move)
         const Point& planned() const { return mPlanned; }
+        /// Its state in one line, for the log
+        std::string describe() const;
 
         /// NV 0x9E0A00
         Result update(const Actor& actor, float dt, Frame& out);

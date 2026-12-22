@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace FalloutScript::PathFollower
 {
@@ -510,6 +511,18 @@ namespace FalloutScript::PathFollower
                 slow = 0.5f;
         }
         return h + std::clamp(c, -maxStep, maxStep);
+    }
+
+    std::string Follower::describe() const
+    {
+        std::string avoided;
+        for (const std::uint32_t id : mAvoided)
+            avoided += std::format(" {:X}", id);
+        return std::format(
+            "state {} avoidance {} stuck {} for {:.2f} ignore {:.2f} wait {:.2f} of {:.2f} planned {:.2f} "
+            "({:.2f},{:.2f}) move {:X} waypoint {:.0f},{:.0f},{:.0f} segment {} of {} door {} avoided{}",
+            mState, mAvoidance, mStuck, mStuckTime, mIgnoreTime, mWaitTime, mWaitBudget, mPlannedLength, mPlanned[0],
+            mPlanned[1], mMove, mWaypoint[0], mWaypoint[1], mWaypoint[2], mSegment, mPath.size(), mDoorStep, avoided);
     }
 
     bool Follower::stuck(const Actor& actor, float dt, Frame& out)
