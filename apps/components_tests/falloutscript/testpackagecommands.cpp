@@ -42,7 +42,7 @@ namespace
     class FakeActors : public FalloutScript::PackageWorld
     {
     public:
-        std::map<FormId, std::vector<FormId>> mPackages;
+        std::map<FormId, FormId> mPackages;
         std::vector<FormId> mEvaluated;
         std::vector<FormId> mReset;
         std::map<FormId, FormId> mCurrent;
@@ -54,12 +54,8 @@ namespace
         {
             mOrders.emplace_back(actor, order);
         }
-        void addScriptPackage(FormId actor, FormId package) override { mPackages[actor].push_back(package); }
-        void removeScriptPackage(FormId actor) override
-        {
-            if (std::vector<FormId>& packages = mPackages[actor]; !packages.empty())
-                packages.pop_back();
-        }
+        void addScriptPackage(FormId actor, FormId package) override { mPackages[actor] = package; }
+        void removeScriptPackage(FormId actor) override { mPackages.erase(actor); }
         void evaluatePackage(FormId actor) override { mEvaluated.push_back(actor); }
         void resetAI(FormId actor) override { mReset.push_back(actor); }
         FormId currentPackage(FormId actor) override
@@ -111,8 +107,7 @@ namespace
 
         setup.mObjects.trigger(guard, BlockType::OnActivate);
 
-        EXPECT_THAT(setup.mActors.mPackages,
-            UnorderedElementsAre(Pair(guard, ElementsAre(patrol)), Pair(otherGuard, ElementsAre(patrol))));
+        EXPECT_THAT(setup.mActors.mPackages, UnorderedElementsAre(Pair(guard, patrol), Pair(otherGuard, patrol)));
         EXPECT_THAT(setup.mActors.mEvaluated, ElementsAre(guard));
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
@@ -132,7 +127,7 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptPackageCommandsTest, remove_script_package_takes_away_the_last_package_given)
+    TEST(FalloutScriptPackageCommandsTest, a_script_package_takes_the_place_of_another_and_none_comes_back)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -146,10 +141,10 @@ namespace
         setup.mObjects.add(guard, scriptOfGuards);
 
         setup.mObjects.trigger(guard, BlockType::OnActivate);
-        EXPECT_THAT(setup.mActors.mPackages[guard], ElementsAre(patrol, rest));
+        EXPECT_THAT(setup.mActors.mPackages, ElementsAre(Pair(guard, rest)));
 
         setup.mObjects.trigger(guard, BlockType::OnLoad);
-        EXPECT_THAT(setup.mActors.mPackages[guard], ElementsAre(patrol));
+        EXPECT_THAT(setup.mActors.mPackages, IsEmpty());
     }
 
     TEST(FalloutScriptPackageCommandsTest, a_package_that_is_not_a_form_is_left_out)
@@ -304,38 +299,5 @@ namespace
         setup.mObjects.trigger(guard, BlockType::OnActivate);
 
         EXPECT_THAT(setup.mActors.mOrders, IsEmpty());
-    }
-
-    TEST(FalloutScriptPackageCommandsTest, script_packages_stack_the_last_given_at_the_back)
-    {
-        FalloutScript::ScriptPackages packages;
-        FalloutScript::addScriptPackage(packages, guard, patrol);
-        FalloutScript::addScriptPackage(packages, guard, rest);
-        // a package given again goes to the back, once
-        FalloutScript::addScriptPackage(packages, guard, patrol);
-        EXPECT_THAT(packages[guard], ElementsAre(rest, patrol));
-        FalloutScript::removeScriptPackage(packages, guard);
-        EXPECT_THAT(packages[guard], ElementsAre(rest));
-        FalloutScript::removeScriptPackage(packages, guard);
-        EXPECT_EQ(packages.count(guard), 0u);
-        // nothing to remove: nothing happens
-        FalloutScript::removeScriptPackage(packages, otherGuard);
-        EXPECT_TRUE(packages.empty());
-    }
-
-    TEST(FalloutScriptPackageCommandsTest, reset_ai_ends_the_script_packages_of_that_character_only)
-    {
-        // FalloutNV.exe: ResetAI (0x5c9530) runs the reset branch of 0x8a6ce0, which stops the package that the
-        // character follows and ends it when the package list gives another (Cass's hire, INFO 0x15d054)
-        FalloutScript::ScriptPackages packages;
-        FalloutScript::addScriptPackage(packages, guard, patrol);
-        FalloutScript::addScriptPackage(packages, guard, rest);
-        FalloutScript::addScriptPackage(packages, otherGuard, patrol);
-        FalloutScript::resetScriptPackages(packages, guard);
-        EXPECT_EQ(packages.count(guard), 0u);
-        EXPECT_THAT(packages[otherGuard], ElementsAre(patrol));
-        // a character with none: nothing happens
-        FalloutScript::resetScriptPackages(packages, guard);
-        EXPECT_EQ(packages.count(guard), 0u);
     }
 }

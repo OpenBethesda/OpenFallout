@@ -127,6 +127,44 @@ namespace
         }
     };
 
+    TEST(FalloutScriptEquipmentTest, aLockedItemStaysOnUntilAScriptLetsItGo)
+    {
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        int refused = 0;
+        setup.mEquipment.setLockRefusedListener([&] { ++refused; });
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mEquipment.setLocked(guard, pistol, true);
+        EXPECT_FALSE(setup.mEquipment.unequip(guard, pistol));
+        EXPECT_EQ(setup.mEquipment.equip(guard, rifle), Equipment::Outcome::Locked);
+        EXPECT_EQ(refused, 2);
+        EXPECT_TRUE(setup.mEquipment.isEquipped(guard, pistol));
+        setup.mEquipment.setLocked(guard, pistol, false);
+        EXPECT_TRUE(setup.mEquipment.unequip(guard, pistol));
+        // The lock goes with taking it off
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        EXPECT_FALSE(setup.mEquipment.isLocked(guard, pistol));
+    }
+
+    TEST(FalloutScriptEquipmentTest, aMendedCopyIsAStackOfItsOwn)
+    {
+        Wardrobe setup;
+        setup.mState.addItem(guard, pistol, 1);
+        setup.mState.setCondition(guard, pistol, 1000, 500, 1);
+        setup.mState.setCondition(guard, pistol, 500, FalloutScript::mendedCondition, 1);
+        ASSERT_EQ(setup.mState.conditions(guard, pistol).size(), 2u);
+        const int mended = FalloutScript::copyOf(FalloutScript::mendedCondition, 0);
+        EXPECT_EQ(setup.mEquipment.equipCopy(guard, pistol, mended), Equipment::Outcome::Equipped);
+        EXPECT_TRUE(setup.mEquipment.isEquippedCopy(guard, pistol, mended));
+        EXPECT_FALSE(setup.mEquipment.isEquippedCopy(guard, pistol, 1000));
+        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 1000);
+        // A script that makes it whole takes the health away (0x4BD2A7)
+        setup.mEquipment.setEquippedCondition(guard, pistol, 900);
+        setup.mEquipment.setEquippedCondition(guard, pistol, 1000);
+        setup.mEquipment.unequip(guard, pistol);
+        EXPECT_EQ(setup.mState.conditions(guard, pistol).size(), 1u);
+    }
+
     // NV 0x4CE380
     TEST(FalloutScriptEquipmentTest, remove_all_items_keeps_quest_items_of_the_player_and_non_playable_armor)
     {

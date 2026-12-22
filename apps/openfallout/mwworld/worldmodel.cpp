@@ -646,6 +646,7 @@ void OFWorld::WorldModel::noteCellLoaded(CellStore& cell)
                 notePushed(ref);
         }
     }
+    mScriptListStamp = mLastPush;
     pushDropped(id);
 }
 

@@ -366,6 +366,7 @@ namespace FalloutScript
             line.mNumber = response.mNumber;
             line.mEmotion = response.mEmotionType;
             line.mEmotionValue = response.mEmotionValue;
+            line.mEmotionAnimation = (response.mFlags & ESM4::DialogResponse::Flag_UseEmotionAnimation) != 0;
             line.mSound = toId(response.mSound);
             line.mSpeakerAnimation = toId(response.mSpeakerAnimation);
             line.mListenerAnimation = toId(response.mListenerAnimation);

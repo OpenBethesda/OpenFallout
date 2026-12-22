@@ -37,10 +37,8 @@ namespace FalloutScript
         virtual bool rayReaches(const World::Vec3& /*from*/, const World::Vec3& /*to*/) { return false; }
 
         // ---- Cells and forms
-        /// The name of the cell the reference stands in; none for a reference that is nowhere
-        virtual std::optional<std::string> cellNameOfReference(FormId /*reference*/) { return std::nullopt; }
-        /// The name of the cell record (what GetInCellParam compares with)
-        virtual std::optional<std::string> cellNameOfCell(FormId /*cell*/) { return std::nullopt; }
+        /// Whether the name of the reference's cell begins with the name of the cell (GetInCell's rule)
+        virtual bool inCell(FormId /*reference*/, FormId /*cell*/) { return false; }
         /// The record type of the base form of the reference (its four letters as a number), none when unknown
         virtual std::optional<std::uint32_t> baseRecordType(FormId /*reference*/) { return std::nullopt; }
         /// The base form of the reference, 0 when unknown
@@ -56,8 +54,9 @@ namespace FalloutScript
         virtual int persistentReferenceCount() { return 0; }
         virtual bool isActor(FormId /*reference*/) { return false; }
         virtual bool isDeadActor(FormId /*reference*/) { return false; }
-        /// Whether the base of the reference is an activator that has a water type (a sink, a toilet, a fountain)
-        virtual bool isWaterActivator(FormId /*reference*/) { return false; }
+        /// The height of the record of a character or creature, by which its size is more or less than the scale of the
+        /// reference (NV 0x567400); 1 for anything else
+        virtual double heightFactor(FormId /*reference*/) { return 1.0; }
 
         // ---- Objects
         /// Whether the reference's record has it open by default

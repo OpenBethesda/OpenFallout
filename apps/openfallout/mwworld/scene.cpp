@@ -1110,8 +1110,8 @@ namespace OFWorld
         const bool isInterior = !cell.isExterior();
         InsertVisitor insertVisitor(cell, loadingListener);
         cell.forEach(insertVisitor);
-        // FalloutNV.exe 0x548230 gives an actor its process (the tail of its section) as it pushes it on the front of
-        // the cell's list (R104): so in the order of the pushes, the back of the list first
+        // FalloutNV.exe 0x54BCF0 (0x54BD72 to 0x54BFFF) attaches the cell from the front of its list and gives each
+        // actor its High process there (0x54BF40), at the end of the section
         const WorldModel& model = mWorld.getWorldModel();
         std::vector<std::pair<std::uint64_t, OFWorld::Ptr>> pushes;
         pushes.reserve(insertVisitor.mToInsert.size());
@@ -1120,7 +1120,7 @@ namespace OFWorld
             const ESM::RefNum ref = ptr.getCellRef().getRefNum();
             pushes.emplace_back(ref.isSet() ? model.listKey(ref, isInterior) : ~std::uint64_t(0), ptr);
         }
-        std::stable_sort(pushes.begin(), pushes.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::stable_sort(pushes.begin(), pushes.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         for (std::size_t i = 0; i < pushes.size(); ++i)
             insertVisitor.mToInsert[i] = pushes[i].second;
         insertVisitor.insert(

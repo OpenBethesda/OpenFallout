@@ -1,5 +1,6 @@
 #include "pipboybindings.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <stdexcept>
 #include <string>
@@ -119,7 +120,7 @@ namespace OFLua
             row["count"] = item.mCount;
             // Weapons and armor: the condition in tenths of a percent of the health (1000 is full)
             row["hasCondition"] = item.mHasCondition;
-            row["condition"] = item.mCondition;
+            row["condition"] = std::min(item.mCondition, 1000);
             // The mask of the mods installed in a weapon (1, 2 and 4 for the slots); the games add a plus to its name
             row["mods"] = item.mMods;
             row["weight"] = item.mWeight;
@@ -493,7 +494,7 @@ namespace OFLua
             copy["form"] = idText(view->mItem);
             copy["name"] = view->mName;
             copy["icon"] = view->mIcon;
-            copy["condition"] = view->mCondition;
+            copy["condition"] = std::min(view->mCondition, 1000);
             copy["worn"] = view->mWorn;
             copy["stat"] = statTable(view->mStat);
             result["item"] = copy;
@@ -505,7 +506,7 @@ namespace OFLua
                 row["id"] = idOf(donor.mItem, donor.mCondition, donor.mMods);
                 row["form"] = idText(donor.mItem);
                 row["name"] = donor.mName;
-                row["condition"] = donor.mCondition;
+                row["condition"] = std::min(donor.mCondition, 1000);
                 row["worn"] = donor.mWorn;
                 row["result"] = donor.mResult;
                 row["stat"] = statTable(donor.mStat);
@@ -554,7 +555,7 @@ namespace OFLua
                 sol::table row(lua, sol::create);
                 row["id"] = idText(entry.mItem) + "~" + std::to_string(FalloutScript::copyOf(entry.mCondition, entry.mMods));
                 row["name"] = entry.mName;
-                row["condition"] = entry.mCondition;
+                row["condition"] = std::min(entry.mCondition, 1000);
                 row["worn"] = entry.mWorn;
                 row["cost"] = entry.mCost;
                 row["canPay"] = entry.mCanPay;
@@ -592,7 +593,7 @@ namespace OFLua
             copy["form"] = idText(view.mItem);
             copy["name"] = view.mName;
             copy["icon"] = view.mIcon;
-            copy["condition"] = view.mCondition;
+            copy["condition"] = std::min(view.mCondition, 1000);
             copy["mods"] = view.mMods;
             copy["damage"] = view.mDamage;
             result["item"] = copy;

@@ -220,7 +220,8 @@ namespace FalloutScript
 
     int ActorState::copyKey(int condition, int mods)
     {
-        return std::clamp(condition, 0, int(fullCondition)) | (std::clamp(mods, 0, int(allMods)) << 10);
+        return (condition == mendedCondition ? condition : std::clamp(condition, 0, int(fullCondition)))
+            | (std::clamp(mods, 0, int(allMods)) << 10);
     }
 
     void ActorState::addItem(FormId id, FormId item, int count)
@@ -599,6 +600,7 @@ namespace FalloutScript
         if (on == stacks.end())
             return;
         on->mWorn = false;
+        on->mLocked = false;
         const auto like = std::find_if(stacks.begin(), stacks.end(), [&](const Stack& stack) {
             return &stack != &*on && stack.mKey == on->mKey && stack.mOwner == 0 && on->mOwner == 0 && !stack.mWorn;
         });
@@ -623,6 +625,24 @@ namespace FalloutScript
                 if (stack.mWorn)
                     return stack.mKey;
         return -1;
+    }
+
+    void ActorState::setLockedOn(FormId id, FormId item, bool locked)
+    {
+        const std::lock_guard lock(mMutex);
+        if (Entry* change = find(known(id), item))
+            for (Stack& stack : change->mStacks)
+                if (stack.mWorn)
+                    stack.mLocked = locked;
+    }
+
+    bool ActorState::lockedOn(FormId id, FormId item)
+    {
+        const std::lock_guard lock(mMutex);
+        const Entry* change = deadLocked(id) ? nullptr : find(known(id), item);
+        return change != nullptr && std::any_of(change->mStacks.begin(), change->mStacks.end(), [](const Stack& stack) {
+            return stack.mWorn && stack.mLocked;
+        });
     }
 
     bool ActorState::setConditionOn(FormId id, FormId item, int condition)

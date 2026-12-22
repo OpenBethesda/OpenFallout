@@ -94,10 +94,10 @@ namespace
         EXPECT_FALSE(World::isCurrentWeather(SkyView(), 0x100));
     }
 
-    TEST(FalloutScriptWorldRulesTest, the_percent_of_the_weather_is_one_when_no_change_goes_on_and_zero_without_a_weather)
+    TEST(FalloutScriptWorldRulesTest, the_percent_of_the_weather_is_the_one_of_the_sky_with_or_without_a_weather)
     {
         SkyView sky;
-        EXPECT_EQ(World::weatherPercent(sky), 0.0);
+        EXPECT_EQ(World::weatherPercent(sky), 1.0);
         sky.mCurrent = weather(1, pleasant);
         EXPECT_EQ(World::weatherPercent(sky), 1.0);
         sky.mPercent = 0.25;

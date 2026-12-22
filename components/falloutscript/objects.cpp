@@ -238,21 +238,21 @@ namespace FalloutScript
         return true;
     }
 
-    void ObjectScripts::update()
+    bool ObjectScripts::update(const std::vector<FormId>& order, bool stops)
     {
-        run(mUpdating, BlockType::GameMode);
+        return run(order, mUpdating, BlockType::GameMode, {}, stops);
     }
 
-    void ObjectScripts::updateMenu(const BlockFilter& filter)
+    bool ObjectScripts::updateMenu(const std::vector<FormId>& order, const BlockFilter& filter, bool stops)
     {
-        run(mMenuUpdating, BlockType::MenuMode, filter);
+        return run(order, mMenuUpdating, BlockType::MenuMode, filter, stops);
     }
 
-    void ObjectScripts::run(const std::set<FormId>& references, std::uint16_t blockType, const BlockFilter& filter)
+    bool ObjectScripts::run(const std::vector<FormId>& order, const std::set<FormId>& references,
+        std::uint16_t blockType, const BlockFilter& filter, bool stops)
     {
-        // What runs can load and unload references, so what is run is a copy, and each is checked before its turn
-        const std::vector<FormId> running(references.begin(), references.end());
-        for (const FormId reference : running)
+        // What runs can load and unload references, so each is checked before its turn
+        for (const FormId reference : order)
         {
             if (references.count(reference) == 0)
                 continue;
@@ -260,8 +260,10 @@ namespace FalloutScript
             if (found == mObjects.end())
                 continue;
             const std::shared_ptr<Instance> instance = found->second.mInstance;
-            mInterpreter.run(*instance, blockType, filter);
+            if (mInterpreter.run(*instance, blockType, filter).mStirred && stops)
+                return true;
         }
+        return false;
     }
 
     void ObjectScripts::clear()

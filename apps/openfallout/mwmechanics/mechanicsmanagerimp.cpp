@@ -111,11 +111,8 @@ namespace OFMechanics
 
     int MechanicsManager::countHighActors() const
     {
-        // The player is not on the list of the High actors: the executables update it on their own (0x96d520)
-        std::size_t count = mProcessLists.count(ProcessLevel::High);
-        if (count > 0 && mProcessLists.getPlayer() != nullptr)
-            --count;
-        return static_cast<int>(count);
+        // The size of section 0, which has the player (0x5A5AB0; it is put there at 0x950789)
+        return static_cast<int>(mProcessLists.count(ProcessLevel::High));
     }
 
     bool MechanicsManager::isRunning(const OFWorld::Ptr& ptr)
@@ -184,6 +181,11 @@ namespace OFMechanics
     void MechanicsManager::evaluateFalloutPackages(const OFWorld::Ptr& actor)
     {
         mFalloutActors.evaluate(actor);
+    }
+
+    void MechanicsManager::restartFalloutPackages(const OFWorld::Ptr& actor, bool tell)
+    {
+        mFalloutActors.restart(actor, tell);
     }
 
     void MechanicsManager::knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds)

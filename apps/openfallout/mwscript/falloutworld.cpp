@@ -153,20 +153,9 @@ namespace OFScript
             return reach >= apart - 1.f - static_cast<float>(inside);
         }
 
-        std::optional<std::string> cellNameOfReference(FalloutScript::FormId reference) override
+        bool inCell(FalloutScript::FormId reference, FalloutScript::FormId cell) override
         {
-            FalloutScripts::Place place;
-            if (!mHost.whereIs(reference, place))
-                return std::nullopt;
-            const ESM::FormId* id = place.mCell.getIf<ESM::FormId>();
-            if (id == nullptr)
-                return std::nullopt;
-            return cellNameOfRecord(*id);
-        }
-
-        std::optional<std::string> cellNameOfCell(FalloutScript::FormId cell) override
-        {
-            return cellNameOfRecord(ESM::FormId::fromUint32(cell));
+            return mHost.inCell(reference, cell);
         }
 
         std::optional<std::uint32_t> baseRecordType(FalloutScript::FormId reference) override
@@ -275,13 +264,11 @@ namespace OFScript
         }
 
         bool isActor(FalloutScript::FormId reference) override { return mHost.isActor(reference); }
-        bool isWaterActivator(FalloutScript::FormId reference) override
+        double heightFactor(FalloutScript::FormId reference) override
         {
-            ESM::FormId base;
-            if (!mHost.baseOf(reference, base) || base.isZeroOrUnset())
-                return false;
-            const ESM4::Activator* record = mHost.mStore.get<ESM4::Activator>().search(base);
-            return record != nullptr && !record->mWaterType.isZeroOrUnset();
+            const OFWorld::Ptr ptr = onMainThread() ? mHost.findReference(reference) : OFWorld::Ptr();
+            const double scale = ptr.isEmpty() ? 0.0 : ptr.getCellRef().getScale();
+            return scale > 0.0 ? mHost.sizeOf(ptr) / scale : 1.0;
         }
         bool isDeadActor(FalloutScript::FormId reference) override { return mHost.mActors.isDead(reference); }
 
@@ -501,16 +488,6 @@ namespace OFScript
 
     private:
         bool onMainThread() const { return std::this_thread::get_id() == mHost.mMainThread; }
-
-        std::optional<std::string> cellNameOfRecord(ESM::FormId id)
-        {
-            if (id.isZeroOrUnset())
-                return std::nullopt;
-            const ESM4::Cell* record = mHost.mStore.get<ESM4::Cell>().search(id);
-            if (record == nullptr)
-                return std::nullopt;
-            return record->mFullName;
-        }
 
         static FalloutScript::World::Pose poseOf(const ESM::Position& position)
         {

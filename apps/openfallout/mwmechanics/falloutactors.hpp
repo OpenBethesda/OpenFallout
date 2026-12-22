@@ -77,9 +77,11 @@ namespace OFMechanics
         /// ends under it
         void knock(const OFWorld::Ptr& ptr, const osg::Vec3f& velocity, float seconds);
 
-        /// Looks at the packages again at the next update: the packages that scripts gave the actor are read anew, and
+        /// Looks at the packages again at the next update: the package that a script gave the actor is read anew, and
         /// so are the conditions of its own
         void evaluate(const OFWorld::Ptr& ptr);
+        /// See OFBase::MechanicsManager::restartFalloutPackages
+        void restart(const OFWorld::Ptr& ptr, bool tell);
 
         /// PlaceAtMe made the actor (NV 0x5C4F9A, 0x8BCD20): it is unseen, and fades in over
         /// fActorTeleportFadeSeconds while its process is High (0x8FE8F0 with 0; the ramp of 0x8FEC10)

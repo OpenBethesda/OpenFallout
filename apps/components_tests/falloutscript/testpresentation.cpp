@@ -108,9 +108,7 @@ namespace
         run.call(OpPlaySound3D, guard, { shout });
         run.call(OpPlaySound3D, 0, { shout });
         run.call(OpPlaySound, 0, { 0 });
-        EXPECT_THAT(run.mWorld.mPlayed,
-            ElementsAre(
-                std::make_pair(shout, FormId(0)), std::make_pair(shout, guard), std::make_pair(shout, FormId(0))));
+        EXPECT_THAT(run.mWorld.mPlayed, ElementsAre(std::make_pair(shout, FormId(0)), std::make_pair(shout, guard)));
     }
 
     TEST(FalloutScriptPresentationTest, a_sound_is_asked_for_on_the_reference_of_the_argument_or_the_one_called_on)

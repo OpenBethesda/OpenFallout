@@ -114,6 +114,7 @@ namespace FalloutScript
             NotEquippable, // no weapon, armor or ammunition
             Broken, // the copy has no health left (the executable's EquipItem refuses it: sCantEquipBrokenItem)
             NeedsPowerArmorTraining, // the player may not wear power armor yet (sCantEquipPowerArmor)
+            Locked, // what is on in its place is locked there (EquipItem's second argument)
         };
 
         /// The player, whom SetPCCanUsePowerArmor is about
@@ -125,6 +126,9 @@ namespace FalloutScript
         /// What the host does when EquipItem refuses power armor to the player: the exe shows sCantEquipPowerArmor
         /// for 2 seconds with the sad face (0x88C911 to 0x88C931)
         void setPowerArmorRefusedListener(std::function<void()> listener) { mPowerArmorRefused = std::move(listener); }
+        /// What the host does when a locked item of the player does not come off: the exe shows sCantUnequipGeneric
+        /// (0x88D83D)
+        void setLockRefusedListener(std::function<void()> listener) { mLockRefused = std::move(listener); }
 
         /// RemoveAllItems (NV 0x5B5690, mover 0x4CE380; Fallout 3 0x51E520, 0x489D70): what the source holds goes to
         /// the target, or out of the game with none. The player's quest items stay and a worn one is only taken off
@@ -169,19 +173,24 @@ namespace FalloutScript
         /// the item that is on already is put in place of by the other copy (it is not a change of what is worn). A weapon
         /// with mods installed is another copy than one without them: `mods` is the mask of the copy that is asked for.
         Outcome equip(FormId actor, FormId item, int condition = -1, int mods = 0);
-        /// Takes the item off; false when it was not on
+        /// Takes the item off; false when it was not on, or is locked where it is (0x88D80D)
         bool unequip(FormId actor, FormId item);
         bool isEquipped(FormId actor, FormId item);
+        /// Locks what is on where it is, or no longer (extra 0x3E)
+        void setLocked(FormId actor, FormId item, bool locked);
+        bool isLocked(FormId actor, FormId item);
         /// Whether that copy of the item (the one at that condition, with those mods) is the one on
         bool isEquipped(FormId actor, FormId item, int condition, int mods = 0);
         /// The condition of the copy that is on, -1 when the item is not on. Ammunition has none: it is full.
         int equippedCondition(FormId actor, FormId item);
+        /// The same, with `mendedCondition` for a copy that a repair made whole
+        int ownCondition(FormId actor, FormId item);
         /// The mods installed in the weapon that is on (a mask of its slots); 0 when the item is not on or has none
         int equippedMods(FormId actor, FormId item);
         /// The same copies as the numbers a list names them by (see copyOf); -1 for the copy that is on when none is
         int equippedCopy(FormId actor, FormId item)
         {
-            const int condition = equippedCondition(actor, item);
+            const int condition = ownCondition(actor, item);
             return condition < 0 ? -1 : copyOf(condition, equippedMods(actor, item));
         }
         bool isEquippedCopy(FormId actor, FormId item, int copy)
@@ -309,6 +318,7 @@ namespace FalloutScript
         FormId mPlayer = 0;
         bool mPowerArmorTraining = false;
         std::function<void()> mPowerArmorRefused;
+        std::function<void()> mLockRefused;
         std::function<void(FormId, int)> mItemAdded;
         std::function<void(FormId, bool)> mWornNotice;
         std::function<FormId(FormId)> mStampOwnerOf;

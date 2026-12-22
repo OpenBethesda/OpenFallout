@@ -86,8 +86,10 @@ namespace OFBase
         /// scene); null for anything else
         virtual OFMechanics::Actor* getActor(const OFWorld::Ptr& ptr) = 0;
         virtual OFMechanics::PlayerCharacter* getPlayerCharacter() = 0;
-        /// How many characters and creatures have a High process (GetActorsInHigh; the player is not one of them)
+        /// How many characters and creatures have a High process (GetActorsInHigh; the player is one of them)
         virtual int countHighActors() const = 0;
+        /// Those without the player, in the order of the executables' list
+        virtual std::vector<OFWorld::Ptr> highActors() const = 0;
 
         /// Whether the actor runs and sneaks now (the stance it asked for, or a script forced on it)
         virtual bool isRunning(const OFWorld::Ptr& ptr) = 0;
@@ -109,8 +111,11 @@ namespace OFBase
         virtual void playerUsesDoor(ESM::RefId cell, const ESM::Position& destination) = 0;
         /// The followers that are still on their way through a door come out now (before a save game is written)
         virtual void finishFollowerArrivals() = 0;
-        /// The packages of the character are looked at again (EvaluatePackage, AddScriptPackage and the others)
+        /// The packages of the character are looked at again (EvaluatePackage)
         virtual void evaluateFalloutPackages(const OFWorld::Ptr& actor) = 0;
+        /// The character drops the package it follows, and begins the one it chooses then even when that is the same
+        /// (AddScriptPackage, RemoveScriptPackage, ResetAI); `tell`: the one it drops runs its Change script
+        virtual void restartFalloutPackages(const OFWorld::Ptr& actor, bool tell) = 0;
         /// A blow throws the character back at `velocity`, which falls to nothing over `seconds`
         virtual void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) = 0;
         /// PlaceAtMe made the character: it fades in (NV 0x8BCD20)

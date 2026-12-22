@@ -136,6 +136,10 @@ namespace OFWorld
         /// come in when it loads (0x585B30) and its persistent ones are put in front of them after (0x588150); each in
         /// the order the files are read (0x550500, the first file that has it, 0x550725)
         std::uint64_t listKey(ESM::RefNum ref, bool interior) const;
+        /// The last push before the cell that loads now fills its list of scripts (0x544CE0 at 0x5465DF, from the front
+        /// of its list of references, each to the front: the first pushed ends up first). What it is given back after
+        /// (pushDropped), and what is pushed later, goes in front (0x5483CB).
+        std::uint64_t scriptListStamp() const { return mScriptListStamp; }
         /// FalloutNV.exe 0x5508B0: a cell that is let go keeps a reference that is persistent, or of a file that is no
         /// master; it drops the others (one made while the game runs has no file)
         bool keptOnUnload(ESM::RefNum ref) const;
@@ -197,6 +201,7 @@ namespace OFWorld
 
         std::unordered_map<ESM::RefNum, std::uint64_t> mPushStamps;
         std::uint64_t mLastPush = 0;
+        std::uint64_t mScriptListStamp = 0;
         /// The pushes of a game load (loadChanges), in their order
         std::unordered_map<ESM::RefNum, std::uint64_t> mLoadPushStamps;
         std::uint64_t mLastLoadPush = 0;

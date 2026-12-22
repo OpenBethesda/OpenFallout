@@ -157,6 +157,7 @@ namespace FalloutScript
             FormId mOwner = 0; // extra 0x21
             int mCount = 1; // extra 0x24
             bool mWorn = false; // extra 0x16; one copy, as the exe splits it off (0x4BFFE0)
+            bool mLocked = false; // extra 0x3E (ExtraCannotWear): a worn copy that does not come off
         };
         /// Puts one copy on, as a stack of its own (NV 0x4BFFE0), and tells its copy number; -1 when there is no such
         /// copy. `copy` names it; -1 takes a plain one, or else one of the stack at the front. A copy that is on stays.
@@ -165,6 +166,10 @@ namespace FalloutScript
         void takeOff(FormId holder, FormId item);
         /// The copy number of the copy that is on, -1 for none
         int copyOn(FormId holder, FormId item);
+        /// The lock on the copy that is on (EquipItem's second argument, 0x4C06D5): only taking it off ends it. The
+        /// dead have none (0x8844F0).
+        void setLockedOn(FormId holder, FormId item, bool locked);
+        bool lockedOn(FormId holder, FormId item);
         /// The copy that is on changes its condition where it is (0x4BD030). False when none is on.
         bool setConditionOn(FormId holder, FormId item, int condition);
         /// Takes every copy of the item, for RemoveAllItems (0x4CEF82-0x4CF6A7): the stacks from the front, each with

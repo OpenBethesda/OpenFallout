@@ -242,12 +242,11 @@ namespace FalloutScript
         static void writePackages(OFScript::FalloutScripts& host, SaveWriter& out)
         {
             out.count(host.mScriptPackages.size());
-            for (const auto& [actor, packages] : host.mScriptPackages)
+            for (const auto& [actor, package] : host.mScriptPackages)
             {
                 out.form(actor);
-                out.count(packages.size());
-                for (const FormId package : packages)
-                    out.form(package);
+                out.count(1); // (saves had a list of them once; the last one is on)
+                out.form(package);
             }
         }
 
@@ -257,13 +256,10 @@ namespace FalloutScript
             for (std::size_t i = 0; i < count; ++i)
             {
                 const std::optional<FormId> actor = in.form();
-                std::vector<FormId> packages;
                 const std::size_t size = in.count(4);
                 for (std::size_t j = 0; j < size; ++j)
-                    if (const std::optional<FormId> package = in.form())
-                        packages.push_back(*package);
-                if (actor && !packages.empty())
-                    host.mScriptPackages[*actor] = std::move(packages);
+                    if (const std::optional<FormId> package = in.form(); package && actor)
+                        host.mScriptPackages[*actor] = *package;
             }
         }
 

@@ -6,29 +6,6 @@
 
 namespace FalloutScript
 {
-    void addScriptPackage(ScriptPackages& packages, FormId actor, FormId package)
-    {
-        std::vector<FormId>& given = packages[actor];
-        given.erase(std::remove(given.begin(), given.end(), package), given.end());
-        given.push_back(package);
-    }
-
-    void removeScriptPackage(ScriptPackages& packages, FormId actor)
-    {
-        const auto found = packages.find(actor);
-        if (found == packages.end())
-            return;
-        if (!found->second.empty())
-            found->second.pop_back();
-        if (found->second.empty())
-            packages.erase(found);
-    }
-
-    void resetScriptPackages(ScriptPackages& packages, FormId actor)
-    {
-        packages.erase(actor);
-    }
-
     int currentPackageNumber(int type)
     {
         // The table of the executable, by the type of the package
@@ -92,9 +69,6 @@ namespace FalloutScript
                 world.useWeapon(call.mReference, order);
             return 0.0;
         });
-        // ResetAI also drops what the character was doing: it gets up from the furniture it uses (the scripts of the
-        // New Vegas intro use it to get Doc out of his chair). Combat and conversations are not kept here, so it comes
-        // to the character looking at its packages again.
         interpreter.setHandler("ResetAI", [&world](CallContext& call) {
             if (call.mReference != 0)
                 world.resetAI(call.mReference);

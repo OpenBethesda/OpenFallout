@@ -80,13 +80,20 @@ namespace FalloutScript
         /// alive and unchanged until clear(), because prepared scripts are cached by definition address.
         bool runResult(const ESM4::ScriptDefinition& definition, FormId reference);
 
-        /// Lets a frame pass: the GameMode blocks of the loaded references run, in the order of their form ids
-        void update();
-        /// Lets a frame pass while a menu is open: the MenuMode blocks of the loaded references run instead (those
-        /// the filter accepts: a block that names a menu is for that menu)
-        void updateMenu(const BlockFilter& filter = {});
+        /// Lets a frame pass: the GameMode blocks of these references run, in this order, those that are loaded. When
+        /// `stops`, one whose script stirs the world (Interpreter::Result::mStirred) is the last of them in this frame,
+        /// which is told (NV 0x54C740).
+        bool update(const std::vector<FormId>& order, bool stops = false);
+        /// Lets a frame pass while a menu is open: the MenuMode blocks run instead (those the filter accepts: a block
+        /// that names a menu is for that menu)
+        bool updateMenu(const std::vector<FormId>& order, const BlockFilter& filter = {}, bool stops = false);
         /// The references that run GameMode now
         std::vector<FormId> updating() const { return std::vector<FormId>(mUpdating.begin(), mUpdating.end()); }
+        /// The references that run MenuMode while a menu is open
+        std::vector<FormId> menuUpdating() const
+        {
+            return std::vector<FormId>(mMenuUpdating.begin(), mMenuUpdating.end());
+        }
 
         /// The seconds the last frame took, which GetSecondsPassed tells (set before any script runs in the frame)
         void setSecondsPassed(float seconds) { mSeconds = seconds; }
@@ -133,7 +140,8 @@ namespace FalloutScript
         };
 
         std::shared_ptr<const Script> prepared(const ESM4::ScriptDefinition& definition, FormId form = 0);
-        void run(const std::set<FormId>& references, std::uint16_t blockType, const BlockFilter& filter = {});
+        bool run(const std::vector<FormId>& order, const std::set<FormId>& references, std::uint16_t blockType,
+            const BlockFilter& filter, bool stops);
 
         /// The variables that a saved game held for the script of a reference whose script has not been given to it yet
         /// (its cell is not loaded): the script takes them when it is given

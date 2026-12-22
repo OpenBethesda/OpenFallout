@@ -102,7 +102,7 @@ namespace OFScript
 
     int FalloutScripts::actorsInHigh()
     {
-        // The characters and creatures with a High process (rule A.T2: in a cell of the scene, with their 3D)
+        // The actors with a High process, the player with them (rule A.T2: in a cell of the scene, with their 3D)
         return OFBase::Environment::get().getMechanicsManager()->countHighActors();
     }
 

@@ -137,7 +137,7 @@ namespace FalloutScript
             worn.mArmorConditions.erase(item);
             if (copy < 0)
                 noteChange(actor, item, false);
-            else if (copyCondition(copy) < ActorState::fullCondition)
+            else if (copyCondition(copy) != ActorState::fullCondition)
                 worn.mArmorConditions[item] = copyCondition(copy);
             return copy < 0;
         });
@@ -170,7 +170,7 @@ namespace FalloutScript
             }
         worn.mArmor.erase(std::remove_if(worn.mArmor.begin(), worn.mArmor.end(), covers), worn.mArmor.end());
         worn.mArmor.push_back(item);
-        if (condition < ActorState::fullCondition)
+        if (condition != ActorState::fullCondition)
             worn.mArmorConditions[item] = condition;
         else
             worn.mArmorConditions.erase(item);
@@ -205,6 +205,22 @@ namespace FalloutScript
         const int asked = condition >= 0 ? copyOf(condition, mods) : -1;
         const bool wears = info.mKind != ItemKind::Ammo;
         const int before = wears ? mState.copyOn(actor, item) : -1;
+        const bool swaps = on && asked >= 0 && asked != before; // another copy of what is on
+        // 0x88DCAF: armor over a locked piece is not put on, without a word; 0x88DE30: a weapon asks for the hands,
+        // which the player is told are not free
+        if (info.mKind == ItemKind::Weapon && worn.mWeapon != 0 && (worn.mWeapon != item || swaps)
+            && mState.lockedOn(actor, worn.mWeapon))
+        {
+            if (actor == mPlayer && mLockRefused)
+                mLockRefused();
+            return Outcome::Locked;
+        }
+        if (info.mKind == ItemKind::Armor && std::any_of(worn.mArmor.begin(), worn.mArmor.end(), [&](FormId other) {
+                ItemInfo otherInfo;
+                return (other != item || swaps) && mState.lockedOn(actor, other)
+                    && (!mRecords.itemInfo(other, otherInfo) || (otherInfo.mSlots & info.mSlots) != 0);
+            }))
+            return Outcome::Locked;
         int copyNumber = ActorState::fullCondition;
         if (wears && !(on && asked < 0))
         {
@@ -265,7 +281,7 @@ namespace FalloutScript
                 {
                     if (copy == conditionOn(worn, item))
                         return Outcome::AlreadyEquipped;
-                    if (copy < ActorState::fullCondition)
+                    if (copy != ActorState::fullCondition)
                         worn.mArmorConditions[item] = copy;
                     else
                         worn.mArmorConditions.erase(item);
@@ -280,6 +296,16 @@ namespace FalloutScript
         return Outcome::Equipped;
     }
 
+    void Equipment::setLocked(FormId actor, FormId item, bool locked)
+    {
+        mState.setLockedOn(actor, item, locked);
+    }
+
+    bool Equipment::isLocked(FormId actor, FormId item)
+    {
+        return mState.lockedOn(actor, item);
+    }
+
     bool Equipment::unequip(FormId actor, FormId item)
     {
         if (actor == 0)
@@ -287,6 +313,12 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Worn& worn = wornOf(actor);
         tidy(actor, worn);
+        if (mState.lockedOn(actor, item))
+        {
+            if (actor == mPlayer && mLockRefused)
+                mLockRefused();
+            return false;
+        }
         if (worn.mWeapon == item)
         {
             mState.takeOff(actor, item);
@@ -314,8 +346,7 @@ namespace FalloutScript
 
     bool Equipment::isEquipped(FormId actor, FormId item, int condition, int mods)
     {
-        return equippedCondition(actor, item) == std::clamp(condition, 0, int(ActorState::fullCondition))
-            && equippedMods(actor, item) == mods;
+        return equippedCopy(actor, item) == copyOf(condition, mods);
     }
 
     int Equipment::equippedMods(FormId actor, FormId item)
@@ -329,6 +360,11 @@ namespace FalloutScript
     }
 
     int Equipment::equippedCondition(FormId actor, FormId item)
+    {
+        return std::min(ownCondition(actor, item), int(ActorState::fullCondition));
+    }
+
+    int Equipment::ownCondition(FormId actor, FormId item)
     {
         if (item == 0 || actor == 0)
             return -1;
@@ -346,7 +382,8 @@ namespace FalloutScript
     {
         if (item == 0 || actor == 0)
             return false;
-        condition = std::clamp(condition, 0, int(ActorState::fullCondition));
+        if (condition != mendedCondition)
+            condition = std::clamp(condition, 0, int(ActorState::fullCondition));
         const std::lock_guard lock(mMutex);
         Worn& worn = wornOf(actor);
         tidy(actor, worn);
@@ -361,7 +398,7 @@ namespace FalloutScript
             return false;
         if (weapon)
             worn.mWeaponCondition = condition;
-        else if (condition < ActorState::fullCondition)
+        else if (condition != ActorState::fullCondition)
             worn.mArmorConditions[item] = condition;
         else
             worn.mArmorConditions.erase(item);
@@ -540,8 +577,8 @@ namespace FalloutScript
         {
             ItemInfo info;
             if (mRecords.itemInfo(piece.mItem, info))
-                total += Wear::armorValue(provider ? provider() : newVegas, pick(info),
-                    static_cast<double>(piece.mCondition) / ActorState::fullCondition);
+                total
+                    += Wear::armorValue(provider ? provider() : newVegas, pick(info), conditionShare(piece.mCondition));
         }
         return total;
     }
@@ -739,6 +776,8 @@ namespace FalloutScript
                 return 0.0;
             if (!equipment.isEquipped(call.mReference, item))
                 equipment.equip(call.mReference, item);
+            // The second argument locks it on (0x4C06D5), or no longer; on an item that is worn that is all (0x5D01AD)
+            equipment.setLocked(call.mReference, item, intArgument(call, 1) > 0);
             if (intArgument(call, 2) == 0)
                 equipment.tellWorn(call.mReference, item, true);
             return 0.0;
@@ -747,8 +786,10 @@ namespace FalloutScript
         // unequipped.", unless the third argument is not 0 (0x5D0422 to 0x5D046D)
         interpreter.setHandler("UnequipItem", [&equipment](CallContext& call) {
             const FormId item = formArgument(call, 0);
-            if (call.mReference != 0 && item != 0 && equipment.unequip(call.mReference, item)
-                && intArgument(call, 2) == 0)
+            if (call.mReference == 0 || item == 0)
+                return 0.0;
+            equipment.setLocked(call.mReference, item, false); // 0x5D0401
+            if (equipment.unequip(call.mReference, item) && intArgument(call, 2) == 0)
                 equipment.tellWorn(call.mReference, item, false);
             return 0.0;
         });

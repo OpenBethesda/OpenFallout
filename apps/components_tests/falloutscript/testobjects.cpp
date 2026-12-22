@@ -545,18 +545,18 @@ namespace
         setup.addScript(scriptOfCrates, builder);
         ASSERT_NE(setup.mObjects.add(crate, scriptOfCrates), nullptr);
 
-        setup.mObjects.updateMenu();
+        setup.mObjects.updateMenu(setup.mObjects.menuUpdating());
         EXPECT_EQ(setup.variable(crate, 2), 0);
 
         setup.mObjects.setLoaded(crate, true);
-        setup.mObjects.update();
-        setup.mObjects.updateMenu();
-        setup.mObjects.updateMenu();
+        setup.mObjects.update(setup.mObjects.updating());
+        setup.mObjects.updateMenu(setup.mObjects.menuUpdating());
+        setup.mObjects.updateMenu(setup.mObjects.menuUpdating());
         EXPECT_EQ(setup.variable(crate, 1), 1);
         EXPECT_EQ(setup.variable(crate, 2), 2);
 
         setup.mObjects.setLoaded(crate, false);
-        setup.mObjects.updateMenu();
+        setup.mObjects.updateMenu(setup.mObjects.menuUpdating());
         EXPECT_EQ(setup.variable(crate, 2), 2);
     }
 
@@ -577,13 +577,13 @@ namespace
         setup.mObjects.add(crate, scriptOfCrates);
         setup.mObjects.setLoaded(crate, true);
 
-        setup.mObjects.updateMenu();
+        setup.mObjects.updateMenu(setup.mObjects.menuUpdating());
         EXPECT_EQ(setup.variable(crate, 1), 1);
         EXPECT_EQ(setup.variable(crate, 2), 1);
         EXPECT_EQ(setup.variable(crate, 3), 1);
 
         // The message box is open: the block of the conversation does not run
-        setup.mObjects.updateMenu([](const FalloutScript::Block& block) {
+        setup.mObjects.updateMenu(setup.mObjects.menuUpdating(), [](const FalloutScript::Block& block) {
             return block.mNames != FalloutScript::BlockNames::Number || block.mNumber == 1001;
         });
         EXPECT_EQ(setup.variable(crate, 1), 2);
@@ -597,16 +597,16 @@ namespace
         setup.addCountingScript();
         ASSERT_NE(setup.mObjects.add(crate, scriptOfCrates), nullptr);
 
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
         EXPECT_EQ(setup.variable(crate, 1), 0);
 
         setup.mObjects.setLoaded(crate, true);
-        setup.mObjects.update();
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
+        setup.mObjects.update(setup.mObjects.updating());
         EXPECT_EQ(setup.variable(crate, 1), 2);
 
         setup.mObjects.setLoaded(crate, false);
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
         EXPECT_EQ(setup.variable(crate, 1), 2);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
@@ -634,7 +634,7 @@ namespace
         setup.mObjects.add(crate, scriptOfCrates);
 
         setup.mObjects.setLoaded(crate, true, false);
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
         EXPECT_TRUE(setup.mObjects.loaded(crate));
         EXPECT_EQ(setup.variable(crate, 1), 1);
         EXPECT_EQ(setup.variable(crate, 2), 0);
@@ -651,7 +651,7 @@ namespace
         setup.addCountingScript();
         setup.mObjects.add(crate, scriptOfCrates);
         setup.mObjects.setLoaded(crate, true);
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
         setup.mObjects.setLoaded(crate, false);
 
         // given the script again, as when the cell is loaded again
@@ -670,8 +670,8 @@ namespace
         setup.mObjects.add(otherCrate, scriptOfCrates);
         setup.mObjects.setLoaded(crate, true);
 
-        setup.mObjects.update();
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
+        setup.mObjects.update(setup.mObjects.updating());
 
         EXPECT_EQ(setup.variable(crate, 1), 2);
         EXPECT_EQ(setup.variable(otherCrate, 1), 0);
@@ -1221,7 +1221,7 @@ namespace
         setup.mRandom = 17;
 
         setup.mObjects.setSecondsPassed(0.25f);
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
 
         EXPECT_EQ(setup.variable(crate, 1), 0.25);
         EXPECT_EQ(setup.variable(crate, 2), 17);
@@ -1255,7 +1255,7 @@ namespace
         setup.mObjects.setLoaded(crate, true);
         setup.mObjects.setLoaded(otherCrate, true);
 
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
 
         EXPECT_FALSE(setup.mObjects.loaded(otherCrate));
         EXPECT_EQ(setup.variable(otherCrate, 1), 0);
@@ -1274,6 +1274,29 @@ namespace
         setup.mObjects.setLoaded(crate, true);
 
         EXPECT_THAT(setup.mWorld.mActivations, ElementsAre(FakeWorld::Activation{ crate, player, true }));
+    }
+
+    // NV 0x54C740
+    TEST(FalloutScriptObjectsTest, a_script_that_activates_ends_the_walk_through_the_cell)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        const std::uint16_t who = builder.form(player);
+        builder.code(
+            scriptName() + begin(BlockType::GameMode) + command(OpActivate, arguments(1).add(refArg(who))) + end());
+        setup.addScript(scriptOfCrates, builder);
+        setup.mObjects.add(crate, scriptOfCrates);
+        setup.mObjects.add(otherCrate, scriptOfCrates);
+        setup.mObjects.setLoaded(crate, true);
+        setup.mObjects.setLoaded(otherCrate, true);
+
+        EXPECT_TRUE(setup.mObjects.update({ otherCrate, crate }, true));
+        EXPECT_THAT(setup.mWorld.mActivations, ElementsAre(FakeWorld::Activation{ otherCrate, player, false }));
+
+        // the scripts of characters are not stopped (0x978550)
+        setup.mWorld.mActivations.clear();
+        EXPECT_FALSE(setup.mObjects.update({ otherCrate, crate }));
+        EXPECT_EQ(setup.mWorld.mActivations.size(), 2u);
     }
 
     TEST(FalloutScriptObjectsTest, activate_without_an_activator_takes_the_one_of_the_event)
@@ -1332,7 +1355,7 @@ namespace
         setup.mObjects.setLoaded(crate, true);
 
         setup.mObjects.clear();
-        setup.mObjects.update();
+        setup.mObjects.update(setup.mObjects.updating());
 
         EXPECT_FALSE(setup.mObjects.has(crate));
         EXPECT_EQ(setup.mObjects.size(), 0u);

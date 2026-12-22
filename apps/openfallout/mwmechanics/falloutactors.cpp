@@ -197,9 +197,10 @@ namespace OFMechanics
     {
         OFWorld::Ptr mPtr;
         std::vector<const ESM4::AIPackage*> mPackages;
-        /// The packages that scripts gave it, the last first, which come before its own whatever the time and the
-        /// conditions say
-        std::vector<const ESM4::AIPackage*> mScripted;
+        /// The package that a script gave it, which comes before its own whatever the time and the conditions say,
+        /// until it is done
+        const ESM4::AIPackage* mScripted = nullptr;
+        bool mRestart = false; // what it chooses next begins, even when it is what it follows
         ESM4::LevelledRandom mRandom;
 
         /// Whom it follows: the player, or a reference
@@ -410,10 +411,11 @@ namespace OFMechanics
             if (!saved)
                 return;
             const auto find = [&mind](FalloutScript::FormId id) -> const ESM4::AIPackage* {
-                for (const auto* list : { &mind.mScripted, &mind.mPackages })
-                    for (const ESM4::AIPackage* package : *list)
-                        if (savedNumber(package->mId) == id)
-                            return package;
+                if (mind.mScripted != nullptr && savedNumber(mind.mScripted->mId) == id)
+                    return mind.mScripted;
+                for (const ESM4::AIPackage* package : mind.mPackages)
+                    if (savedNumber(package->mId) == id)
+                        return package;
                 return nullptr;
             };
             for (const FalloutScript::FormId id : saved->mDone)
@@ -521,10 +523,10 @@ namespace OFMechanics
         }
 
         /// The packages that scripts gave the actor, the last first, as records
-        std::vector<const ESM4::AIPackage*> scriptPackagesOf(const OFWorld::Ptr& ptr)
+        const ESM4::AIPackage* scriptPackageOf(const OFWorld::Ptr& ptr)
         {
             OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
-            return scripts != nullptr ? scripts->scriptPackages(ptr) : std::vector<const ESM4::AIPackage*>();
+            return scripts != nullptr ? scripts->scriptPackage(ptr) : nullptr;
         }
 
         /// Whether a character needs a mind though it has no package: it goes for the player when it sees it, or
@@ -877,7 +879,7 @@ namespace OFMechanics
                     mCommands[refNum] = command;
                 }
         const auto command = mCommands.find(refNum);
-        if (command == mCommands.end() && packagesOf(ptr).empty() && scriptPackagesOf(ptr).empty() && !needsMind(ptr))
+        if (command == mCommands.end() && packagesOf(ptr).empty() && scriptPackageOf(ptr) == nullptr && !needsMind(ptr))
         {
             // No mind, but it is there: whoever looks for those that see a thing finds it
             mUnminded[ptr.mRef] = ptr;
@@ -895,7 +897,7 @@ namespace OFMechanics
             ^ refNum.mIndex ^ 0x9E3779B97F4A7C15ull;
         mUnminded.erase(ptr.mRef);
         Mind& mind = *mMinds.emplace(ptr.mRef, std::make_unique<Mind>(ptr, packagesOf(ptr), seed)).first->second;
-        mind.mScripted = scriptPackagesOf(ptr);
+        mind.mScripted = scriptPackageOf(ptr);
         restoreState(mind);
         return mind;
     }
@@ -908,14 +910,27 @@ namespace OFMechanics
         if (found == mMinds.end())
         {
             // A character with no packages of its own has no mind until a script gives it one, or it has to fight
-            if (scriptPackagesOf(ptr).empty() && !needsMind(ptr))
+            if (scriptPackageOf(ptr) == nullptr && !needsMind(ptr))
                 return;
             makeMind(ptr).mReview = 0.f;
             return;
         }
-        found->second->mScripted = scriptPackagesOf(ptr);
+        found->second->mScripted = scriptPackageOf(ptr);
         found->second->mReview = 0.f;
         found->second->mExplain = true;
+    }
+
+    void FalloutActors::restart(const OFWorld::Ptr& ptr, bool tell)
+    {
+        evaluate(ptr);
+        const auto found = mMinds.find(ptr.mRef);
+        if (found == mMinds.end())
+            return;
+        Mind& mind = *found->second;
+        mind.mRestart = true;
+        mind.mChangeTold = mind.mChangeTold || !tell;
+        mind.mDone.erase(mind.mPackage);
+        mind.mDone.erase(mind.mScripted);
     }
 
     void FalloutActors::knock(const OFWorld::Ptr& ptr, const osg::Vec3f& velocity, float seconds)
@@ -3252,6 +3267,7 @@ namespace OFMechanics
             Choice fresh; // the first that is on and not done
             Choice current; // the one that is followed, when it is done and still on
             Choice done; // the first of the others that are done and on
+            Choice over; // the one of a script, when it is done
             // Why the package that is followed is not the one to follow, for the log
             std::string followedIs = "on";
             // What a review that a script asked for found of each package (EvaluatePackage), for the log
@@ -3311,6 +3327,15 @@ namespace OFMechanics
                     return;
                 }
                 explain(*package, mind.mDone.count(package) == 0 ? "on" : "on, done");
+                // One of a script that is done gives way to the actor's own, done before or not (NV 0x8DA670: no choice
+                // while its step is not DONE, then the normal one); an actor in its furniture is still at it
+                if (scripted && mind.mDone.count(package) != 0
+                    && (package != mind.mPackage || mind.mExpired || frame.mScripts == nullptr
+                        || !frame.mScripts->usesFurniture(mind.mPtr)))
+                {
+                    over = std::move(choice);
+                    return;
+                }
                 if (mind.mDone.count(package) == 0)
                     fresh = std::move(choice);
                 else if (package == mind.mPackage)
@@ -3318,8 +3343,7 @@ namespace OFMechanics
                 else if (done.mPackage == nullptr)
                     done = std::move(choice);
             };
-            for (const ESM4::AIPackage* package : mind.mScripted)
-                consider(package, true);
+            consider(mind.mScripted, true);
             for (const ESM4::AIPackage* package : mind.mPackages)
                 consider(package, false);
             // An actor sitting in the furniture that its package led it to stays there while that package is on and
@@ -3330,7 +3354,8 @@ namespace OFMechanics
             const Choice& chosen = seated     ? current
                 : fresh.mPackage != nullptr   ? fresh
                 : current.mPackage != nullptr ? current
-                                              : done;
+                : done.mPackage != nullptr    ? done
+                                              : over;
             if (mind.mExplain)
             {
                 mind.mExplain = false;
@@ -3339,7 +3364,8 @@ namespace OFMechanics
                                  << (chosen.mPackage != nullptr ? chosen.mPackage->mEditorId : std::string("none"));
             }
 
-            if (chosen.mPackage == mind.mPackage)
+            const bool restart = std::exchange(mind.mRestart, false);
+            if (chosen.mPackage == mind.mPackage && !restart)
             {
                 // The package that a saved game kept goes on from where the character is, without a new beginning
                 if (mind.mNeedsGoal && chosen.mPackage != nullptr)
@@ -3397,6 +3423,15 @@ namespace OFMechanics
                     raise(frame, mind.mPtr, *chosen.mPackage, OFScript::FalloutScripts::PackageEvent::Change);
                 }
                 return;
+            }
+
+            // One slot: another package takes the place of the one of a script
+            if (mind.mScripted != nullptr && chosen.mPackage != mind.mScripted)
+            {
+                if (frame.mScripts != nullptr)
+                    frame.mScripts->scriptPackageOver(mind.mPtr);
+                mind.mDone.erase(mind.mScripted);
+                mind.mScripted = nullptr;
             }
 
             // A character that goes back and forth between the same two packages is told once, and again later

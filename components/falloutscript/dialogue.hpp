@@ -55,6 +55,7 @@ namespace FalloutScript
         std::uint8_t mNumber = 0; // the number in the name of the voice file
         std::uint32_t mEmotion = 0; // 0 neutral, 1 anger, 2 disgust, 3 fear, 4 sad, 5 happy, 6 surprise, 7 pained
         std::int32_t mEmotionValue = 0;
+        bool mEmotionAnimation = false; // the flag 1 of TRDT (+0x24 of the response, NV 0x543C30)
         FormId mSound = 0; // a sound record that replaces the voice file
         FormId mSpeakerAnimation = 0;
         FormId mListenerAnimation = 0;

@@ -340,6 +340,7 @@ namespace OFScript
             if (!text.empty())
                 tellPlayer(text, 2, 2.f);
         });
+        mEquipment.setLockRefusedListener([this] { tellPlayer(gameSettingText("sCantUnequipGeneric"), 0, 2.f); });
         FalloutScript::addCombatCommands(mInterpreter, mCombat, mActors, *this);
         FalloutScript::addAnimationCommands(mInterpreter, mOpenStates, *this, game);
         // The container of an item is the holder its script was last run for
@@ -347,18 +348,17 @@ namespace OFScript
             const auto found = mItemHolders.find(call.mReference);
             return found == mItemHolders.end() ? 0.0 : static_cast<double>(found->second);
         });
-        // Whether the character moves with the stance of sneaking: the player's stance is the key it holds, and the
-        // others sneak when a script forced them to (SetForceSneak: the gait their walk and their animation follow); a
-        // package that makes them is not read yet
+        // Whether the character moves with the stance of sneaking
         mInterpreter.setHandler("IsSneaking", [this](FalloutScript::CallContext& call) {
-            if (call.mReference == 0)
+            // NV 0x4997B0 (FO3 0x515299): the movement word has 0x400 (sneaking) and not 0x800 (swimming)
+            if (call.mReference == 0 || std::this_thread::get_id() != mMainThread)
                 return 0.0;
-            if (call.mReference != mPlayer)
-                return mActorStatus.overrideOf(call.mReference).mForceSneak ? 1.0 : 0.0;
-            if (std::this_thread::get_id() != mMainThread)
-                return 0.0;
-            const OFWorld::Ptr body = OFBase::Environment::get().getWorld()->getPlayerPtr();
-            return !body.isEmpty() && OFBase::Environment::get().getMechanicsManager()->isSneaking(body) ? 1.0 : 0.0;
+            const OFWorld::Ptr body = call.mReference == mPlayer ? OFBase::Environment::get().getWorld()->getPlayerPtr()
+                                                                 : findReference(call.mReference);
+            return !body.isEmpty() && isActor(call.mReference)
+                    && OFBase::Environment::get().getMechanicsManager()->isSneaking(body)
+                ? 1.0
+                : 0.0;
         });
         // The trigger it is called on runs its OnTriggerEnter block for the actor it names, as if that actor had walked
         // in
@@ -445,9 +445,11 @@ namespace OFScript
             rewardExperience(FalloutScript::intArgument(call, 0));
             return 0.0;
         });
-        // The menu of a workbench, a reloading bench or a campfire is for the player; the screen shows it. The call
-        // comes from the script of the bench (the reference is the bench) or from a quest (none), so none is refused.
+        // The menu of a workbench, a reloading bench or a campfire is for the player; the screen shows it
         mInterpreter.setHandler("ShowRecipeMenu", [this](FalloutScript::CallContext& call) {
+            // NV 0x5DEB10: on an actor (the player too) or a talking activator that speaks for one
+            if (speakingActorOf(call.mReference) == 0)
+                return 0.0;
             return openRecipes(FalloutScript::formArgument(call, 0)) ? 1.0 : 0.0;
         });
         // The barter menu of a conversation: the character the script is called on trades with the player, and the
@@ -458,7 +460,9 @@ namespace OFScript
             return openRepairServices(call.mReference) ? 1.0 : 0.0;
         });
         mInterpreter.setHandler("ShowBarterMenu", [this](FalloutScript::CallContext& call) {
-            return openBarter(call.mReference, FalloutScript::intArgument(call, 0)) ? 1.0 : 0.0;
+            // NV 0x5CEEB0, FO3 0x52A230: not on the player; a talking activator stands for the actor it speaks for
+            const FalloutScript::FormId vendor = call.mReference == mPlayer ? 0 : speakingActorOf(call.mReference);
+            return openBarter(vendor, FalloutScript::intArgument(call, 0)) ? 1.0 : 0.0;
         });
         // The things a companion carries: the result of the wheel's trade topic calls this on the companion, and the
         // screen of the containers shows them (what the player puts into the pack of a companion is not made yet)
@@ -495,7 +499,9 @@ namespace OFScript
         // the cards of the deck record, as the kind of opponent that the integer says (0, or 1 for the four of the
         // tournament), and asks for the share of its money that the float is
         mInterpreter.setHandler("ShowCaravanMenu", [this](FalloutScript::CallContext& call) {
-            return openCaravan(call.mReference, FalloutScript::formArgument(call, 0),
+            if (call.mReference == 0 || call.mReference == mPlayer)
+                return 0.0;
+            return openCaravan(speakingActorOf(call.mReference), FalloutScript::formArgument(call, 0),
                        FalloutScript::intArgument(call, 1), static_cast<float>(FalloutScript::argument(call, 2)))
                 ? 1.0
                 : 0.0;
@@ -514,6 +520,19 @@ namespace OFScript
         FalloutScript::addActorValueCommands(mInterpreter, mActorValues, mActors, mProgress);
         FalloutScript::addActorTraitCommands(mInterpreter, *this);
         FalloutScript::addDialogueCommands(mInterpreter, mDialogue);
+        // NV 0x5A1150 (FO3 0x511490): an actor is in the player's conversation (+0x7D) or says a line (0x8F6FC0); of
+        // anything else the actor that speaks through it is asked
+        mInterpreter.setHandler(
+            "IsTalking", [this](FalloutScript::CallContext& call) { return isTalking(call.mReference) ? 1.0 : 0.0; });
+        // NV 0x5A4480 and 0x5A4540 (FO3 0x513310, 0x513390): the emotion of the line the character said last, -1 when
+        // the response does not ask for the animation of it
+        mInterpreter.setHandler("GetDialogueEmotion", [this](FalloutScript::CallContext& call) {
+            const FalloutScript::LineEmotion emotion = emotionOf(call.mReference);
+            return !isActor(call.mReference) ? 0.0 : emotion.mAnimation ? static_cast<double>(emotion.mType) : -1.0;
+        });
+        mInterpreter.setHandler("GetDialogueEmotionValue", [this](FalloutScript::CallContext& call) {
+            return isActor(call.mReference) ? static_cast<double>(emotionOf(call.mReference).mValue) : 0.0;
+        });
         FalloutScript::addChargenCommands(
             mInterpreter, mChargen, [this] { beginChargenPage(); },
             [this](FalloutScript::FormId reference) -> std::optional<FalloutScript::CharacterBase> {
@@ -980,6 +999,10 @@ namespace OFScript
         mTriggerActors.clear();
         mScriptPackages.clear();
         {
+            const std::lock_guard lock(mLineEmotionMutex);
+            mLineEmotions.clear();
+        }
+        {
             // a load or a new game makes new processes (0x8D7510 zeroes the height)
             const std::lock_guard lock(mHeightCacheMutex);
             mHeightCache.clear();
@@ -1148,6 +1171,9 @@ namespace OFScript
                     if (playerClass->mTagSkills[static_cast<std::size_t>(slot)] >= 0)
                         mChargen.setTagSlot(slot, playerClass->mTagSkills[static_cast<std::size_t>(slot)]);
         mObjects.clear();
+        mScriptPlaces.clear();
+        mScriptFront = 0;
+        mScriptBack = 0;
         {
             const std::lock_guard lock(mDeferredMutex);
             mDeferred.clear();
@@ -1230,8 +1256,10 @@ namespace OFScript
             updateProgress(0);
             const FalloutScript::BlockFilter filter
                 = [this](const FalloutScript::Block& block) { return menuBlockRuns(block); };
+            // The order of a frame (0x86E650): the characters, the quests, then the objects of the cells
+            mObjects.updateMenu(actorScriptOrder(mObjects.menuUpdating()), filter);
             mQuests.updateMenu(frametime, filter);
-            mObjects.updateMenu(filter);
+            mObjects.updateMenu(cellScriptOrder(mObjects.menuUpdating()), filter, true);
             // The radio goes on while a menu is open (the Pip-Boy is where it is tuned): a line that ends is followed by the
             // next
             updateRadio(frametime);
@@ -1320,8 +1348,10 @@ namespace OFScript
         updateDamage(frametime);
         updateSpawn();
         updateProgress(frametime);
+        // The order of a frame (0x86E650): the characters, the quests, then the objects of the cells
+        mObjects.update(actorScriptOrder(mObjects.updating()));
         mQuests.update(frametime);
-        mObjects.update();
+        mObjects.update(cellScriptOrder(mObjects.updating()), true);
     }
 
     void FalloutScripts::runOnMainThread(std::function<void()> action)
@@ -1409,7 +1439,86 @@ namespace OFScript
         if (mTriggerShapes.size() != volumesBefore)
             Log(Debug::Info) << "Trigger volumes: " << (mTriggerShapes.size() - volumesBefore) << " in a loaded cell, "
                              << mTriggerShapes.size() << " in all";
+        listScripts(cell);
         spawnCellLoaded(cell);
+    }
+
+    void FalloutScripts::listScripts(OFWorld::CellStore& cell)
+    {
+        const OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
+        std::vector<std::tuple<std::uint64_t, std::uint64_t, FalloutScript::FormId>> pushes;
+        cell.forEach([&](const OFWorld::Ptr& ptr) {
+            const FalloutScript::FormId reference = referenceOf(ptr);
+            if (reference != 0 && mObjects.has(reference) && !isCharacterOrCreature(ptr))
+            {
+                const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+                pushes.emplace_back(model.listKey(ref, !cell.isExterior()), model.pushStamp(ref), reference);
+            }
+            return true;
+        });
+        std::sort(pushes.begin(), pushes.end());
+        for (const auto& [key, stamp, reference] : pushes)
+            mScriptPlaces[reference] = { stamp <= model.scriptListStamp() ? ++mScriptBack : --mScriptFront, stamp };
+    }
+
+    std::vector<FalloutScript::FormId> FalloutScripts::actorScriptOrder(
+        const std::vector<FalloutScript::FormId>& running)
+    {
+        std::set<FalloutScript::FormId> left;
+        for (const FalloutScript::FormId reference : running)
+            if (mTriggerActors.contains(reference) && !isDisabled(reference))
+                left.insert(reference);
+        std::vector<FalloutScript::FormId> order;
+        if (left.empty())
+            return order;
+        for (const OFWorld::Ptr& ptr : OFBase::Environment::get().getMechanicsManager()->highActors())
+            if (const FalloutScript::FormId reference = referenceOf(ptr); left.erase(reference) != 0)
+                order.push_back(reference);
+        order.insert(order.end(), left.begin(), left.end());
+        return order;
+    }
+
+    std::vector<FalloutScript::FormId> FalloutScripts::cellScriptOrder(
+        const std::vector<FalloutScript::FormId>& running)
+    {
+        const OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
+        // An object that was pushed again (made, or moved into the cell) is at the front, the last one first
+        std::vector<std::pair<std::uint64_t, FalloutScript::FormId>> pushed;
+        std::vector<FalloutScript::FormId> listed;
+        for (const FalloutScript::FormId reference : running)
+        {
+            const auto object = mReferences.find(reference);
+            if (reference == mPlayer || object == mReferences.end())
+                continue;
+            const auto place = mScriptPlaces.find(reference);
+            if (place == mScriptPlaces.end() && mTriggerActors.contains(reference))
+                continue;
+            listed.push_back(reference);
+            const std::uint64_t stamp = model.pushStamp(object->second.getCellRef().getRefNum());
+            if (place == mScriptPlaces.end() || place->second.mStamp != stamp)
+                pushed.emplace_back(stamp, reference);
+        }
+        std::sort(pushed.begin(), pushed.end());
+        for (const auto& [stamp, reference] : pushed)
+            mScriptPlaces[reference] = { --mScriptFront, stamp };
+        // The squares outside from the west, and in each column from the south (0x455542 to 0x4555D8; [grid+0x10] is
+        // filled from the lowest x and y, 0x452FF0)
+        std::vector<std::tuple<int, int, std::int64_t, FalloutScript::FormId>> places;
+        for (const FalloutScript::FormId reference : listed)
+        {
+            const OFWorld::CellStore* cell = mReferences.at(reference).getCell();
+            const bool outside = cell != nullptr && cell->isExterior();
+            places.emplace_back(outside ? cell->getCell()->getGridX() : 0, outside ? cell->getCell()->getGridY() : 0,
+                mScriptPlaces.at(reference).mRank, reference);
+        }
+        std::sort(places.begin(), places.end());
+        std::vector<FalloutScript::FormId> order;
+        order.reserve(places.size() + 1);
+        for (const auto& [x, y, rank, reference] : places)
+            order.push_back(reference);
+        // The player's own script is the last (0x4555DF)
+        order.push_back(mPlayer);
+        return order;
     }
 
     void FalloutScripts::registerTrigger(const OFWorld::Ptr& ptr, FalloutScript::FormId reference)
@@ -1690,6 +1799,7 @@ namespace OFScript
                     mHeightCache.erase(reference);
                 }
                 mObjects.setLoaded(reference, false);
+                mScriptPlaces.erase(reference);
                 mLoadWhenEnabled.erase(reference);
                 mReferences.erase(reference);
                 mTriggerShapes.erase(reference);
@@ -1828,6 +1938,14 @@ namespace OFScript
             mDisabled[reference] = disabled;
             return;
         }
+        if (mTriggerActors.contains(reference))
+        {
+            if (!disabled)
+                mScriptPlaces.erase(reference); // 0x545590
+            else if (ptr.getRefData().isEnabled() && mObjects.has(reference))
+                mScriptPlaces[reference] = { --mScriptFront,
+                    OFBase::Environment::get().getWorldModel()->pushStamp(ptr.getCellRef().getRefNum()) };
+        }
         if (disabled)
             OFBase::Environment::get().getWorld()->disable(ptr);
         else
@@ -1904,6 +2022,7 @@ namespace OFScript
             if (!leftLoadedCells(reference))
                 continue;
             mObjects.setLoaded(reference, false);
+            mScriptPlaces.erase(reference);
             mReferences.erase(reference);
             mTriggerShapes.erase(reference);
             mTriggers.remove(reference);
@@ -3253,7 +3372,7 @@ namespace OFScript
             mods = mEquipment.equippedMods(attacker, weapon);
         }
         if (condition >= 0)
-            damage.mCondition = static_cast<double>(condition) / FalloutScript::ActorState::fullCondition;
+            damage.mCondition = FalloutScript::conditionShare(condition);
         const ESM4::Weapon* record = weapon != 0 ? mStore.get<ESM4::Weapon>().search(refId(weapon)) : nullptr;
         // The skill of the hands is unarmed
         int skill = AV::lastSkill;
@@ -5056,6 +5175,7 @@ namespace OFScript
                 said.mSpeaker = lineSpeaker != reference ? lineSpeaker : 0;
                 said.mVoice = voiceFile(lineSpeaker, line);
                 said.mText = line.mText;
+                said.mEmotion = { line.mEmotion, line.mEmotionValue, line.mEmotionAnimation };
                 said.mSeconds = lineSeconds(line.mText);
                 said.mTopic = topic;
                 said.mSpeakerBase = line.mSpeakerBase != 0 ? line.mSpeakerBase : numberOf(base);
@@ -5351,6 +5471,35 @@ namespace OFScript
         return mDialogue.active() && mDialogue.speaker().mReference == reference;
     }
 
+    bool FalloutScripts::isTalking(FalloutScript::FormId reference)
+    {
+        if (reference == 0 || std::this_thread::get_id() != mMainThread)
+            return false;
+        if (inConversationWith(reference))
+            return true;
+        for (const Saying& saying : mSayings)
+            if (saying.mStarted && saying.mNext < saying.mLines.size())
+            {
+                const FalloutScript::FormId speaker = saying.mLines[saying.mNext].mSpeaker;
+                if ((speaker != 0 ? speaker : saying.mReference) == reference)
+                    return true;
+            }
+        return false;
+    }
+
+    void FalloutScripts::keepEmotion(FalloutScript::FormId speaker, const FalloutScript::LineEmotion& emotion)
+    {
+        const std::lock_guard lock(mLineEmotionMutex);
+        mLineEmotions[speaker] = emotion;
+    }
+
+    FalloutScript::LineEmotion FalloutScripts::emotionOf(FalloutScript::FormId speaker)
+    {
+        const std::lock_guard lock(mLineEmotionMutex);
+        const auto found = mLineEmotions.find(speaker);
+        return found != mLineEmotions.end() ? found->second : FalloutScript::LineEmotion();
+    }
+
     void FalloutScripts::raiseNothingSaid()
     {
         std::vector<std::pair<FalloutScript::FormId, FalloutScript::FormId>> told;
@@ -5437,6 +5586,7 @@ namespace OFScript
             {
                 saying->mStarted = true;
                 saying->mWait = line.mSeconds;
+                keepEmotion(sayerOf(line), line.mEmotion);
                 bool voiced = false;
                 if (!line.mVoice.empty())
                 {
@@ -5520,6 +5670,9 @@ namespace OFScript
             return false;
         mConversationVoiceFile = voiceFile(mDialogue.speaker().mReference, view.mLines[index]);
         mConversationVoiceSpeaker = mDialogue.speaker().mReference;
+        const FalloutScript::DialogueLine& line = view.mLines[index];
+        keepEmotion(line.mSpeaker != 0 ? line.mSpeaker : mConversationVoiceSpeaker,
+            { line.mEmotion, line.mEmotionValue, line.mEmotionAnimation });
         if (mConversationVoiceFile.empty())
         {
             mConversationVoice = static_cast<int>(VoiceState::None);
@@ -6005,6 +6158,11 @@ namespace OFScript
         const std::lock_guard lock(mTalkingActorMutex);
         const auto found = mTalkingActors.find(base);
         return base != 0 && found != mTalkingActors.end() ? found->second : 0;
+    }
+
+    FalloutScript::FormId FalloutScripts::speakingActorOf(FalloutScript::FormId reference)
+    {
+        return reference != 0 && isActor(reference) ? reference : talkingActorOf(reference);
     }
 
     bool FalloutScripts::holdsItems(FalloutScript::FormId holder)
@@ -6754,21 +6912,28 @@ namespace OFScript
 
     void FalloutScripts::addScriptPackage(FalloutScript::FormId actor, FalloutScript::FormId package)
     {
+        if (mStore.get<ESM4::AIPackage>().search(refId(package)) == nullptr)
+            return;
         // The packages are read by the characters on the thread of the frame, so they are changed there
         runOnMainThread([this, actor, package] {
-            // A package that is among them already is the last again
-            FalloutScript::addScriptPackage(mScriptPackages, actor, package);
-            evaluatePackage(actor);
+            mScriptPackages[actor] = package;
+            const OFWorld::Ptr ptr = findReference(actor);
+            if (!ptr.isEmpty() && actor != mPlayer)
+                OFBase::Environment::get().getMechanicsManager()->restartFalloutPackages(ptr, true);
         });
     }
 
     void FalloutScripts::removeScriptPackage(FalloutScript::FormId actor)
     {
         runOnMainThread([this, actor] {
-            if (mScriptPackages.find(actor) == mScriptPackages.end())
+            mCombat.stop(actor); // vf 0x434 (0x5CC7F7)
+            // The package of UseWeapon keeps its place (a runtime package, 0x5CC817)
+            if (mScriptedAttacks.contains(actor))
                 return;
-            FalloutScript::removeScriptPackage(mScriptPackages, actor);
-            evaluatePackage(actor);
+            mScriptPackages.erase(actor);
+            const OFWorld::Ptr ptr = findReference(actor);
+            if (!ptr.isEmpty() && actor != mPlayer)
+                OFBase::Environment::get().getMechanicsManager()->restartFalloutPackages(ptr, false);
         });
     }
 
@@ -6784,17 +6949,19 @@ namespace OFScript
 
     void FalloutScripts::resetAI(FalloutScript::FormId actor)
     {
-        // The package that a script gave the character ends, it gets up from the furniture it uses, then it looks at
-        // its packages again (FalloutNV.exe's reset branch, FalloutScript::resetScriptPackages): Cass's hire, INFO
-        // 0x15d054, runs ResetAI after EvaluatePackage "so Cass gets off the stool" that a script package put her on
+        // (Cass's hire, INFO 0x15d054, runs it after EvaluatePackage "so Cass gets off the stool" that a script package
+        // put her on)
         runOnMainThread([this, actor] {
-            FalloutScript::resetScriptPackages(mScriptPackages, actor);
+            // The player is passed over (vf 0x360, 0x8D0360), and so is one that is deleted or disabled (0x5C955A)
+            if (actor == mPlayer || isDisabled(actor))
+                return;
+            mCombat.stop(actor);
+            mScriptPackages.erase(actor);
             const OFWorld::Ptr ptr = findReference(actor);
             if (ptr.isEmpty())
                 return;
             leaveFurniture(ptr);
-            if (ptr != OFBase::Environment::get().getWorld()->getPlayerPtr())
-                OFBase::Environment::get().getMechanicsManager()->evaluateFalloutPackages(ptr);
+            OFBase::Environment::get().getMechanicsManager()->restartFalloutPackages(ptr, true);
         });
     }
 
@@ -6827,16 +6994,10 @@ namespace OFScript
         return record != nullptr && (record->mData.flags & 0x1) != 0;
     }
 
-    std::vector<const ESM4::AIPackage*> FalloutScripts::scriptPackages(const OFWorld::Ptr& actor) const
+    const ESM4::AIPackage* FalloutScripts::scriptPackage(const OFWorld::Ptr& actor) const
     {
-        std::vector<const ESM4::AIPackage*> result;
         const auto found = mScriptPackages.find(referenceOf(actor));
-        if (found == mScriptPackages.end())
-            return result;
-        for (auto it = found->second.rbegin(); it != found->second.rend(); ++it)
-            if (const ESM4::AIPackage* package = mStore.get<ESM4::AIPackage>().search(refId(*it)))
-                result.push_back(package);
-        return result;
+        return found != mScriptPackages.end() ? mStore.get<ESM4::AIPackage>().search(refId(found->second)) : nullptr;
     }
 
     bool FalloutScripts::setEnabled(const OFWorld::Ptr& ptr, bool enabled)

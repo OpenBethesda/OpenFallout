@@ -86,7 +86,8 @@ namespace FalloutScript::World
 
     double weatherPercent(const SkyView& sky)
     {
-        return sky.mCurrent.mPresent ? sky.mPercent : 0.0;
+        // NV 0x6447D0 (FO3 0x514A45): the field +0xF4 of the sky, whatever its weathers are
+        return sky.mPercent;
     }
 
     double classificationShare(const SkyView& sky, std::uint8_t bit)

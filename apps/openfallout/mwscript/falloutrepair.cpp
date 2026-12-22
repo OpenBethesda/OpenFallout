@@ -52,6 +52,12 @@ namespace OFScript
         {
             return (condition + 9) / 10 >= 100;
         }
+
+        /// What a repair leaves is the copy's own health, the whole of it too (NV 0x7B5F5A, 0x7B813E)
+        int keptCondition(int condition)
+        {
+            return condition >= FalloutScript::ActorState::fullCondition ? FalloutScript::mendedCondition : condition;
+        }
     }
 
     const FalloutScript::Repair::Settings& FalloutScripts::repairSettings()
@@ -84,7 +90,7 @@ namespace OFScript
             // The executable works the whole number of the threshold and of the rating with the factor of the condition,
             // and shows the whole number of that (0x646360)
             const FalloutScript::Wear::Settings& wear = wearSettings();
-            const double fraction = static_cast<double>(condition) / FalloutScript::ActorState::fullCondition;
+            const double fraction = FalloutScript::conditionShare(condition);
             stat.mThreshold = static_cast<int>(FalloutScript::Wear::armorShown(wear, std::trunc(info.mThreshold), fraction));
             stat.mRating = static_cast<int>(FalloutScript::Wear::armorShown(wear, info.mRating, fraction));
         }
@@ -301,7 +307,7 @@ namespace OFScript
         });
         if (donor == view->mDonors.end())
             return -1;
-        const int result = donor->mResult;
+        const int result = keptCondition(donor->mResult);
         // The donor is used up, one copy of it; the copy of another kind that is on comes off with its last copy
         // (only the copies that are alike count: another copy of the donor with its own condition stays in the pack)
         if (donorItem != item && mEquipment.isEquippedCopy(mPlayer, donorItem, donorCondition))
@@ -311,7 +317,10 @@ namespace OFScript
                 if (held.copy() == donorCondition)
                     alike = held.mCount;
             if (alike <= 1)
+            {
+                mEquipment.setLocked(mPlayer, donorItem, false); // used up, locked or not
                 mEquipment.unequip(mPlayer, donorItem);
+            }
         }
         if (mActors.removeCopy(mPlayer, donorItem, 1, donorCondition) <= 0)
             return -1;
@@ -433,7 +442,7 @@ namespace OFScript
                 listed.mWorn = row.mEquipped && unit == 0;
                 listed.mCost = cost;
                 listed.mCanPay = cost > 0 && cost <= view.mCaps;
-                listed.mHealth = info.mHealth * row.mCondition / FalloutScript::ActorState::fullCondition;
+                listed.mHealth = info.mHealth * FalloutScript::conditionShare(row.mCondition);
                 listed.mStat = stat;
                 listed.mCapStat = capStat;
                 view.mTotal += cost;
@@ -493,9 +502,9 @@ namespace OFScript
         {
             // The copy goes to the condition the vendor leaves things in, and stays on if it was on
             if (row->mWorn && mEquipment.isEquipped(mPlayer, row->mItem, row->mCondition, row->mMods))
-                mEquipment.setEquippedCondition(mPlayer, row->mItem, view->mCap);
+                mEquipment.setEquippedCondition(mPlayer, row->mItem, keptCondition(view->mCap));
             else
-                mActors.setCondition(mPlayer, row->mItem, row->mCondition, view->mCap, 1, row->mMods);
+                mActors.setCondition(mPlayer, row->mItem, row->mCondition, keptCondition(view->mCap), 1, row->mMods);
             ++done;
         }
         // One payment: the caps go from the player to the vendor

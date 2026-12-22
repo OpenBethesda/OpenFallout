@@ -58,8 +58,7 @@ namespace
         World::SightFacts mFacts;
         bool mRayClear = true;
         std::vector<std::pair<World::Vec3, World::Vec3>> mRays;
-        std::map<FormId, std::string> mCellOfReference;
-        std::map<FormId, std::string> mCellNames;
+        std::set<std::pair<FormId, FormId>> mInCell;
         std::map<FormId, std::uint32_t> mTypes;
         std::map<FormId, FormId> mBases;
         std::map<FormId, FormId> mParents;
@@ -69,7 +68,7 @@ namespace
         int mPersistent = 0;
         std::set<FormId> mActors;
         std::set<FormId> mDead;
-        std::set<FormId> mWaterActivators;
+        double mHeight = 1.0;
         std::set<FormId> mRecordedOpen;
         std::vector<std::pair<FormId, bool>> mDoors;
         std::vector<std::pair<FormId, double>> mSizes;
@@ -119,16 +118,8 @@ namespace
             mRays.emplace_back(from, to);
             return mRayClear;
         }
-        std::optional<std::string> cellNameOfReference(FormId reference) override
-        {
-            const auto found = mCellOfReference.find(reference);
-            return found == mCellOfReference.end() ? std::nullopt : std::optional<std::string>(found->second);
-        }
-        std::optional<std::string> cellNameOfCell(FormId cell) override
-        {
-            const auto found = mCellNames.find(cell);
-            return found == mCellNames.end() ? std::nullopt : std::optional<std::string>(found->second);
-        }
+        bool inCell(FormId reference, FormId cell) override { return mInCell.count({ reference, cell }) != 0; }
+        double heightFactor(FormId) override { return mHeight; }
         std::optional<std::uint32_t> baseRecordType(FormId reference) override
         {
             const auto found = mTypes.find(reference);
@@ -158,7 +149,6 @@ namespace
         int persistentReferenceCount() override { return mPersistent; }
         bool isActor(FormId reference) override { return mActors.count(reference) != 0; }
         bool isDeadActor(FormId reference) override { return mDead.count(reference) != 0; }
-        bool isWaterActivator(FormId reference) override { return mWaterActivators.count(reference) != 0; }
         bool recordedDefaultOpen(FormId reference) override { return mRecordedOpen.count(reference) != 0; }
         void setDoorOpen(FormId reference, bool open) override { mDoors.emplace_back(reference, open); }
         void setActorSize(FormId actor, double size) override { mSizes.emplace_back(actor, size); }
@@ -294,15 +284,13 @@ namespace
 
     // ---- Cells and forms
 
-    TEST(FalloutScriptWorldCommandsTest, the_cell_of_a_reference_is_matched_by_the_start_of_its_name)
+    TEST(FalloutScriptWorldCommandsTest, the_cell_is_asked_of_the_second_argument_or_the_reference_called_on)
     {
         Runner runner;
-        runner.mWorld.mCellNames[cellA] = "Goodsprings";
-        runner.mWorld.mCellOfReference[guard] = "goodsprings saloon";
-        EXPECT_EQ(runner.call("GetInCellParam", guard, { number(cellA), number(guard) }), 1.0);
+        runner.mWorld.mInCell = { { guard, cellA } };
+        EXPECT_EQ(runner.call("GetInCellParam", door, { number(cellA), number(guard) }), 1.0);
         EXPECT_EQ(runner.call("GetInCellParam", guard, { number(cellA) }), 1.0);
-        runner.mWorld.mCellOfReference[guard] = "Novac";
-        EXPECT_EQ(runner.call("GetInCellParam", guard, { number(cellA) }), 0.0);
+        EXPECT_EQ(runner.call("GetInCellParam", door, { number(cellA) }), 0.0);
         EXPECT_EQ(runner.call("GetInCellParam", guard, { number(0) }), 0.0);
         EXPECT_EQ(runner.call("GetInCellParam", { number(cellA) }), 0.0);
     }
@@ -314,7 +302,7 @@ namespace
         EXPECT_EQ(runner.call("GetIsObjectType", door, { number(0x1C) }), 1.0);
         EXPECT_EQ(runner.call("GetIsObjectType", door, { number(0x2A) }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("DOOR") }), 1.0);
-        EXPECT_EQ(runner.call("GetIsFormType", door, { text("door") }), 1.0);
+        EXPECT_EQ(runner.call("GetIsFormType", door, { text("door") }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("NPC_") }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("XXXX") }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("") }), 0.0);
@@ -429,6 +417,10 @@ namespace
         EXPECT_DOUBLE_EQ(runner.mPlacements.mScales[0].second, 2.0);
         runner.call("ModScale", guard, { number(0.5) });
         EXPECT_EQ(runner.mPlacements.mScales.size(), 1u);
+        // The sum starts at the size with the height of the record (NV 0x567400)
+        runner.mWorld.mHeight = 0.5;
+        runner.call("ModScale", door, { number(0.25) });
+        EXPECT_DOUBLE_EQ(runner.mPlacements.mScales.back().second, 1.2);
     }
 
     TEST(FalloutScriptWorldCommandsTest, a_reference_turns_by_the_degrees_a_second_for_the_seconds_of_the_frame)
@@ -486,11 +478,10 @@ namespace
         EXPECT_EQ(runner.call("IsInDangerousWater", door), 0.0);
     }
 
-    TEST(FalloutScriptWorldCommandsTest, a_water_object_is_an_activator_with_a_water_type)
+    TEST(FalloutScriptWorldCommandsTest, no_script_runs_while_a_water_object_is_activated)
     {
         Runner runner;
-        runner.mWorld.mWaterActivators.insert(door);
-        EXPECT_EQ(runner.call("IsWaterObject", door), 1.0);
+        EXPECT_EQ(runner.call("IsWaterObject", door), 0.0);
         EXPECT_EQ(runner.call("IsWaterObject", guard), 0.0);
         EXPECT_EQ(runner.call("IsWaterObject"), 0.0);
     }
@@ -515,7 +506,6 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_sky_with_no_weather_answers_with_zero)
     {
         Runner runner;
-        EXPECT_EQ(runner.call("GetCurrentWeatherPercent"), 0.0);
         EXPECT_EQ(runner.call("IsCloudy"), 0.0);
         EXPECT_EQ(runner.call("GetWindSpeed"), 0.0);
         EXPECT_EQ(runner.call("GetIsCurrentWeather", { number(weatherA) }), 0.0);
@@ -748,7 +738,11 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_securitron_shows_the_picture_its_two_words_name)
     {
         Runner runner;
+        // The reference is the argument alone, and both words must be there (NV 0x5CF680)
         runner.call("SetSecuritronExpression", door, { number(0), text("Happy"), text("Eyes") });
+        runner.call("SetSecuritronExpression", guard, { number(door), text("Happy"), text("") });
+        EXPECT_TRUE(runner.mWorld.mTextures.empty());
+        runner.call("SetSecuritronExpression", guard, { number(door), text("Happy"), text("Eyes") });
         ASSERT_EQ(runner.mWorld.mTextures.size(), 1u);
         EXPECT_EQ(runner.mWorld.mTextures[0].mReference, door);
         EXPECT_EQ(runner.mWorld.mTextures[0].mShape, "Screen01:0");

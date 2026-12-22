@@ -83,7 +83,8 @@ namespace FalloutScript
             return 0.0;
         });
         interpreter.setHandler("PlaySound3D", [&world](CallContext& call) {
-            if (const FormId sound = formArgument(call, 0); sound != 0)
+            // NV 0x5C2362 to 0x5C237E (FO3 0x523693): only on a reference, which needs its 3D
+            if (const FormId sound = formArgument(call, 0); sound != 0 && call.mReference != 0)
                 world.playSound(sound, call.mReference);
             return 0.0;
         });

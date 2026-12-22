@@ -274,8 +274,7 @@ namespace OFScript
                         else if (copy.mCategory == FalloutScript::Pipboy::ItemCategory::Apparel)
                         {
                             const FalloutScript::Wear::Settings& wear = wearSettings();
-                            const double condition = static_cast<double>(stack.mCondition)
-                                / FalloutScript::ActorState::fullCondition;
+                            const double condition = FalloutScript::conditionShare(stack.mCondition);
                             copy.mRating = FalloutScript::Wear::armorShown(wear, row.mRating, condition);
                             // The executable cuts the threshold of the record to a whole number and the product again (0x646360), as the
                             // repair screen does
@@ -609,8 +608,7 @@ namespace OFScript
             }
             if (mEquipment.isEquippedCopy(mPlayer, item, condition))
             {
-                mEquipment.unequip(mPlayer, item);
-                return "unequipped";
+                return mEquipment.unequip(mPlayer, item) ? "unequipped" : std::string();
             }
             // Ammunition is put on only while the weapon in hand takes it
             if (info.mKind == FalloutScript::ItemKind::Ammo)
@@ -664,7 +662,14 @@ namespace OFScript
         if (count <= 0)
             return 0;
         // The copy that is on goes off when the last copy like it leaves
-        if (mEquipment.isEquippedCopy(mPlayer, item, condition) && have <= count)
+        const bool takesOff = mEquipment.isEquippedCopy(mPlayer, item, condition) && have <= count;
+        // NV 0x780A6D to 0x780AAF: one that is locked on is not dropped
+        if (takesOff && mEquipment.isLocked(mPlayer, item))
+        {
+            tellPlayer(gameSettingText("sCantRemoveWornItem"), 2, 2.f);
+            return 0;
+        }
+        if (takesOff)
             mEquipment.unequip(mPlayer, item);
         const int removed = mActors.removeCopy(mPlayer, item, count, condition);
         if (removed > 0)
@@ -708,7 +713,10 @@ namespace OFScript
                     if (held.copy() == stack.copy())
                         here = held.mCount;
                 if (here <= stack.mCount)
+                {
+                    mEquipment.setLocked(from, item, false); // a locked stack moves all the same (0x4CE380)
                     mEquipment.unequip(from, item);
+                }
             }
             const int taken = mActors.removeCopy(from, item, stack.mCount, stack.copy());
             if (taken > 0)

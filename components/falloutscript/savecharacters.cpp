@@ -117,6 +117,7 @@ namespace FalloutScript
                         out.form(stack.mOwner);
                         out.i32(stack.mCount);
                         out.boolean(stack.mWorn);
+                        out.boolean(stack.mLocked);
                     }
                 }
                 out.count(holder.mItemEdits.size());
@@ -176,7 +177,7 @@ namespace FalloutScript
                         const std::optional<FormId> item = in.form();
                         ActorState::Entry entry;
                         entry.mDelta = in.i64();
-                        const std::size_t stacks = in.count(13);
+                        const std::size_t stacks = in.count(14);
                         for (std::size_t k = 0; k < stacks; ++k)
                         {
                             ActorState::Stack stack;
@@ -184,7 +185,8 @@ namespace FalloutScript
                             stack.mOwner = in.form().value_or(0);
                             stack.mCount = in.i32();
                             stack.mWorn = in.boolean();
-                            if (stack.mKey >= 0 && ActorState::keyCondition(stack.mKey) <= ActorState::fullCondition
+                            stack.mLocked = in.boolean();
+                            if (stack.mKey >= 0 && ActorState::keyCondition(stack.mKey) <= mendedCondition
                                 && ActorState::keyMods(stack.mKey) <= ActorState::allMods && stack.mCount > 0)
                                 entry.mStacks.push_back(stack); // in the order of the file (0x4BEB69)
                         }
@@ -1007,9 +1009,9 @@ namespace FalloutScript
                         const int condition = in.i32();
                         const int number = in.i32();
                         // A stack is kept under its condition and the mods over it (a save of before the mods has none)
-                        if (id && item && condition >= 0 && ActorState::keyCondition(condition) <= ActorState::fullCondition
-                            && ActorState::keyMods(condition) <= ActorState::allMods && condition != ActorState::fullCondition
-                            && number > 0)
+                        if (id && item && condition >= 0 && ActorState::keyCondition(condition) <= mendedCondition
+                            && ActorState::keyMods(condition) <= ActorState::allMods
+                            && condition != ActorState::fullCondition && number > 0)
                             worn[*id][*item][condition] += number;
                     }
                 }
@@ -1026,14 +1028,13 @@ namespace FalloutScript
                 {
                     const std::optional<FormId> item = in.form();
                     const int condition = in.i32();
-                    if (item && condition >= 0 && condition < ActorState::fullCondition)
+                    if (item && condition >= 0 && condition <= mendedCondition)
                         armor[*item] = condition;
                 }
                 if (actor)
-                    conditions[*actor]
-                        = { std::clamp(weapon & 1023, 0, int(ActorState::fullCondition))
-                                | (std::clamp(weapon >> 10, 0, int(ActorState::allMods)) << 10),
-                            std::move(armor) };
+                    conditions[*actor] = { std::min(weapon & 1023, mendedCondition)
+                            | (std::clamp(weapon >> 10, 0, int(ActorState::allMods)) << 10),
+                        std::move(armor) };
             }
 
             {
@@ -1050,7 +1051,7 @@ namespace FalloutScript
             {
                 const std::optional<FormId> reference = in.form();
                 const int condition = in.i32();
-                if (reference && condition >= 0 && ActorState::keyCondition(condition) <= ActorState::fullCondition
+                if (reference && condition >= 0 && ActorState::keyCondition(condition) <= mendedCondition
                     && ActorState::keyMods(condition) <= ActorState::allMods && condition != ActorState::fullCondition)
                     dropped[*reference] = condition;
             }

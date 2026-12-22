@@ -115,6 +115,9 @@ namespace FalloutScript
         {
             Status mStatus = Status::Done;
             std::size_t mStatements = 0;
+            /// Whether it ran one of the commands that change the world under the lists the scripts are run from
+            /// ([runner+0xA1], NV 0x5E2304)
+            bool mStirred = false;
         };
 
         /// How many scripts may be running inside each other (a result script that sets a quest stage whose result

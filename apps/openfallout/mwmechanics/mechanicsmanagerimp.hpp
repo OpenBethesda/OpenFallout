@@ -34,6 +34,7 @@ namespace OFMechanics
         Actor* getActor(const OFWorld::Ptr& ptr) override;
         PlayerCharacter* getPlayerCharacter() override;
         int countHighActors() const override;
+        std::vector<OFWorld::Ptr> highActors() const override { return mProcessLists.highActors(); }
 
         bool isRunning(const OFWorld::Ptr& ptr) override;
         bool isSneaking(const OFWorld::Ptr& ptr) override;
@@ -48,6 +49,7 @@ namespace OFMechanics
         void playerUsesDoor(ESM::RefId cell, const ESM::Position& destination) override;
         void finishFollowerArrivals() override;
         void evaluateFalloutPackages(const OFWorld::Ptr& actor) override;
+        void restartFalloutPackages(const OFWorld::Ptr& actor, bool tell) override;
         void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) override;
         void fadeInFallout(const OFWorld::Ptr& actor) override;
         bool fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move) override;

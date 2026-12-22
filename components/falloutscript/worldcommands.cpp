@@ -261,9 +261,8 @@ namespace FalloutScript
                 reference = call.mReference;
             if (cell == 0 || reference == 0)
                 return 0.0;
-            const std::optional<std::string> name = world.cellNameOfReference(reference);
-            const std::optional<std::string> asked = world.cellNameOfCell(cell);
-            return name && asked && World::cellNameMatches(*name, *asked) ? 1.0 : 0.0;
+            // GetInCell's own function (NV 0x59EF60, FO3 0x5100C0), with the answer it keeps
+            return world.inCell(reference, cell) ? 1.0 : 0.0;
         });
         interpreter.setHandler("IsInDangerousWater", [&world](CallContext& call) {
             return call.mReference != 0 && world.isActor(call.mReference) && world.inDangerousWater(call.mReference)
@@ -287,16 +286,14 @@ namespace FalloutScript
             const std::optional<std::uint32_t> type = world.baseRecordType(call.mReference);
             if (!type)
                 return 0.0;
-            return World::formTypeNumber(wanted) == World::formTypeNumber(World::signatureOfRecordType(*type))
-                    && World::formTypeNumber(wanted) >= 0
-                ? 1.0
-                : 0.0;
+            // strcmp (NV 0x5C4940): the case counts
+            const std::string signature = World::signatureOfRecordType(*type);
+            return wanted == signature && World::formTypeNumber(signature) >= 0 ? 1.0 : 0.0;
         });
-        // The executable asks the reference's own function (eval 0x5A45C0, "IsWaterActivator" in its log): the activators
-        // that have a water type
-        interpreter.setHandler("IsWaterObject", [&world](CallContext& call) {
-            return call.mReference != 0 && world.isWaterActivator(call.mReference) ? 1.0 : 0.0;
-        });
+        // Not about a reference: whether the object that is being activated is water (eval 0x5A45C0, the global
+        // 0x11CB6A4). An activator sets it only while it picks the idle of who activates it (0x4FCA38 to 0x4FCB0E), so
+        // it is 0 for every script
+        interpreter.setHandler("IsWaterObject", [](CallContext&) { return 0.0; });
         interpreter.setHandler("GetParentRef", [&world](CallContext& call) {
             return call.mReference == 0 ? 0.0 : static_cast<double>(world.enableParentOf(call.mReference));
         });
@@ -352,10 +349,12 @@ namespace FalloutScript
                 world.setActorSize(call.mReference, World::actorSizeResult(argument(call, 0)));
             return 0.0;
         });
-        interpreter.setHandler("ModScale", [&placement](CallContext& call) {
+        interpreter.setHandler("ModScale", [&placement, &world](CallContext& call) {
             Placement where;
             if (call.mReference != 0 && placement.placement(call.mReference, where))
-                placement.setScale(call.mReference, World::modScaleResult(where.mScale, argument(call, 0)));
+                // The sum starts at the size it has with the height of its record (NV 0x567400, FO3 0x4E6D80)
+                placement.setScale(call.mReference,
+                    World::modScaleResult(where.mScale * world.heightFactor(call.mReference), argument(call, 0)));
             return 0.0;
         });
         interpreter.setHandler("SetRigidBodyMass", [&world](CallContext& call) {
@@ -583,10 +582,11 @@ namespace FalloutScript
 
         // ---- Odd corners ---------------------------------------------------------------------------------------------
         interpreter.setHandler("SetSecuritronExpression", [&state, &world](CallContext& call) {
-            const FormId reference = formArgument(call, 0) != 0 ? formArgument(call, 0) : call.mReference;
+            // NV 0x5CF680: the reference is the argument alone, and both words must be there (0x437F90)
+            const FormId reference = formArgument(call, 0);
             const std::string_view first = textOf(call, 1);
             const std::string_view second = textOf(call, 2);
-            if (reference == 0)
+            if (reference == 0 || first.empty() || second.empty())
                 return 0.0;
             state.setExpression(reference, first, second);
             world.showTexture(reference, World::securitronScreenShape(), World::securitronTexture(first, second));

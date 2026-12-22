@@ -1984,9 +1984,10 @@ namespace OFScript
         /// no one uses (0 when the model has none)
         int freeFurniturePlaces(const OFWorld::Ptr& furniture);
 
-        /// The AI packages that scripts gave the character, the last given first (those that no content file has a
-        /// record of are left out)
-        std::vector<const ESM4::AIPackage*> scriptPackages(const OFWorld::Ptr& actor) const;
+        /// The AI package that a script gave the character, null for none
+        const ESM4::AIPackage* scriptPackage(const OFWorld::Ptr& actor) const;
+        /// The character took another package: that one is over (one process slot, NV 0x5CC4F0)
+        void scriptPackageOver(const OFWorld::Ptr& actor) { mScriptPackages.erase(referenceOf(actor)); }
         /// Enables or disables a reference of a cell that is loaded as the commands of scripts do: the objects that
         /// have it for their enable parent follow it. Must be called on the main thread. False for one that has no
         /// number a script can use (the player, an object that is in no cell), which the caller enables or disables
@@ -2926,6 +2927,12 @@ namespace OFScript
         /// for (SetTalkingActivatorActor), and the record of the reference otherwise
         bool conditionBaseOf(FalloutScript::FormId reference, ESM::FormId& base);
         FalloutScript::FormId talkingActorOf(FalloutScript::FormId activator);
+        /// The actor that a script's reference is, or that its talking activator speaks for; 0 for none
+        FalloutScript::FormId speakingActorOf(FalloutScript::FormId reference);
+        /// Whether the reference says a line now, or is the one the player talks with
+        bool isTalking(FalloutScript::FormId reference);
+        void keepEmotion(FalloutScript::FormId speaker, const FalloutScript::LineEmotion& emotion);
+        FalloutScript::LineEmotion emotionOf(FalloutScript::FormId speaker);
         /// The base form of a reference of a talking activator (form type 0x16), 0 for any other reference
         FalloutScript::FormId talkingActivatorBaseOf(FalloutScript::FormId reference);
         /// The object of the reference when it is in a cell that is loaded, else an empty one
@@ -3418,6 +3425,24 @@ namespace OFScript
         /// The objects that are loaded and disabled: their OnLoad blocks wait until they are enabled (their GameMode
         /// blocks do not wait), and those enabled since, whose OnLoad blocks run at the start of the next frame
         std::set<FalloutScript::FormId> mLoadWhenEnabled;
+        /// The place of an object in its cell's list of scripts (NV [cell+0xC4]+0x4C), a lower rank nearer the front,
+        /// and the push that put it there. A character or creature is on it only from when it is disabled where it is
+        /// (0x574400 at 0x574585) until it is enabled (0x573F40).
+        struct ScriptPlace
+        {
+            std::int64_t mRank = 0;
+            std::uint64_t mStamp = 0;
+        };
+        std::map<FalloutScript::FormId, ScriptPlace> mScriptPlaces;
+        std::int64_t mScriptFront = 0;
+        std::int64_t mScriptBack = 0;
+        /// Fills the list of a cell that loads (NV 0x544CE0)
+        void listScripts(OFWorld::CellStore& cell);
+        /// The references of `running` that are characters or creatures, in the order their scripts run: the High ones
+        /// (0x978550 at 0x86E9FA), then the others, without the disabled ones, which are in no process list
+        std::vector<FalloutScript::FormId> actorScriptOrder(const std::vector<FalloutScript::FormId>& running);
+        /// The others, cell by cell (0x455490)
+        std::vector<FalloutScript::FormId> cellScriptOrder(const std::vector<FalloutScript::FormId>& running);
         std::vector<FalloutScript::FormId> mPendingEnabledLoad;
         /// Where scripts put objects: those that are waiting for the start of the next frame (the world is not changed
         /// in the middle of a script), and those whose cell was not loaded at the time, which hold until it is
@@ -3452,9 +3477,11 @@ namespace OFScript
         /// The base each number was asked for with, kept after the world makes the object: the records say what the
         /// object is from any thread, but the world only to the thread of the frame (under mMadeMutex)
         std::map<FalloutScript::FormId, FalloutScript::FormId> mMadeBases;
-        /// The packages that scripts gave characters, the last given at the end. They stay while the character's cell
-        /// is not loaded.
-        std::map<FalloutScript::FormId, std::vector<FalloutScript::FormId>> mScriptPackages;
+        /// The package that a script gave each character. It stays while the character's cell is not loaded.
+        std::map<FalloutScript::FormId, FalloutScript::FormId> mScriptPackages;
+        /// The emotion of the line each character said last (the actor's own fields; no save holds them)
+        std::mutex mLineEmotionMutex;
+        std::map<FalloutScript::FormId, FalloutScript::LineEmotion> mLineEmotions;
         /// The heights the High processes of the characters keep for the child test (NV [process+0x42C], 0x8853A0):
         /// the BSBound's by the size at the time; gone when the character's 3D is let go (its process is no High one
         /// then) and, for the player, when its sex, race or look changes (SexChange 0x5C65A0 -> 0x8D3FA0)
