@@ -103,6 +103,20 @@ namespace
         expectSphere(nifWorldBound(*instance), attached.center(), attached.radius());
     }
 
+    TEST(SceneUtilNifBound, a_branch_taken_off_an_instance_does_not_count)
+    {
+        const osg::BoundingSpheref expected = nifWorldBound(*modelWithShapesApart());
+        osg::ref_ptr<osg::Group> model = modelWithShapesApart();
+        osg::ref_ptr<osg::Group> hat = new osg::Group;
+        hat->addChild(shape(osg::BoundingSpheref(osg::Vec3f(0, 0, 900), 6.f)));
+        model->addChild(hat);
+        NifBoundRecording recording(*model);
+        recording.store(*model);
+        EXPECT_GT(nifWorldBound(*model).radius(), expected.radius());
+        model->removeChild(hat);
+        expectSphere(nifWorldBound(*model), expected.center(), expected.radius());
+    }
+
     TEST(SceneUtilNifBound, a_node_the_optimizer_keeps_is_read_live)
     {
         osg::ref_ptr<osg::Group> model = modelWithShapesApart();

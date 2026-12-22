@@ -322,7 +322,7 @@ namespace FalloutScript
         /// Scripts run on more than one thread (the frame and Lua); one at a time touches this, but the characters ask
         /// whether they are dead from the thread of the frame
         /// A rank of an edit made before the record could be read: the record decides (see setFactionRank)
-        static constexpr int recordDecides = -2;
+        static constexpr int recordDecides = -2; // -3 - n: the same, over the rank n that a script gave before
         mutable std::mutex mMutex;
         /// One death or revival at a time, from the change of the state to the end of the listener
         std::recursive_mutex mTransitionMutex;

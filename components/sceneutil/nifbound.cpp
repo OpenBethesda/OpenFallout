@@ -96,6 +96,9 @@ namespace SceneUtil
             osg::Matrix mLocal;
             /// Whether the optimizer kept the node with that transform, so it is read live (an animated bone moves)
             bool mLive = false;
+            /// Whether the model still had the node after the optimizer: when an instance has it no more, it was taken
+            /// off (the shape of a hairstyle for no hat), and what was under it does not count
+            bool mKept = false;
             osg::BoundingSpheref mSphere{ osg::Vec3f(), 0.f };
             std::vector<std::size_t> mChildren;
         };
@@ -165,6 +168,8 @@ namespace SceneUtil
         {
             const LayoutEntry& entry = layout.mEntries[index];
             const osg::Node* node = live[index];
+            if (entry.mKept && node == nullptr)
+                return std::nullopt;
             switch (entry.mKind)
             {
                 case LayoutEntry::Kind::Shape:
@@ -278,6 +283,7 @@ namespace SceneUtil
                 if (entry.mKind != LayoutEntry::Kind::Node || localOf(node) == entry.mLocal)
                 {
                     slot = static_cast<int>(index);
+                    entry.mKept = true;
                     entry.mLive = node.asTransform() != nullptr;
                 }
             }

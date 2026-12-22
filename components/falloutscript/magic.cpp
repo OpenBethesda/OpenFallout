@@ -709,12 +709,10 @@ namespace FalloutScript
                 for (std::size_t j = 0; j < count; ++j)
                     if (const std::optional<FormId> spell = in.form())
                         held.insert(*spell);
-                // Before version 4 the lists were the references': each goes to its base's, joined
+                // A list goes to the base that holds it, joined with what is there: before version 4 the lists were the
+                // references', and so they were in version 4 until the host told the bases. A base is its own holder
                 if (actor)
-                {
-                    std::set<FormId>& list = spells[version < 4 ? magic.mRecords.spellListOf(*actor) : *actor];
-                    list.insert(held.begin(), held.end());
-                }
+                    spells[magic.mRecords.spellListOf(*actor)].insert(held.begin(), held.end());
             }
             std::vector<Magic::Running> running;
             // The effects of one source that are the same magic effect (an ability can have two, with conditions of their

@@ -493,7 +493,7 @@ namespace FalloutScript
             progress.mExperience = experience;
             progress.mKarma = karma;
             progress.mAwardedLevel = awarded;
-            progress.mLevel = std::max(awarded, 1);
+            progress.mLevel = version >= 3 ? awarded : std::max(awarded, 1); // SetLevel has no limits (0x8D5300)
             progress.mSkillPoints = skillPoints;
             progress.mPerkPoints = perkPoints;
             progress.mPerkLevels = std::move(perkLevels);

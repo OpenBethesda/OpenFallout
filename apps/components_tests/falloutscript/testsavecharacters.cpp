@@ -514,6 +514,18 @@ namespace
         EXPECT_EQ(again.bytes(), perks.bytes());
     }
 
+    TEST(FalloutScriptSaveCharactersTest, a_level_that_a_script_set_to_0_comes_back)
+    {
+        Characters game;
+        game.mProgress.setLevel(0);
+        SaveWriter out;
+        FalloutScript::writeProgress(game.mProgress, out);
+        Characters loaded;
+        SaveReader in(out.bytes());
+        FalloutScript::readProgress(loaded.mProgress, in, FalloutScript::progressSectionVersion);
+        EXPECT_EQ(loaded.mProgress.level(), 0);
+    }
+
     TEST(FalloutScriptSaveCharactersTest, a_perk_that_is_not_what_it_was_has_its_old_effects_taken_back)
     {
         Characters game;

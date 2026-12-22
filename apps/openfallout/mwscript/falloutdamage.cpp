@@ -9,6 +9,7 @@
 #include <type_traits>
 
 #include <components/debug/debuglog.hpp>
+#include <components/esm4/levelled.hpp>
 #include <components/esm4/loadacti.hpp>
 #include <components/esm4/loadalch.hpp>
 #include <components/esm4/loadammo.hpp>
@@ -39,6 +40,8 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwclass/esm4base.hpp"
+#include "../mwclass/esm4sources.hpp"
 #include "../mwclass/modeloverride.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -176,6 +179,35 @@ namespace OFScript
                              << " (the state is kept, the body is not changed)";
     }
 
+    namespace
+    {
+        /// The flag 0x80000000 of the base data (0x47C7F0), which a template can give
+        bool isInvulnerable(const OFWorld::ESMStore& store, FalloutScript::FormId actor, ESM::FormId base)
+        {
+            const std::uint32_t seed = OFClass::ESM4Impl::actorSeed(ESM::FormId::fromUint32(actor), base);
+            const ESM4::SpawnRoll roll
+                = ESM4::spawnRollOf(ESM::FormId::fromUint32(actor), OFClass::ESM4Impl::sDefaultLevel);
+            std::uint32_t flags = 0;
+            if (const ESM4::Npc* npc = store.get<ESM4::Npc>().search(base))
+            {
+                const OFClass::StoreWornArmorSource source(store);
+                const ESM4::Npc* owner
+                    = ESM4::templateOwner(ESM4::templateChain(source, *npc, roll.mLevel, seed, nullptr, roll.mLevelMod),
+                        ESM4::Npc::Template_UseBaseData);
+                flags = (owner != nullptr ? owner : npc)->mBaseConfig.fo3.flags;
+            }
+            else if (const ESM4::Creature* creature = store.get<ESM4::Creature>().search(base))
+            {
+                const OFClass::StoreCreatureSource source(store);
+                const ESM4::Creature* owner = ESM4::creatureTemplateOwner(
+                    ESM4::creatureTemplateChain(source, *creature, roll.mLevel, seed, roll.mLevelMod),
+                    ESM4::Creature::Template_UseBaseData);
+                flags = (owner != nullptr ? owner : creature)->mBaseConfig.fo3.flags;
+            }
+            return (flags & ESM4::Creature::FO3_Invulnerable) != 0;
+        }
+    }
+
     void FalloutScripts::setUpDamage()
     {
         FalloutScript::addDestructionCommands(mInterpreter, mDestruction);
@@ -183,13 +215,20 @@ namespace OFScript
         mDestruction.setListener([this](FalloutScript::FormId reference, const FalloutScript::DestructionOutcome& outcome) {
             destructionChanged(reference, outcome);
         });
-        // KillActor pays the player for the kill it is told to be the killer of, before the death and whatever share of
-        // the damage the player did (0x5BE36A-0x5BE3F8; the death pays by its own rule on top, 0x89E6FE). Fallout 3's
-        // pays nothing (0x522030)
-        if (FalloutScript::Handler kill = mInterpreter.handlerOf("KillActor"); kill && isNewVegas())
+        // KillActor does nothing to a protected actor (0x5BE315-0x5BE332 -> 0x8BD700, Fallout3.exe 0x5220AE): one whose
+        // base data has the flag 0x80000000, a ghost, or a child that is no creature. Then it pays the player for the
+        // kill it is told to be the killer of, before the death and whatever share of the damage the player did
+        // (0x5BE36A-0x5BE3F8; the death pays by its own rule on top, 0x89E6FE). Fallout 3's pays nothing (0x522030)
+        if (FalloutScript::Handler kill = mInterpreter.handlerOf("KillActor"))
             mInterpreter.setHandler("KillActor", [this, kill](FalloutScript::CallContext& call) {
                 ESM::FormId base;
-                if (call.mReference != 0 && isActor(call.mReference) && mPlayer != 0
+                FalloutScript::ActorTraits traits;
+                if (call.mReference != 0
+                    && ((baseOf(call.mReference, base) && isInvulnerable(mStore, call.mReference, base))
+                        || mObjectState.ghost(call.mReference)
+                        || (traitsOf(call.mReference, traits) && !traits.mCreature && traits.mChild)))
+                    return 0.0;
+                if (isNewVegas() && call.mReference != 0 && isActor(call.mReference) && mPlayer != 0
                     && FalloutScript::formArgument(call, 0) == mPlayer && baseOf(call.mReference, base))
                 {
                     ensureLevellingRules();

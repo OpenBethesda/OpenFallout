@@ -315,6 +315,12 @@ namespace
         setup.mEquipment.wearBestArmor(guard);
         EXPECT_THAT(setup.mEquipment.armor(guard), ElementsAre(armoredSuit)); // it covers the head too
         EXPECT_EQ(setup.mEquipment.equippedCondition(guard, armoredSuit), 100);
+        // Asked again it stays the same, though the helmet would now fit another part better
+        setup.mRecords.mInfo[helmet].mRating = 90;
+        const std::uint32_t before = setup.mEquipment.revision(guard);
+        setup.mEquipment.wearBestArmor(guard);
+        EXPECT_EQ(setup.mEquipment.revision(guard), before);
+        EXPECT_THAT(setup.mEquipment.armor(guard), ElementsAre(armoredSuit));
     }
 
     TEST(FalloutScriptEquipmentTest, the_rating_and_threshold_are_those_of_what_is_worn)

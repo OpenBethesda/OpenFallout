@@ -288,8 +288,8 @@ namespace FalloutScript
                 // The executables hand the health in points to the curve that takes a share of it (0x4C84AE-0x4C84EF,
                 // 0x48826D-0x4882A7), so in New Vegas wear does not count until half a point is left
                 const double health = info.mHealth * static_cast<double>(stack.mCondition) / ActorState::fullCondition;
-                // A copy with data of its own (worn, or not whole) is passed over with no health (0x4C849D)
-                if (health <= 0 && (stack.mCondition < ActorState::fullCondition || isEquipped(actor, item)))
+                // A copy with a condition of its own is passed over with no health (0x4C849D)
+                if (health <= 0 && stack.mCondition < ActorState::fullCondition)
                     continue;
                 const double rating = std::trunc(info.mRating);
                 const double score = settings.mFallout3
@@ -298,21 +298,34 @@ namespace FalloutScript
                 pieces.push_back({ item, info.mSlots, stack.mCondition, score });
             }
         }
-        std::uint32_t covered = 0; // by what is put on the upper body here
+        // Everything comes off first (0x60481D -> 0x4BFE50, Fallout3.exe 0x487120), so what was worn has no say; a copy
+        // that is on stays on when another is only as good
+        std::vector<const Piece*> chosen;
+        std::uint32_t covered = 0; // by what is put on the upper body
         for (std::uint32_t slot = 1; slot < (1u << 20); slot <<= 1)
         {
             const Piece* best = nullptr;
             for (const Piece& piece : pieces)
-                if ((piece.mSlots & slot) != 0 && (best == nullptr || piece.mScore > best->mScore))
+                if ((piece.mSlots & slot) != 0
+                    && (best == nullptr || piece.mScore > best->mScore
+                        || (piece.mScore == best->mScore && piece.mItem == best->mItem
+                            && isEquipped(actor, piece.mItem, piece.mCondition))))
                     best = &piece;
-            if (best == nullptr || (covered & slot) != 0 || isEquipped(actor, best->mItem))
+            if (best == nullptr || (covered & slot) != 0
+                || std::any_of(chosen.begin(), chosen.end(), [&](const Piece* on) { return on->mItem == best->mItem; }))
                 continue;
             if (slot == BipedSlot::upperBody)
                 covered = best->mSlots;
             else if ((best->mSlots & BipedSlot::upperBody) != 0)
                 continue; // what covers the upper body too is put on for that part only (0x60498A-0x6049AE)
-            equip(actor, best->mItem, best->mCondition);
+            std::erase_if(chosen, [&](const Piece* on) { return (on->mSlots & best->mSlots) != 0; });
+            chosen.push_back(best);
         }
+        for (const FormId worn : armor(actor))
+            if (std::none_of(chosen.begin(), chosen.end(), [&](const Piece* on) { return on->mItem == worn; }))
+                unequip(actor, worn);
+        for (const Piece* piece : chosen)
+            equip(actor, piece->mItem, piece->mCondition);
     }
 
     void Equipment::setUseHandler(std::function<void(FormId, FormId)> handler)

@@ -921,6 +921,29 @@ namespace
         EXPECT_EQ(setup.mState.factionRank(guard, legion), 0);
     }
 
+    TEST(FalloutScriptActorCommandsTest, a_rank_given_before_the_record_decides_is_the_same_read_or_not)
+    {
+        constexpr FormId khans = 0x0100F0F0;
+        for (const bool unknown : { false, true })
+        {
+            Runner setup;
+            setup.mRecords.mFactions[guard] = { { ncr, 3 }, { legion, 3 } };
+            if (unknown)
+                setup.mRecords.mUnknown.insert(guard);
+            setup.mState.setFactionRank(guard, ncr, 5);
+            setup.mState.setFactionRank(guard, ncr, -2);
+            setup.mState.setFactionRank(guard, ncr, -2);
+            setup.mState.setFactionRank(guard, legion, -1);
+            setup.mState.setFactionRank(guard, legion, -2);
+            setup.mState.setFactionRank(guard, khans, 5);
+            setup.mState.setFactionRank(guard, khans, -2);
+            setup.mRecords.mUnknown.clear();
+            EXPECT_EQ(setup.mState.factionRank(guard, ncr), 5);
+            EXPECT_EQ(setup.mState.factionRank(guard, legion), 0);
+            EXPECT_EQ(setup.mState.factionRank(guard, khans), -1);
+        }
+    }
+
     TEST(FalloutScriptActorCommandsTest, removal_from_all_factions_takes_the_record_ones_at_any_rank)
     {
         Runner setup;

@@ -142,7 +142,7 @@ return { limit = 900, delay = 4, run = function(r)
             -- give or take 2 units
             local node = nil
             for _, part in ipairs(parts) do
-                if node == nil and part.condition == aimed.group and part.target ~= nil and part.target ~= '' then node = part.target end
+                if node == nil and part.group == aimed.group and part.target ~= nil and part.target ~= '' then node = part.target end
             end
             local before = node and r.core.vats.partPosition(g1, node)
             local height = cmd('GetVatsTargetHeight', pid)

@@ -119,11 +119,13 @@ namespace FalloutScript
         // What scripts did before the records could be asked is the later word, a removal as much as a rank
         for (const auto& [faction, rank] : entry.mFactionEdits)
         {
-            if (rank == recordDecides)
+            if (rank <= recordDecides)
             {
                 const bool listed = std::any_of(
                     factions.begin(), factions.end(), [faction](const auto& f) { return f.first == faction; });
-                if (listed)
+                if (listed && rank < recordDecides)
+                    entry.mFactions[faction] = recordDecides - 1 - rank;
+                else if (listed)
                     entry.mFactions.try_emplace(faction, 0);
                 else
                     entry.mFactions.erase(faction);
@@ -135,7 +137,7 @@ namespace FalloutScript
         }
         // (the removals stay, as the marks of what scripts took away)
         std::erase_if(
-            entry.mFactionEdits, [](const auto& edit) { return edit.second >= 0 || edit.second == recordDecides; });
+            entry.mFactionEdits, [](const auto& edit) { return edit.second >= 0 || edit.second <= recordDecides; });
     }
 
     int ActorState::heldLocked(FormId id, FormId item)
@@ -675,7 +677,12 @@ namespace FalloutScript
         // the record can be read the edit waits for it (knowFactions).
         if (rank <= -2 && !entry.mFactionsKnown)
         {
-            entry.mFactionEdits[faction] = recordDecides;
+            // The rank a script gave before stays the rank when the record lists the faction (0 after a removal)
+            const auto before = entry.mFactionEdits.find(faction);
+            if (before == entry.mFactionEdits.end())
+                entry.mFactionEdits[faction] = recordDecides;
+            else if (before->second > recordDecides)
+                before->second = recordDecides - 1 - std::max(before->second, 0);
             return;
         }
         if (rank <= -2)

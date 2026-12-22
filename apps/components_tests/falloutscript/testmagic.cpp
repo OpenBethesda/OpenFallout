@@ -1234,6 +1234,36 @@ namespace
         EXPECT_THAT(magic.spells(second), ElementsAre(ability, disease));
     }
 
+    TEST(FalloutScriptMagicTest, a_version_4_save_from_before_the_host_told_the_bases_is_joined_on_the_base)
+    {
+        constexpr FormId first = 0x00030001;
+        constexpr FormId second = 0x00030002;
+        constexpr FormId base = 0x00030000;
+        FakeRecords records;
+        Magic old(records); // every reference is its own holder
+        old.addSpell(first, ability);
+        old.addSpell(second, disease);
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeMagic(old, out);
+        const std::string bytes = out.take();
+
+        records.mBases[first] = base;
+        records.mBases[second] = base;
+        Magic magic(records);
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readMagic(magic, in, 4);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_THAT(magic.spells(first), ElementsAre(ability, disease));
+        // Saved and loaded again, the base keeps its list
+        FalloutScript::SaveWriter again;
+        FalloutScript::writeMagic(magic, again);
+        const std::string bytesAgain = again.take();
+        Magic loaded(records);
+        FalloutScript::SaveReader inAgain(bytesAgain);
+        FalloutScript::readMagic(loaded, inAgain, 4);
+        EXPECT_THAT(loaded.spells(second), ElementsAre(ability, disease));
+    }
+
     TEST(FalloutScriptMagicTest, a_process_going_down_to_middle_low_ends_every_effect_an_ability_too)
     {
         FakeRecords records;
