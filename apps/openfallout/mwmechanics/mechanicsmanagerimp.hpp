@@ -47,7 +47,8 @@ namespace OFMechanics
         void startFalloutConversation(
             const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack) override;
         void stopFalloutFollowing(const OFWorld::Ptr& actor) override;
-        void playerUsesDoor(ESM::RefId cell, const ESM::Position& destination) override;
+        void playerMoves(bool door) override;
+        void playerMoved() override;
         void finishFollowerArrivals() override;
         void evaluateFalloutPackages(const OFWorld::Ptr& actor) override;
         void restartFalloutPackages(const OFWorld::Ptr& actor, bool tell) override;

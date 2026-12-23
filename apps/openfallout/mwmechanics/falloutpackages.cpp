@@ -5,6 +5,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
+#include <utility>
 
 #include <osg/Math>
 
@@ -118,6 +119,20 @@ namespace OFMechanics
     bool falloutEscortMoves(float away, float wait, bool moving)
     {
         return moving ? away <= wait + falloutFollowSlack : away <= wait;
+    }
+
+    void PlayerMove::begin(std::vector<PlayerFollower> followers, bool door)
+    {
+        mArrival = { std::move(followers), door };
+        mEnded = false;
+    }
+
+    std::optional<PlayerMove::Arrival> PlayerMove::take()
+    {
+        if (!mEnded)
+            return std::nullopt;
+        mEnded = false;
+        return std::exchange(mArrival, {});
     }
 
     osg::Vec3f falloutRoamPoint(const FalloutGoal& goal, ESM4::LevelledRandom& random)

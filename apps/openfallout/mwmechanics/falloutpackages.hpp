@@ -2,6 +2,7 @@
 #define OPENFALLOUT_MWMECHANICS_FALLOUTPACKAGES_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -193,6 +194,36 @@ namespace OFMechanics
     /// forward and side from -1 to 1 (forward is where the heading, from the y axis toward the x axis, points; the side
     /// is to its right), at most `speed` together
     osg::Vec3f falloutControlVelocity(float heading, float forward, float side, float speed);
+
+    /// An actor that goes with the player when a load of the player's ends (NV 0x973DE0)
+    struct PlayerFollower
+    {
+        ESM::FormId mRef;
+        bool mTeammate = false;
+        /// Its followers, and theirs, in the order 0x8AD1C0 lines them up behind it
+        std::vector<ESM::FormId> mLine;
+    };
+
+    /// The actors taken before a move of the player, kept until that move has ended. Every move ends in the pass, one
+    /// inside a cell too (0x93C200 has no test of the cell), so the end is told and not read from the player's cell.
+    class PlayerMove
+    {
+    public:
+        struct Arrival
+        {
+            std::vector<PlayerFollower> mFollowers;
+            bool mDoor = false;
+        };
+        void begin(std::vector<PlayerFollower> followers, bool door);
+        void end() { mEnded = true; }
+        /// What was taken for a move that has ended, once
+        std::optional<Arrival> take();
+        void clear() { *this = PlayerMove(); }
+
+    private:
+        Arrival mArrival;
+        bool mEnded = false;
+    };
 
     /// What the object-type codes of a package's place (PLDT kind 5) look at in a base object
     struct FalloutObjectFacts

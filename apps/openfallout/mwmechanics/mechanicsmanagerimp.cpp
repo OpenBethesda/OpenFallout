@@ -85,7 +85,7 @@ namespace OFMechanics
             duration, paused, [this](const OFWorld::Ptr& ptr) { return mFalloutActors.isThrown(ptr); });
         if (!paused)
         {
-            mFalloutActors.placeDoorFollowers();
+            mFalloutActors.placeArrivedFollowers();
             mFalloutActors.playerOnElevator();
         }
         if (!paused && mAI)
@@ -173,14 +173,19 @@ namespace OFMechanics
         mFalloutActors.startConversation(speaker, target, topic, headTrack);
     }
 
-    void MechanicsManager::playerUsesDoor(ESM::RefId cell, const ESM::Position& destination)
+    void MechanicsManager::playerMoves(bool door)
     {
-        mFalloutActors.playerUsesDoor(getPlayer(), cell, destination);
+        mFalloutActors.playerMoves(getPlayer(), door);
+    }
+
+    void MechanicsManager::playerMoved()
+    {
+        mFalloutActors.playerMoved();
     }
 
     void MechanicsManager::finishFollowerArrivals()
     {
-        mFalloutActors.placeDoorFollowers();
+        mFalloutActors.placeArrivedFollowers();
     }
 
     void MechanicsManager::stopFalloutFollowing(const OFWorld::Ptr& actor)

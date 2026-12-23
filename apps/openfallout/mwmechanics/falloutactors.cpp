@@ -994,16 +994,15 @@ namespace OFMechanics
         keepState(*found->second);
     }
 
-    void FalloutActors::playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId, const ESM::Position&)
+    void FalloutActors::playerMoves(const OFWorld::Ptr& player, bool door)
     {
         if (player.isEmpty() || !player.isInCell())
             return;
         // NV 0x973DE0 runs over every actor with a process when the player's load ends (0x93CCA7). The actors of the
         // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
         // Every move of the player ends in 0x93C200 (an exterior's 0x93CCE0 calls it at 0x93CDD7), so the pass runs
-        // after every door.
-        mDoorFollowers = takeFollowers();
-        mDoorFrom = player.getCell();
+        // after every door, MoveTo (0x5CCB20 to 0x93BE30) and fast travel (0x93D418), inside one cell too.
+        mPlayerMove.begin(takeFollowers(), door);
     }
 
     void FalloutActors::playerOnElevator()
@@ -1031,9 +1030,9 @@ namespace OFMechanics
         placeFollowers(takeFollowers(), false);
     }
 
-    std::vector<FalloutActors::DoorFollower> FalloutActors::takeFollowers() const
+    std::vector<PlayerFollower> FalloutActors::takeFollowers() const
     {
-        std::vector<DoorFollower> followers;
+        std::vector<PlayerFollower> followers;
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
         for (const auto& [key, mind] : mMinds)
         {
@@ -1069,7 +1068,7 @@ namespace OFMechanics
                     followers.push_back({ ptr.getCellRef().getRefNum(), true, {} });
         // 0x8AD27F to 0x8AD318: the line behind each one, its ExtraFollower (0x1D) and theirs; a Follow or Accompany
         // package lists its actor with its target (0x67846D), and the entry goes with that package (0x8BC860)
-        for (DoorFollower& leader : followers)
+        for (PlayerFollower& leader : followers)
         {
             std::vector<ESM::RefNum> line{ leader.mRef };
             for (std::size_t i = 0; i < line.size(); ++i)
@@ -1093,27 +1092,23 @@ namespace OFMechanics
         return followers;
     }
 
-    void FalloutActors::placeDoorFollowers()
+    void FalloutActors::placeArrivedFollowers()
     {
-        if (mDoorFollowers.empty())
+        const OFWorld::Ptr player = OFBase::Environment::get().getWorld()->getPlayerPtr();
+        if (player.isEmpty() || !player.isInCell())
             return;
-        OFBase::World& world = *OFBase::Environment::get().getWorld();
-        const OFWorld::Ptr player = world.getPlayerPtr();
-        if (player.isEmpty() || !player.isInCell() || player.getCell() == mDoorFrom)
-            return; // the load has not ended yet
-        const std::vector<DoorFollower> followers = std::move(mDoorFollowers);
-        mDoorFollowers.clear();
-        placeFollowers(followers, true);
+        if (const std::optional<PlayerMove::Arrival> arrival = mPlayerMove.take())
+            placeFollowers(arrival->mFollowers, arrival->mDoor);
     }
 
-    void FalloutActors::placeFollowers(const std::vector<DoorFollower>& followers, bool door)
+    void FalloutActors::placeFollowers(const std::vector<PlayerFollower>& followers, bool door)
     {
         OFBase::World& world = *OFBase::Environment::get().getWorld();
         const OFWorld::Ptr player = world.getPlayerPtr();
         OFWorld::WorldModel& model = *OFBase::Environment::get().getWorldModel();
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
         const ESM::Position& at = player.getRefData().getPosition();
-        for (const DoorFollower& follower : followers)
+        for (const PlayerFollower& follower : followers)
         {
             const OFWorld::Ptr ptr = model.getPtr(follower.mRef);
             // 0x973E58: an actor that is alive (vfunc 0x22C), and 0x9549A0 tests that it is enabled
@@ -1438,7 +1433,7 @@ namespace OFMechanics
         mUnminded.clear();
         mFadingIn.clear();
         mMovingLater.clear();
-        mDoorFollowers.clear();
+        mPlayerMove.clear();
         mCommands.clear();
     }
 

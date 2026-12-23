@@ -347,4 +347,28 @@ namespace
         statics.mFormType = 0x20;
         EXPECT_FALSE(falloutObjectTypeMatches(statics, 9));
     }
+
+    TEST(FalloutPackagesTest, theFollowersComeOnceWhenTheMoveOfThePlayerIsToldToHaveEnded)
+    {
+        const ESM::FormId ref = ESM::FormId::fromUint32(0x1234);
+        PlayerMove move;
+        move.end(); // a teleport that no one was taken for
+        ASSERT_TRUE(move.take().has_value());
+
+        move.begin({ PlayerFollower{ ref, true, {} } }, true);
+        EXPECT_FALSE(move.take().has_value()); // the door is used, the player still stands before it
+        move.end();
+        const std::optional<PlayerMove::Arrival> arrival = move.take();
+        ASSERT_TRUE(arrival.has_value());
+        EXPECT_TRUE(arrival->mDoor);
+        ASSERT_EQ(arrival->mFollowers.size(), 1u);
+        EXPECT_EQ(arrival->mFollowers[0].mRef, ref);
+        EXPECT_FALSE(move.take().has_value());
+
+        move.end();
+        move.begin({ PlayerFollower{ ref, false, {} } }, false);
+        EXPECT_FALSE(move.take().has_value()); // the end of an earlier move is not the end of this one
+        move.clear();
+        EXPECT_FALSE(move.take().has_value());
+    }
 }

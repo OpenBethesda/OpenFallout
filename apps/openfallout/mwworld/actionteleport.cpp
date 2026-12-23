@@ -39,9 +39,9 @@ namespace OFWorld
             if (scripts != nullptr)
                 scripts->playerMoveBegins();
             // (the followers are told before the cell they are in is left)
-            if (mCellId != world->getPlayerPtr().getCell()->getCell()->getId())
-                OFBase::Environment::get().getMechanicsManager()->playerUsesDoor(mCellId, mPosition);
+            OFBase::Environment::get().getMechanicsManager()->playerMoves(true);
             world->changeToCell(mCellId, mPosition, true);
+            OFBase::Environment::get().getMechanicsManager()->playerMoved();
             if (scripts != nullptr)
                 scripts->playerMoveEnds();
             teleported = world->getPlayerPtr();

@@ -278,8 +278,9 @@ namespace OFScript
         // What puts a reference in the changes map of a save (0x8457B0): its items (flag 0x20), its actor values, its
         // owner (0x40) and its death or revival (0x400), at the moment they change
         const auto markChanged = [this](FalloutScript::FormId reference) {
-            if (OFWorld::WorldModel* model = OFBase::Environment::get().getWorldModel();
-                model != nullptr && reference != 0)
+            if (reference == 0 || !OFBase::Environment::exists())
+                return; // (the unit tests have no world)
+            if (OFWorld::WorldModel* model = OFBase::Environment::get().getWorldModel(); model != nullptr)
                 model->markChanged(worldIdOf(reference));
         };
         mActors.setChangeListener(markChanged);
@@ -7998,6 +7999,11 @@ namespace OFScript
         {
             // A fall in progress ends where the player arrives (PlayerCharacter::teleported)
             world->getPlayer().setTeleported(true);
+            // MoveTo and fast travel end in the pass of the followers as a door does (NV 0x5CCB20 to 0x93BE30,
+            // 0x93D418); SetPos does not
+            const bool brings = (move.mParts & Move::Cell) != 0;
+            if (brings)
+                OFBase::Environment::get().getMechanicsManager()->playerMoves(false);
             // Inside the cell the player is in, and between the exterior cells of one worldspace, the player is only
             // moved (the world takes it from cell to cell): changing to a cell fades the screen out and in again, which
             // a script that sets the position of the player every frame must not do
@@ -8020,6 +8026,8 @@ namespace OFScript
             // The player is turned in the order that the engine turns it in everywhere else (changeToCell does the
             // same), while the references of the cells are turned in the order that the cell loader uses for them
             world->rotateObject(player, where.mAngle);
+            if (brings)
+                OFBase::Environment::get().getMechanicsManager()->playerMoved();
             OFBase::Environment::get().getLuaManager()->objectTeleported(player);
             return;
         }

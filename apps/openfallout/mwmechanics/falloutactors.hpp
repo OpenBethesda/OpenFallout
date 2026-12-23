@@ -17,6 +17,7 @@
 
 #include "../mwworld/ptr.hpp"
 #include "falloutnavmeshes.hpp"
+#include "falloutpackages.hpp"
 namespace OFWorld
 {
     class CellStore;
@@ -117,10 +118,13 @@ namespace OFMechanics
         /// space is for the caller to check)
         void getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<OFWorld::Ptr>& objects) const;
 
-        /// The player goes through a load door (before its load): the actors that may come out with it are taken
-        void playerUsesDoor(const OFWorld::Ptr& player, ESM::RefId cell, const ESM::Position& destination);
-        /// When the player's load has ended, those actors are put where the player is (NV 0x973DE0)
-        void placeDoorFollowers();
+        /// The player is about to be moved, by a load door, a script or fast travel: the actors that may come along
+        /// are taken
+        void playerMoves(const OFWorld::Ptr& player, bool door);
+        /// That move has ended
+        void playerMoved() { mPlayerMove.end(); }
+        /// When the player's move has ended, those actors are put where the player is (NV 0x973DE0)
+        void placeArrivedFollowers();
         /// The actors that got a High process are put on the navmesh and out of the player's way (NV 0x881860)
         void place(const std::vector<OFWorld::Ptr>& actors);
         /// The player's update (NV 0x93F3F8 to 0x93F448): standing on the Havok material ELEVATOR puts its followers by
@@ -165,20 +169,11 @@ namespace OFMechanics
         FalloutNavMeshes mNavMeshes;
         std::mt19937 mPlaceRandom{ std::random_device{}() };
 
-        /// The actors taken when the player went through a load door, and the cell it left
-        struct DoorFollower
-        {
-            ESM::RefNum mRef;
-            bool mTeammate = false;
-            /// Its followers, and theirs, in the order 0x8AD1C0 lines them up behind it
-            std::vector<ESM::RefNum> mLine;
-        };
-        std::vector<DoorFollower> mDoorFollowers;
-        const OFWorld::CellStore* mDoorFrom = nullptr;
+        PlayerMove mPlayerMove;
         /// NV 0x973DE0's choice of the actors that go with the player, each with its line
-        std::vector<DoorFollower> takeFollowers() const;
+        std::vector<PlayerFollower> takeFollowers() const;
         /// NV 0x973DE0's move of them to the player; `door` for the pass after a load door (0x93C07C)
-        void placeFollowers(const std::vector<DoorFollower>& followers, bool door);
+        void placeFollowers(const std::vector<PlayerFollower>& followers, bool door);
         /// The controller's flag 0x20000 (a contact on ELEVATOR) and [player+0x205] (the pass ran for it)
         bool mElevatorFlag = false;
         bool mElevatorPlaced = false;

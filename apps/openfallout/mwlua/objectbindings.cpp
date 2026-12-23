@@ -104,6 +104,7 @@ namespace OFLua
             world->rotateObject(newPtr, rot);
             if (placeOnGround)
                 world->adjustPosition(newPtr, true);
+            OFBase::Environment::get().getMechanicsManager()->playerMoved();
             OFBase::Environment::get().getLuaManager()->objectTeleported(newPtr);
         }
 

@@ -111,9 +111,10 @@ namespace OFBase
         virtual void startFalloutConversation(
             const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack)
             = 0;
-        /// The player goes through a load door to `destination` in the cell `cell`: the characters and creatures that
-        /// follow the player come through after it
-        virtual void playerUsesDoor(ESM::RefId cell, const ESM::Position& destination) = 0;
+        /// The player is about to go through a load door (`door`), or to be moved by a script or fast travel: the
+        /// characters and creatures that follow the player come after it once playerMoved is told
+        virtual void playerMoves(bool door) = 0;
+        virtual void playerMoved() = 0;
         /// The followers that are still on their way through a door come out now (before a save game is written)
         virtual void finishFollowerArrivals() = 0;
         /// The packages of the character are looked at again (EvaluatePackage)

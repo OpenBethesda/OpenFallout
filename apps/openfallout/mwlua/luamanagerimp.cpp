@@ -624,17 +624,12 @@ namespace OFLua
             {
                 if (!object.getCellRef().getTeleport())
                     scripts->activateDoor(object);
-                // A load door that takes the player to another cell (the door handler of the scripts moves the
-                // player): the followers are told before the cell they are in is left
-                else if (actor == OFBase::Environment::get().getWorld()->getPlayerPtr() && actor.isInCell())
-                {
-                    const OFWorld::CellRef& door = object.getCellRef();
-                    const OFWorld::CellStore* to
-                        = OFBase::Environment::get().getWorldModel()->findCell(door.getDestCell());
-                    if (to != nullptr && to != actor.getCell())
-                        OFBase::Environment::get().getMechanicsManager()->playerUsesDoor(
-                            to->getCell()->getId(), door.getDoorDest());
-                }
+                // A load door (the door handler of the scripts moves the player): the followers are told before the
+                // cell they are in is left
+                else if (actor == OFBase::Environment::get().getWorld()->getPlayerPtr() && actor.isInCell()
+                    && OFBase::Environment::get().getWorldModel()->findCell(object.getCellRef().getDestCell())
+                        != nullptr)
+                    OFBase::Environment::get().getMechanicsManager()->playerMoves(true);
             }
             // A container of Fallout, or a character that is dead, opens for the player to take things from
             else if (object.getType() == ESM4::Container::sRecordId || object.getType() == ESM4::Npc::sRecordId
