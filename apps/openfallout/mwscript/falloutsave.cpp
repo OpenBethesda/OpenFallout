@@ -1332,7 +1332,7 @@ namespace OFScript
                 FalloutScript::BodyPoses poses = mBodyPoses;
                 for (auto& [actor, pose] : OFBase::Environment::get().getWorld()->ragdollPoses())
                     if (const FalloutScript::FormId reference = scriptReferenceOf(actor);
-                        reference != 0 && reference != mPlayer)
+                        reference != 0 && reference != mPlayer && mActors.isDead(reference))
                         poses[reference] = std::move(pose);
                 FalloutScript::writeBodyPoses(poses, out);
             },

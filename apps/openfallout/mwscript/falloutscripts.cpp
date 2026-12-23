@@ -6643,7 +6643,8 @@ namespace OFScript
     void FalloutScripts::keepBodyPose(const OFWorld::Ptr& actor, std::vector<FalloutScript::Ragdoll::BodyPose> pose)
     {
         const FalloutScript::FormId reference = scriptReferenceOf(actor);
-        if (reference != 0 && reference != mPlayer)
+        // One made alive again (ResurrectActor 0) loses its 3D while its old body still lies there
+        if (reference != 0 && reference != mPlayer && mActors.isDead(reference))
             mBodyPoses[reference] = std::move(pose);
     }
 

@@ -722,6 +722,7 @@ namespace OFScript
                     mActors.revive(reference);
                     mActorValues.heal(reference, FalloutScript::ActorValue::health);
                 }
+                mBodyPoses.erase(reference); // its next death is where it falls then
                 mRespawn.revived(reference);
                 mRespawn.resetInventory(reference);
                 mActors.resetItems(reference);
