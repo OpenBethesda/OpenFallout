@@ -2068,8 +2068,8 @@ namespace OFMechanics
                     if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
                     {
                         if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
-                            || !frame.mScripts->spaceOfReference(
-                                frame.mScripts->formOfReference(*last), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
+                            || !frame.mScripts->spaceOfReference(frame.mScripts->formOfReference(*last), goal.mCenter,
+                                goal.mThroughInterior, goal.mThroughWorld))
                             return false;
                         goal.mBehaviour = ESM4::PackageBehaviour::Stay;
                         goal.mThrough = *last;
@@ -2244,8 +2244,8 @@ namespace OFMechanics
                 if (reference.isEmpty() || !sharesSpace(mind.mPtr, reference))
                 {
                     if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
-                        || !frame.mScripts->spaceOfReference(
-                            frame.mScripts->formOfReference(place), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
+                        || !frame.mScripts->spaceOfReference(frame.mScripts->formOfReference(place), goal.mCenter,
+                            goal.mThroughInterior, goal.mThroughWorld))
                         return false;
                     goal.mBehaviour = ESM4::PackageBehaviour::Stay;
                     goal.mThrough = place;
