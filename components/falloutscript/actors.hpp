@@ -139,7 +139,8 @@ namespace FalloutScript
         int setCondition(FormId holder, FormId item, int from, int to, int count = 1, int mods = 0);
         /// Changes up to `count` copies from one condition and mods to another condition and mods (a mod is installed)
         /// and tells how many it changed
-        int setCopy(FormId holder, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count = 1);
+        int setCopy(
+            FormId holder, FormId item, int fromCondition, int fromMods, int toCondition, int toMods, int count = 1);
         /// Everything the holder has (the form of the item and how many): what its base container lists, in its order,
         /// then the rest in the order of the list of changes (0x4C94F0). False when the host can not tell yet what the
         /// record holds, for a reference in a cell that is not loaded.
