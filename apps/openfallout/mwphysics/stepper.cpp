@@ -1,5 +1,7 @@
 #include "stepper.hpp"
 
+#include <algorithm>
+
 #include <BulletCollision/CollisionDispatch/btCollisionObject.h>
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 
@@ -24,8 +26,8 @@ namespace OFPhysics
     {
     }
 
-    bool Stepper::step(
-        osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime, const bool& onGround, bool firstIteration)
+    bool Stepper::step(const ActorTracer& contact, osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime,
+        const bool& onGround, bool firstIteration)
     {
         if (velocity.x() == 0.0 && velocity.y() == 0.0)
             return false;
@@ -34,13 +36,18 @@ namespace OFPhysics
         // ground. This algorithm has a couple of minor problems, but they don't cause problems for sane geometry, and
         // just prevent stepping on insane geometry.
 
-        mUpStepper.doTrace(mColObj, position, position + osg::Vec3f(0.0f, 0.0f, mFoot.mMaxEdge), mColWorld, onGround);
+        // No higher than the edge, or than a slope of 45 degrees and a bit rises on the way: the exe's body slides up
+        // along what it touches and is never over it
+        const float height = contact.mHitPoint.z() - (contact.mEndPos.z() - mFoot.mMiddle);
+        const float rise = std::clamp(
+            height + 1.1f * velocity.length() * remainingTime + 2 * sCollisionMargin, sCollisionMargin, mFoot.mMaxEdge);
+        mUpStepper.doTrace(mColObj, position, position + osg::Vec3f(0.0f, 0.0f, rise), mColWorld, onGround);
 
         float upDistance = 0;
         if (!mUpStepper.mHitObject)
-            upDistance = mFoot.mMaxEdge;
-        else if (mUpStepper.mFraction * mFoot.mMaxEdge > sCollisionMargin)
-            upDistance = mUpStepper.mFraction * mFoot.mMaxEdge - sCollisionMargin;
+            upDistance = rise;
+        else if (mUpStepper.mFraction * rise > sCollisionMargin)
+            upDistance = mUpStepper.mFraction * rise - sCollisionMargin;
         else
         {
             return false;

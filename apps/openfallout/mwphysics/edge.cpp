@@ -8,7 +8,9 @@
 #include <components/misc/constants.hpp>
 #include <components/misc/convert.hpp>
 
+#include "collisiontype.hpp"
 #include "constants.hpp"
+#include "contacttestwrapper.h"
 #include "movementsolver.hpp"
 #include "trace.h"
 
@@ -36,6 +38,46 @@ namespace OFPhysics
                 m_collisionObject = result.m_collisionObject;
                 m_closestHitFraction = result.m_hitFraction;
                 return m_closestHitFraction;
+            }
+        };
+
+        struct WallCallback : btCollisionWorld::ContactResultCallback
+        {
+            const btCollisionObject& mBody;
+            const osg::Vec3f mPosition;
+            const osg::Vec3f mAhead;
+            const Foot& mFoot;
+            bool mWall = false;
+
+            WallCallback(
+                const btCollisionObject& body, const osg::Vec3f& position, const osg::Vec3f& ahead, const Foot& foot)
+                : mBody(body)
+                , mPosition(position)
+                , mAhead(ahead)
+                , mFoot(foot)
+            {
+                m_collisionFilterGroup = body.getBroadphaseHandle()->m_collisionFilterGroup;
+                m_collisionFilterMask = body.getBroadphaseHandle()->m_collisionFilterMask
+                    & ~(CollisionType_Projectile | CollisionType_Actor);
+            }
+
+            btScalar addSingleResult(btManifoldPoint& point, const btCollisionObjectWrapper*, int, int,
+                const btCollisionObjectWrapper* other, int part, int triangle) override
+            {
+                if (mWall || other->getCollisionObject() == &mBody || point.getDistance() > 0)
+                    return 0;
+                ActorTracer contact;
+                contact.mEndPos = mPosition;
+                contact.mPlaneNormal = Misc::Convert::toOsg(point.m_normalWorldOnB);
+                contact.mHitPoint = Misc::Convert::toOsg(point.getPositionWorldOnB());
+                contact.mHitObject = other->getCollisionObject();
+                contact.mShapePart = part;
+                contact.mTriangle = triangle;
+                // (a face of a box that stands upright may lean over by a rounding)
+                if (std::abs(contact.mPlaneNormal.z()) < 1e-3f)
+                    contact.mPlaneNormal.z() = 0.f;
+                mWall = contact.mPlaneNormal * mAhead < -1e-3f && !holdsUp(contact, mFoot);
+                return 0;
             }
         };
 
@@ -81,12 +123,22 @@ namespace OFPhysics
         // (the exe casts a capsule of 0.05 Havok units, 0x10181BC, and adds the triangle's own radius, 0.1 in the
         // games' files: a slope just behind the contact counts too)
         const osg::Vec3f margin = ahead * (sCollisionMargin + static_cast<float>(0.1 * sHavokUnit));
-        if (crosses(*contact.mHitObject, at - margin, at + ahead * reach, contact.mShapePart, contact.mTriangle))
-            return false;
-        // The exe judges every triangle the body touches and any that is no edge stops it. The sweep gives one: over
-        // the foot, look for the face under it
-        return height <= foot.mHeight
-            || !crosses(*contact.mHitObject, at - margin, at + ahead * sKeepContactTolerance, -1, -1);
+        return !crosses(*contact.mHitObject, at - margin, at + ahead * reach, contact.mShapePart, contact.mTriangle);
+    }
+
+    bool meetsWall(const btCollisionObject& body, const btCollisionWorld& world, const ActorTracer& contact,
+        const osg::Vec3f& movement, const Foot& foot)
+    {
+        osg::Vec3f ahead(movement.x(), movement.y(), 0.f);
+        ahead.normalize();
+        btTransform place = body.getWorldTransform();
+        place.setOrigin(Misc::Convert::toBullet(contact.mEndPos + ahead * sKeepContactTolerance));
+        btCollisionObject probe;
+        probe.setCollisionShape(const_cast<btCollisionShape*>(body.getCollisionShape()));
+        probe.setWorldTransform(place);
+        WallCallback callback(body, contact.mEndPos, ahead, foot);
+        ContactTestWrapper::contactTest(const_cast<btCollisionWorld*>(&world), &probe, callback);
+        return callback.mWall;
     }
 
     bool holdsUp(const ActorTracer& contact, const Foot& foot)

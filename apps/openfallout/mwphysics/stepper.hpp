@@ -26,8 +26,9 @@ namespace OFPhysics
     public:
         Stepper(const btCollisionWorld* colWorld, const btCollisionObject* colObj, const Foot& foot);
 
-        bool step(osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime, const bool& onGround,
-            bool firstIteration);
+        /// `contact`: what the body ran into on its way
+        bool step(const ActorTracer& contact, osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime,
+            const bool& onGround, bool firstIteration);
     };
 }
 

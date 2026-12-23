@@ -3070,6 +3070,8 @@ namespace OFMechanics
                                     static_cast<int>(result), out.mMovement[0], out.mMovement[1], mind.mHaltPaths,
                                     mind.mHaltRepaths, mind.mPartial, actor.mBlockedByActor, actor.mMoving,
                                     actor.mRadius, actor.mSpeed)
+                             << std::format("goal {} at {:.0f},{:.0f} radius {:.0f} ", mind.mGoal.mTarget.toString(),
+                                    mind.mGoal.mCenter.x(), mind.mGoal.mCenter.y(), mind.mGoal.mRadius)
                              << mind.mFollower.describe() << others;
         }
 

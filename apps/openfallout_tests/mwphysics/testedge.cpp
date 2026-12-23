@@ -101,7 +101,8 @@ namespace
                 tracer.doTrace(&mActor, position, position + velocity * time, &mWorld);
                 if (tracer.mFraction >= 1.f)
                     position = tracer.mEndPos;
-                else if (!holdsUp(tracer, mFoot) || !stepper.step(position, velocity, time, true, true))
+                else if (!holdsUp(tracer, mFoot) || meetsWall(mActor, mWorld, tracer, velocity, mFoot)
+                    || !stepper.step(tracer, position, velocity, time, true, true))
                     break;
             }
             return position - osg::Vec3f(0, 0, mFoot.mMiddle);
@@ -142,6 +143,20 @@ namespace
     {
         addTop(35);
         addFace(35);
+        addMesh();
+        const osg::Vec3f feet = walk();
+        EXPECT_LT(feet.x(), 0);
+        EXPECT_LT(feet.z(), 1);
+    }
+
+    TEST_F(OpenFalloutEdgeTest, the_drawers_of_a_desk_are_no_ladder)
+    {
+        addTop(65);
+        for (int i = 0; i < 13; ++i)
+        {
+            const btScalar low = i * 5;
+            quad({ 0, -100, low }, { 0, -100, low + 5 }, { 0, 100, low + 5 }, { 0, 100, low });
+        }
         addMesh();
         const osg::Vec3f feet = walk();
         EXPECT_LT(feet.x(), 0);

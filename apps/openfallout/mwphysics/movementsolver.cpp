@@ -234,11 +234,13 @@ namespace OFPhysics
                 actor.mTouchedActor = true;
             else
             {
-                if (holdsUp(tracer, actor.mFoot))
+                if (holdsUp(tracer, actor.mFoot)
+                    && !meetsWall(*actor.mCollisionObject, *collisionWorld, tracer, velocity, actor.mFoot))
                 {
                     // Try to step up onto it.
                     // NOTE: this modifies newPosition and velocity on its own if successful
-                    usedStepLogic = stepper.step(newPosition, velocity, remainingTime, seenGround, iterations == 0);
+                    usedStepLogic
+                        = stepper.step(tracer, newPosition, velocity, remainingTime, seenGround, iterations == 0);
                 }
                 auto* ptrHolder = static_cast<PtrHolder*>(tracer.mHitObject->getUserPointer());
                 if (Object* hitObject = dynamic_cast<Object*>(ptrHolder))

@@ -518,11 +518,15 @@ namespace FalloutScript::PathFollower
         std::string avoided;
         for (const std::uint32_t id : mAvoided)
             avoided += std::format(" {:X}", id);
+        std::string path;
+        for (const NavMeshSearch::WayPoint& point : mPath)
+            path += std::format(" {:.0f},{:.0f}", point.mLocation.mPoint[0], point.mLocation.mPoint[1]);
         return std::format(
             "state {} avoidance {} stuck {} for {:.2f} ignore {:.2f} wait {:.2f} of {:.2f} planned {:.2f} "
-            "({:.2f},{:.2f}) move {:X} waypoint {:.0f},{:.0f},{:.0f} segment {} of {} door {} avoided{}",
+            "({:.2f},{:.2f}) move {:X} waypoint {:.0f},{:.0f},{:.0f} segment {} of {} door {} path{} avoided{}",
             mState, mAvoidance, mStuck, mStuckTime, mIgnoreTime, mWaitTime, mWaitBudget, mPlannedLength, mPlanned[0],
-            mPlanned[1], mMove, mWaypoint[0], mWaypoint[1], mWaypoint[2], mSegment, mPath.size(), mDoorStep, avoided);
+            mPlanned[1], mMove, mWaypoint[0], mWaypoint[1], mWaypoint[2], mSegment, mPath.size(), mDoorStep, path,
+            avoided);
     }
 
     bool Follower::stuck(const Actor& actor, float dt, Frame& out)
