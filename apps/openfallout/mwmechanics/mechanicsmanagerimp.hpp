@@ -49,6 +49,7 @@ namespace OFMechanics
         void stopFalloutFollowing(const OFWorld::Ptr& actor) override;
         void playerMoves(PlayerMoveKind kind) override;
         void playerMoved() override;
+        void playerLoadEnded() override;
         void finishFollowerArrivals() override;
         void evaluateFalloutPackages(const OFWorld::Ptr& actor) override;
         void restartFalloutPackages(const OFWorld::Ptr& actor, bool tell) override;

@@ -123,6 +123,8 @@ namespace OFMechanics
         void playerMoves(const OFWorld::Ptr& player, PlayerMoveKind kind);
         /// That move has ended
         void playerMoved() { mPlayerMove.end(); }
+        /// The cells of the player's move, or of a new game, are loaded: the next update seats characters
+        void playerLoadEnded() { mLoadEnded = true; }
         /// When the player's move has ended, those actors are put where the player is (NV 0x973DE0)
         void placeArrivedFollowers();
         /// The actors that got a High process are put on the navmesh and out of the player's way (NV 0x881860)
@@ -170,6 +172,7 @@ namespace OFMechanics
         std::mt19937 mPlaceRandom{ std::random_device{}() };
 
         PlayerMove mPlayerMove;
+        bool mLoadEnded = false;
         /// NV 0x973DE0's choice of the actors that go with the player, each with its line; `waiting`: also those
         /// whose package waits (0x954A70 has no test of the step)
         std::vector<PlayerFollower> takeFollowers(bool waiting = false) const;

@@ -116,6 +116,9 @@ namespace OFBase
         /// characters and creatures that follow the player come after it once playerMoved is told
         virtual void playerMoves(OFMechanics::PlayerMoveKind kind) = 0;
         virtual void playerMoved() = 0;
+        /// The cells of a move of the player, or of a new game, are loaded (not those the player walks into): the
+        /// characters whose package has a furniture are put on it (NV 0x972D30)
+        virtual void playerLoadEnded() = 0;
         /// The followers that are still on their way through a door come out now (before a save game is written)
         virtual void finishFollowerArrivals() = 0;
         /// The packages of the character are looked at again (EvaluatePackage)

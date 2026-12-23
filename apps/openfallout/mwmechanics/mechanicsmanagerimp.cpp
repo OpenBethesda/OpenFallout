@@ -183,6 +183,13 @@ namespace OFMechanics
         mFalloutActors.playerMoved();
     }
 
+    void MechanicsManager::playerLoadEnded()
+    {
+        // 0x4541D8, 0x454889: not while a save is being loaded (0x42CE10)
+        if (!mProcessLists.isGameLoading())
+            mFalloutActors.playerLoadEnded();
+    }
+
     void MechanicsManager::finishFollowerArrivals()
     {
         mFalloutActors.placeArrivedFollowers();

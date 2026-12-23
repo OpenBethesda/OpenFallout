@@ -93,15 +93,15 @@ namespace
         const std::vector<FurnitureEntry> entries{ entry(0, 0, 0), entry(100, 0, 0), entry(200, 0, 0) };
         const FurniturePlacement placement = placedAt(0, 0, 0);
         // Entries 0 and 2 are enabled: from the east end the last is the nearest
-        auto seat = chooseFurnitureSeat(entries, 0b101, 0, placement, { 190, 0, 0 });
+        auto seat = chooseFurnitureSeat(entries, 0b101, 0, placement, Point{ 190, 0, 0 });
         ASSERT_TRUE(seat.has_value());
         EXPECT_EQ(seat->mIndex, 2u);
         // With that one in use the other is used, however far
-        seat = chooseFurnitureSeat(entries, 0b101, 0b100, placement, { 190, 0, 0 });
+        seat = chooseFurnitureSeat(entries, 0b101, 0b100, placement, Point{ 190, 0, 0 });
         ASSERT_TRUE(seat.has_value());
         EXPECT_EQ(seat->mIndex, 0u);
         // The entry between them is not enabled
-        seat = chooseFurnitureSeat(entries, 0b101, 0, placement, { 100, 0, 0 });
+        seat = chooseFurnitureSeat(entries, 0b101, 0, placement, Point{ 100, 0, 0 });
         ASSERT_TRUE(seat.has_value());
         EXPECT_NE(seat->mIndex, 1u);
     }
@@ -110,11 +110,11 @@ namespace
     {
         const std::vector<FurnitureEntry> entries{ entry(0, 0, 0), entry(100, 0, 0) };
         const FurniturePlacement placement = placedAt(0, 0, 0);
-        EXPECT_FALSE(chooseFurnitureSeat(entries, 0, 0, placement, { 0, 0, 0 }).has_value());
-        EXPECT_FALSE(chooseFurnitureSeat(entries, 0b11, 0b11, placement, { 0, 0, 0 }).has_value());
-        EXPECT_FALSE(chooseFurnitureSeat({}, 0b11, 0, placement, { 0, 0, 0 }).has_value());
+        EXPECT_FALSE(chooseFurnitureSeat(entries, 0, 0, placement, Point{ 0, 0, 0 }).has_value());
+        EXPECT_FALSE(chooseFurnitureSeat(entries, 0b11, 0b11, placement, Point{ 0, 0, 0 }).has_value());
+        EXPECT_FALSE(chooseFurnitureSeat({}, 0b11, 0, placement, Point{ 0, 0, 0 }).has_value());
         // A flag for an entry the model does not have is no entry
-        EXPECT_FALSE(chooseFurnitureSeat(entries, 0b100, 0, placement, { 0, 0, 0 }).has_value());
+        EXPECT_FALSE(chooseFurnitureSeat(entries, 0b100, 0, placement, Point{ 0, 0, 0 }).has_value());
     }
 
     // The settings of New Vegas for the refs of the chairs, in the form the files have them
@@ -212,6 +212,22 @@ namespace
                 EXPECT_EQ(seat.mRef, ref);
             }
         }
+    }
+
+    TEST(FalloutFurniture, atTheEndOfALoadTheFirstFreeEntryIsTakenAndNotTheNearest)
+    {
+        const std::vector<FurnitureEntry> entries
+            = { entry(-50, 0, 0, 0, 11), entry(50, 0, 0, 0, 12), entry(0, 50, 0, 0, 14) };
+        const FurniturePlacement placement = placedAt(0, 0, 0);
+        const auto first = [&](std::uint32_t flags, std::uint32_t used) {
+            const auto seat = chooseFurnitureSeat(entries, flags, used, placement, std::nullopt);
+            return seat ? static_cast<int>(seat->mIndex) : -1;
+        };
+        EXPECT_EQ(chooseFurnitureSeat(entries, 0x40000007, 0, placement, Point{ 0, 60, 0 })->mIndex, 2u);
+        EXPECT_EQ(first(0x40000007, 0), 0);
+        EXPECT_EQ(first(0x40000007, 1), 1);
+        EXPECT_EQ(first(0x40000004, 0), 2);
+        EXPECT_EQ(first(0x40000004, 4), -1);
     }
 
     TEST(FalloutFurniture, theVerticalDeltaIsScaledByTheSizeOfTheReferenceLessOne)

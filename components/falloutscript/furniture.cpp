@@ -125,7 +125,7 @@ namespace FalloutScript
     }
 
     std::optional<FurnitureSeat> chooseFurnitureSeat(const std::vector<FurnitureEntry>& entries, std::uint32_t flags,
-        std::uint32_t used, const FurniturePlacement& placement, const Point& from)
+        std::uint32_t used, const FurniturePlacement& placement, const std::optional<Point>& from)
     {
         std::optional<FurnitureSeat> best;
         float bestDistance = 0;
@@ -134,7 +134,9 @@ namespace FalloutScript
             if (!furnitureEntryEnabled(flags, i) || ((used >> i) & 1u) != 0)
                 continue;
             const FurnitureSeat seat = furnitureSeat(entries[i], i, placement);
-            const float distance = distanceSquared(seat.mPosition, from);
+            if (!from)
+                return seat;
+            const float distance = distanceSquared(seat.mPosition, *from);
             if (!best || distance < bestDistance)
             {
                 best = seat;

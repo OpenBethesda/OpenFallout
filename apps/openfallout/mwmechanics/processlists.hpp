@@ -54,6 +54,7 @@ namespace OFMechanics
         /// A save is being loaded ([0x11DDF38]+0x244 bit 2, set and cleared only around the loader 0x847DF0 by
         /// 0x848CA0): an actor that gets a High process then keeps where the save put it
         void setGameLoading(bool loading) { mGameLoading = loading; }
+        bool isGameLoading() const { return mGameLoading; }
         /// The actors that got a High process since the last call and are to be put on the navmesh and out of the
         /// player's way (NV 0x881D30 calls 0x881860)
         std::vector<OFWorld::Ptr> takeToPlace();

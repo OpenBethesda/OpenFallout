@@ -6739,7 +6739,7 @@ namespace OFScript
     }
 
     std::optional<FalloutScript::FurnitureSeat> FalloutScripts::chooseSeat(
-        FalloutScript::FormId user, const OFWorld::Ptr& furniture, const osg::Vec3f& from)
+        FalloutScript::FormId user, const OFWorld::Ptr& furniture, const std::optional<osg::Vec3f>& from)
     {
         const std::vector<FalloutScript::FurnitureEntry> entries = furnitureEntries(furniture);
         if (entries.empty())
@@ -6755,7 +6755,8 @@ namespace OFScript
                     used |= 1u << use.mEntry;
         }
         return FalloutScript::chooseFurnitureSeat(entries, furniture.get<ESM4::Furniture>()->mBase->mActiveMarkerFlags,
-            used, furniturePlacementOf(furniture), { from.x(), from.y(), from.z() });
+            used, furniturePlacementOf(furniture),
+            from ? std::optional(FalloutScript::Point{ from->x(), from->y(), from->z() }) : std::nullopt);
     }
 
     const FalloutScript::FurnitureDeltas& FalloutScripts::furnitureDeltas()
@@ -6852,14 +6853,18 @@ namespace OFScript
         return true;
     }
 
-    bool FalloutScripts::useFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture, bool place)
+    bool FalloutScripts::useFurniture(
+        const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture, bool place, bool atLoadEnd)
     {
         const FalloutScript::FormId user = scriptReferenceOf(actor);
         const FalloutScript::FormId seat = referenceOf(furniture);
         if (user == 0 || seat == 0)
             return true;
         osg::Vec3f where = actor.getRefData().getPosition().asVec3();
-        const std::optional<FalloutScript::FurnitureSeat> entry = chooseSeat(user, furniture, where);
+        const std::optional<FalloutScript::FurnitureSeat> entry
+            = chooseSeat(user, furniture, atLoadEnd ? std::nullopt : std::optional(where));
+        if (!entry && atLoadEnd)
+            return false;
         if (!entry && !furnitureEntries(furniture).empty())
         {
             // The model has places to use and none is free (or the record enables none): the games do nothing then

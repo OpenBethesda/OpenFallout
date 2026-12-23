@@ -1937,8 +1937,9 @@ namespace OFScript
         /// chair goes there at once, as in the games; there is no animation yet), or at the furniture when the model
         /// has no marker; a character that walked there is at it already. Does nothing for a furniture or an actor
         /// that scripts have no number for. False when the model has entries and none is free (nothing is done then),
-        /// true otherwise.
-        bool useFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture, bool place);
+        /// true otherwise. `atLoadEnd`: the first free entry and not the nearest, and nothing for a furniture whose
+        /// model has none (NV 0x5682C0, 0x568500).
+        bool useFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture, bool place, bool atLoadEnd = false);
         /// What the default activation of a furniture does: a character, creature or the player that uses furniture
         /// already gets up (whichever furniture it activates), another one uses it as `useFurniture` does with `place`
         void activateFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture);
@@ -2982,7 +2983,7 @@ namespace OFScript
         void updateFurniture();
         std::vector<FalloutScript::FurnitureEntry> furnitureEntries(const OFWorld::Ptr& furniture);
         std::optional<FalloutScript::FurnitureSeat> chooseSeat(
-            FalloutScript::FormId user, const OFWorld::Ptr& furniture, const osg::Vec3f& from);
+            FalloutScript::FormId user, const OFWorld::Ptr& furniture, const std::optional<osg::Vec3f>& from);
         /// The reference of the actor as scripts name it (the player has the one of the player)
         FalloutScript::FormId scriptReferenceOf(const OFWorld::Ptr& actor) const;
         /// Whether the object of a cell that was loaded is a trigger, and its volume if it is

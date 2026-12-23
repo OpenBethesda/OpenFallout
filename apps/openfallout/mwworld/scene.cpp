@@ -1071,6 +1071,7 @@ namespace OFWorld
             OFBase::Environment::get().getWindowManager()->fadeScreenIn(0.5);
 
         OFBase::Environment::get().getWorld()->getPostProcessor()->setExteriorFlag(cell.getCell()->isQuasiExterior());
+        OFBase::Environment::get().getMechanicsManager()->playerLoadEnded();
     }
 
     void Scene::changeToExteriorCell(
@@ -1092,6 +1093,7 @@ namespace OFWorld
             OFBase::Environment::get().getWindowManager()->fadeScreenIn(0.5);
 
         OFBase::Environment::get().getWorld()->getPostProcessor()->setExteriorFlag(true);
+        OFBase::Environment::get().getMechanicsManager()->playerLoadEnded();
     }
 
     CellStore* Scene::getCurrentCell()

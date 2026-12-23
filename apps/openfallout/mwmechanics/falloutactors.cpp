@@ -3632,7 +3632,9 @@ namespace OFMechanics
             if (uses && frame.mScripts != nullptr)
             {
                 const OFWorld::Ptr place = OFBase::Environment::get().getWorldModel()->getPtr(mind.mGoal.mTarget);
-                if (place.isEmpty() || !frame.mScripts->useFurniture(mind.mPtr, place, true))
+                if (place.isEmpty()
+                    || (!frame.mScripts->usesFurniture(mind.mPtr, place)
+                        && !frame.mScripts->useFurniture(mind.mPtr, place, true)))
                 {
                     // Someone else got there first: it looks for another piece, soon
                     mind.mAtGoal = false;
@@ -3659,6 +3661,53 @@ namespace OFMechanics
             if (beds || done)
                 return;
             markDone(frame, mind, *package);
+        }
+
+        /// NV 0x972D30, which the loads of the player's move and of a new game end with (0x4541D8, 0x454889; Fallout 3
+        /// 0x790720): a High character that is alive and does not move, and whose package has a furniture in its cell,
+        /// is put on it at once (0x88D2F0), however far it is. The furniture is the package's target, else the
+        /// reference of its place (kinds 0 and 6). shortcut: a target that is a kind of object and not a reference is
+        /// walked to, and the choice of any free bed or seat of the cell for Sleep and Eat is not done; when those
+        /// packages are ported.
+        void seatAtLoadEnd(const Frame& frame, FalloutActors::Mind& mind)
+        {
+            OFScript::FalloutScripts* scripts = frame.mScripts;
+            if (scripts == nullptr || mind.mPtr.getType() != ESM4::Npc::sRecordId || scripts->isDead(mind.mPtr)
+                || scripts->actorAiOff(mind.mPtr) || scripts->usesFurniture(mind.mPtr) || mind.mWalking
+                || mind.mFighting || mind.mCommanded)
+                return;
+            // 0x881D30 chose its package as it got its High process
+            if (mind.mPackage == nullptr || mind.mNeedsGoal)
+                review(frame, mind);
+            const ESM4::AIPackage* package = mind.mPackage;
+            if (package == nullptr || mind.mExpired || package->mTarget.type == 1 || package->mTarget.type == 2
+                || (mind.mGoal.mBehaviour != ESM4::PackageBehaviour::Use
+                    && mind.mGoal.mBehaviour != ESM4::PackageBehaviour::Stay))
+                return;
+            const auto furnitureAt = [&](std::uint32_t form) {
+                const OFWorld::Ptr ptr = form == 0
+                    ? OFWorld::Ptr()
+                    : OFBase::Environment::get().getWorldModel()->getPtr(ESM::RefNum(ESM::FormId::fromUint32(form)));
+                return !ptr.isEmpty() && ptr.isInCell() && ptr.getType() == ESM4::Furniture::sRecordId
+                        && ptr.getCell() == mind.mPtr.getCell() && ptr.getRefData().isEnabled()
+                    ? ptr
+                    : OFWorld::Ptr();
+            };
+            OFWorld::Ptr furniture;
+            if (package->mTarget.type == 0)
+                furniture = furnitureAt(package->mTarget.target);
+            if (furniture.isEmpty() && package->mLocation.type == ESM4::Location_NearReference)
+                furniture = furnitureAt(package->mLocation.location);
+            if (furniture.isEmpty() && package->mLocation.type == ESM4::Location_NearLinkedReference)
+                furniture = furnitureAt(scripts->linkedReferenceOf(scripts->formOfReference(mind.mPtr)));
+            if (furniture.isEmpty() || !scripts->useFurniture(mind.mPtr, furniture, true, true))
+                return;
+            Log(Debug::Info) << mind.mPtr.getCellRef().getRefId() << " is put on its furniture as the load ends";
+            if (mind.mGoal.mBehaviour == ESM4::PackageBehaviour::Use)
+                mind.mGoal.mTarget = furniture.getCellRef().getRefNum();
+            mind.mAtGoal = true;
+            mind.mRestPlace = mind.position();
+            finishTravel(frame, mind);
         }
     }
 
@@ -4772,6 +4821,7 @@ namespace OFMechanics
             for (const OFWorld::Ptr& ptr : driven)
                 makeMind(ptr);
         }
+        const bool loadEnded = std::exchange(mLoadEnded, false);
         // The fades of the actors with no mind run whether any actor has one or not
         fadeInUnminded(std::min(duration, longestStep), tiers);
         moveUnmindedLater(std::min(duration, longestStep), tiers);
@@ -4791,6 +4841,11 @@ namespace OFMechanics
         Frame frame{ world, falloutClock(now.getHour(), now.getDay()), player.getRefData().getPosition().asVec3(),
             &mNavMeshes, OFBase::Environment::get().getFalloutScripts(), &events, &mMinds, &mUnminded };
         duration = std::min(duration, longestStep);
+
+        if (loadEnded)
+            for (const OFWorld::Ptr& ptr : tiers.highActors())
+                if (const auto found = mMinds.find(ptr.mRef); found != mMinds.end())
+                    seatAtLoadEnd(frame, *found->second);
 
         // The character that the player talks with
         const OFWorld::Ptr speaker = frame.mScripts != nullptr ? frame.mScripts->conversationSpeaker() : OFWorld::Ptr();
