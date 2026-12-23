@@ -1345,8 +1345,10 @@ namespace OFRender
                 movement |= Move::turnRight;
         }
 
-        // A script's own animation comes before the weapon's moves: it is what the actor is told to do. A seated or lying
-        // pose is a special idle of the games.
+        // A script's own animation comes before the weapon's moves: it is what the actor is told to do. A seated or
+        // lying character has no action: the number of the special idle (13) is that of the animations that take it in
+        // and out of the furniture (NV 0x498230), and the end of each clears it (0x4970B1) before the state is seated
+        // (0x921D33)
         const bool scripted = !down && !mScriptIdleGroup.empty() && isPlaying(mScriptIdleGroup);
         if (mScriptIdleWasPlaying && !scripted)
             mScriptIdleDone = true;
@@ -1360,8 +1362,6 @@ namespace OFRender
                 action = FalloutScript::AnimAction::forcedByScript;
             else if (!mActionGroup.empty() && isPlaying(mActionGroup))
                 action = mActionKind;
-            else if (mPoseKind != 0)
-                action = FalloutScript::AnimAction::specialIdle;
         }
 
         // The up part of the spine bone's Y and Z axes in the world (IsFacingUp and IsLeftUp, which read

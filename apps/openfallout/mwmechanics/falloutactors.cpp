@@ -63,6 +63,7 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwclass/esm4base.hpp"
 #include "../mwclass/esm4creature.hpp"
 #include "../mwclass/esm4npc.hpp"
 #include "../mwphysics/collisiontype.hpp"
@@ -2405,12 +2406,29 @@ namespace OFMechanics
             return world;
         }
 
+        /// The bounds of an actor by its size (0x567400), as its path and those who go round it take them: the widths
+        /// across (x) and along (y), and in z how far they reach ahead. They are the BSBound of its skeleton (NV
+        /// 0x933630 and 0x933700, process vfunc 0x5F0), not the body of its controller, which is round.
+        osg::Vec3f boundsOf(const Frame& frame, const OFWorld::Ptr& ptr)
+        {
+            const auto bound = OFClass::ESM4Impl::skeletonBound(ptr);
+            if (!bound || frame.mScripts == nullptr)
+            {
+                const osg::Vec3f half = frame.mWorld.getHalfExtents(ptr);
+                return { 2.f * half.x(), 2.f * half.y(), half.y() };
+            }
+            const double size = frame.mScripts->sizeOf(ptr);
+            return { static_cast<float>(2.0 * bound->mHalfExtents.mX * size),
+                static_cast<float>(2.0 * bound->mHalfExtents.mY * size),
+                static_cast<float>((bound->mCentre.mY + bound->mHalfExtents.mY) * size) };
+        }
+
         /// The path request of an actor (NV 0x6E2420 and 0x6E29F0): 0.6 of the width of its bounds by its scale
         /// (0x885140)
         NavMeshSearch::Request requestOf(const Frame& frame, const OFWorld::Ptr& actor, float arrival)
         {
             NavMeshSearch::Request request;
-            request.mRadius = 0.6f * 2.f * frame.mWorld.getHalfExtents(actor).x();
+            request.mRadius = 0.6f * boundsOf(frame, actor).x();
             // 0x6E2AE4: the start heading is the actor's heading (0x6E2BB0)
             request.mHasStartHeading = true;
             request.mStartHeading = actor.getRefData().getPosition().rot[2];
@@ -2589,8 +2607,8 @@ namespace OFMechanics
         /// NV 0x8BE1B0 (0x885020): half the larger of its widths on the map, or of 32
         float avoidRadius(const Frame& frame, const OFWorld::Ptr& ptr)
         {
-            const osg::Vec3f half = frame.mWorld.getHalfExtents(ptr);
-            return 0.5f * std::max(2.f * std::max(half.x(), half.y()), 32.f);
+            const osg::Vec3f bounds = boundsOf(frame, ptr);
+            return 0.5f * std::max({ bounds.x(), bounds.y(), 32.f });
         }
 
         /// An actor as the avoidance of others reads it (NV 0x9E5690, 0x9E5AE0)
@@ -2669,7 +2687,7 @@ namespace OFMechanics
             const OFWorld::Ptr player = frame.mWorld.getPlayerPtr();
             if (!player.isEmpty() && sameSpace(player))
                 actor.mPlayer = stillOther(frame, player);
-            actor.mHalfLength = frame.mWorld.getHalfExtents(mind.mPtr).y(); // 0x8852E0
+            actor.mHalfLength = boundsOf(frame, mind.mPtr).z(); // 0x8852E0
             // 0x9E5B3D: no 3D, or culled far away, no avoidance
             actor.mNoAvoidance = mind.mPtr.getRefData().getBaseNode() == nullptr || culledFar(frame, mind.mPtr);
             // 0x9E6A05: its package's target, avoided only on a package of the type 1 (Follow)
@@ -2751,8 +2769,7 @@ namespace OFMechanics
                 const osg::Vec3f moved = animation.rootMotion() * static_cast<float>(size);
                 actor.mRootMotion = PathFollower::Point{ moved.x(), moved.y(), 0.f };
             }
-            const osg::Vec3f half = frame.mWorld.getHalfExtents(mind.mPtr);
-            actor.mRadius = 0.5f * std::max(2.f * std::max(half.x(), half.y()), 32.f); // NV 0x885020
+            actor.mRadius = avoidRadius(frame, mind.mPtr);
             actor.mCreature = mind.mPtr.getType() == ESM4::Creature::sRecordId; // vfunc 0x21C
             if (actor.mCreature)
             {
@@ -2927,7 +2944,7 @@ namespace OFMechanics
             {
                 const NavMeshPather::World world = patherWorld(frame, mind.mPtr);
                 const NavMeshPather::Spot here = spotOf(frame, mind.mPtr, mind.position());
-                const float margin = mind.mPartial ? 0.6f * 2.f * frame.mWorld.getHalfExtents(mind.mPtr).y() : 0.f;
+                const float margin = mind.mPartial ? 0.6f * boundsOf(frame, mind.mPtr).y() : 0.f;
                 if (const std::optional<NavMeshSearch::Point> waypoint
                     = mind.mFollower.jumpPoint(toPoint(mind.position()), margin,
                         [&](const NavMeshSearch::Point& to) { return NavMeshPather::crossesDoor(world, here, to, 0); }))
@@ -2971,7 +2988,7 @@ namespace OFMechanics
             bool complete = false;
             const std::optional<NavMeshPather::Path> path = NavMeshPather::findPath(
                 patherWorld(frame, mind.mPtr), request, spotAt(frame, toPoint(goal), standing), standing, &complete);
-            const float width = 2.f * frame.mWorld.getHalfExtents(mind.mPtr).x(); // 0x8BE280 (0x885140)
+            const float width = boundsOf(frame, mind.mPtr).x(); // 0x8BE280 (0x885140)
             const std::optional<osg::Vec3f> point = path ? nudgePoint(path->mPoints, complete, width) : std::nullopt;
             if (!point)
                 return;
@@ -4166,6 +4183,8 @@ namespace OFMechanics
             const bool seated = kind != 0;
             if (seated && mind.mHigh && !arrived)
             {
+                Log(Debug::Info) << "StartConversation of " << mind.mPtr.getCellRef().getRefId()
+                                 << ": seated and not within " << c.mRadius << " of the target";
                 c.mStep = 3;
                 return true;
             }
@@ -4224,7 +4243,12 @@ namespace OFMechanics
                 if (!c.mEnded && !playerReadyToTalk(frame, mind))
                 {
                     if (seated)
+                    {
+                        Log(Debug::Info) << "StartConversation of " << mind.mPtr.getCellRef().getRefId()
+                                         << ": seated and the player is not ready (seen "
+                                         << scripts.hasLineOfSight(mind.mPtr, other) << ")";
                         c.mStep = 3;
+                    }
                     return true;
                 }
                 // 0x573170(player, speaker) at 0x8EAD89 -> 0x607990 -> 0x709470: the conversation opens with the
