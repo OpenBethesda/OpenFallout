@@ -173,11 +173,32 @@ namespace
     TEST_F(OpenFalloutRenderChooseFalloutLocomotion, ignoresOtherFoldersAndFiles)
     {
         const std::vector<std::string> files = { "meshes/characters/_female/locomotion/mtforward.kf",
-            "meshes/characters/_male/mtforward.kf", "meshes/characters/_male/locomotion/mtforward.nif",
-            "meshes/characters/_male/locomotion/a/b/mtforward.kf", "meshes/characters/_male/locomotion/mtbackward.kf" };
+            "meshes/characters/_male/locomotion/mtforward.nif", "meshes/characters/_male/locomotion/a/b/mtforward.kf",
+            "meshes/characters/_male/locomotion/mtbackward.kf" };
         const FalloutLocomotion locomotion = chooseFalloutLocomotion(mFolder, files, false);
         EXPECT_EQ(locomotion.mWalk, "");
         EXPECT_EQ(locomotion.mRun, "");
+    }
+
+    TEST_F(OpenFalloutRenderChooseFalloutLocomotion, takesTheUsualFilesBesideTheSkeleton)
+    {
+        // Mister Gutsy has no folder locomotion
+        FalloutLocomotion locomotion = chooseFalloutLocomotion("meshes/creatures/mistergutsy/",
+            { "meshes/creatures/mistergutsy/mtfastforward.kf", "meshes/creatures/mistergutsy/mtforward.kf",
+                "meshes/creatures/mistergutsy/specialanims/1hpaim.kf" },
+            false);
+        EXPECT_EQ(locomotion.mWalk, "meshes/creatures/mistergutsy/mtforward.kf");
+        EXPECT_EQ(locomotion.mRun, "meshes/creatures/mistergutsy/mtfastforward.kf");
+
+        // the brahmin has only its run there, and an attack or a swim there is no walk
+        locomotion = chooseFalloutLocomotion("meshes/creatures/brahmin/",
+            { "meshes/creatures/brahmin/mtfastforward.kf", "meshes/creatures/brahmin/locomotion/mtforward.kf" }, false);
+        EXPECT_EQ(locomotion.mWalk, "meshes/creatures/brahmin/locomotion/mtforward.kf");
+        EXPECT_EQ(locomotion.mRun, "meshes/creatures/brahmin/mtfastforward.kf");
+        EXPECT_EQ(chooseFalloutLocomotion("meshes/creatures/x/",
+                      { "meshes/creatures/x/h2hattackforwardpower.kf", "meshes/creatures/x/swimmtforward.kf" }, false)
+                      .mWalk,
+            "");
     }
 
     TEST_F(OpenFalloutRenderChooseFalloutLocomotion, takesTheUsualFilesBeforeTheOtherNamesOfACreature)

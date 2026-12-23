@@ -123,10 +123,17 @@ namespace OFRender
             const std::string* mPath;
             std::string_view mName;
             int mRank;
+            bool mBesideSkeleton = false;
         };
         std::vector<Candidate> candidates;
         for (const std::string& path : files)
         {
+            // NV 0x447330 (FO3 0x42D160) reads the files beside the skeleton and then those of locomotion
+            if (const std::string_view stem = stemInFolder(folder, path); !stem.empty())
+            {
+                candidates.push_back({ &path, stem, 1, true });
+                continue;
+            }
             if (!path.starts_with(base) || !path.ends_with(sExtension))
                 continue;
             // What is left is "name.kf" or "folder/name.kf"
@@ -168,7 +175,8 @@ namespace OFRender
             }
             const Candidate* best = nullptr;
             for (const Candidate& candidate : candidates)
-                if (fits(candidate.mName) && (best == nullptr || better(candidate, *best)))
+                if (!candidate.mBesideSkeleton && fits(candidate.mName)
+                    && (best == nullptr || better(candidate, *best)))
                     best = &candidate;
             return best == nullptr ? std::string() : *best->mPath;
         };
