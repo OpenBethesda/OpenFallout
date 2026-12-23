@@ -108,6 +108,8 @@ namespace
             mActivations.push_back({ target, activator, runOnActivate });
         }
         bool isDisabled(FormId reference) override { return mDisabled.count(reference) != 0; }
+        std::set<FormId> mChildren;
+        bool hasEnableParent(FormId reference) override { return mChildren.count(reference) != 0; }
         void setDisabled(FormId reference, bool disabled) override
         {
             if (disabled)
@@ -755,6 +757,65 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
+    // FalloutNV.exe 0x5C4430, 0x5C4656: a reference with an enable parent is not enabled or disabled by a script
+    TEST(FalloutScriptObjectsTest, a_script_leaves_a_reference_with_an_enable_parent_as_it_is)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        const std::uint16_t other = builder.form(otherCrate);
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpDisable, arguments(0), other) + end()
+            + begin(BlockType::OnLoad) + command(OpEnable, arguments(0), other) + end());
+        setup.addScript(scriptOfCrates, builder);
+        setup.mObjects.add(crate, scriptOfCrates);
+        setup.mWorld.mChildren.insert(otherCrate);
+
+        setup.mObjects.trigger(crate, BlockType::OnActivate);
+        EXPECT_THAT(setup.mWorld.mDisabled, IsEmpty());
+        setup.mWorld.mDisabled.insert(otherCrate);
+        setup.mObjects.setLoaded(crate, true);
+        EXPECT_THAT(setup.mWorld.mDisabled, UnorderedElementsAre(otherCrate));
+        EXPECT_EQ(setup.mHost.mLog.size(), 2u);
+    }
+
+    // The action reference stays on the object after the event, only activation and triggers write it, and a save
+    // keeps it (0x572E30, 0x573541)
+    TEST(FalloutScriptObjectsTest, the_action_reference_is_kept_by_the_object)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        builder.code(
+            scriptName() + begin(BlockType::OnLoad) + setTo(var('s', 1), callToken(OpGetActionRef, Bytes())) + end());
+        builder.variable(1, integerVariable, "activator");
+        setup.addScript(scriptOfCrates, builder);
+        setup.mObjects.add(crate, scriptOfCrates);
+
+        // An object without a block for it keeps one too
+        setup.mObjects.trigger(otherCrate, BlockType::OnActivate, player);
+        EXPECT_EQ(setup.mObjects.actionRefOf(otherCrate), player);
+        // A trigger's leave writes it (0x62C955, 0x62D2C8) and its ongoing event does not (0x62CFB4)
+        setup.mObjects.trigger(otherCrate, BlockType::OnTriggerLeave, crate);
+        EXPECT_EQ(setup.mObjects.actionRefOf(otherCrate), crate);
+        setup.mObjects.trigger(otherCrate, BlockType::OnTrigger, player);
+        EXPECT_EQ(setup.mObjects.actionRefOf(otherCrate), crate);
+        setup.mObjects.trigger(otherCrate, BlockType::OnActivate, player);
+        setup.mObjects.trigger(crate, BlockType::OnActivate, player);
+        setup.mObjects.trigger(crate, BlockType::OnHit, otherCrate);
+        setup.mObjects.setLoaded(crate, true);
+        EXPECT_EQ(setup.variable(crate, 1), static_cast<double>(player));
+
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeObjectScripts(setup.mObjects, out);
+        Runner after;
+        const std::string bytes = out.take();
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readObjectScripts(after.mObjects, in, FalloutScript::objectScriptsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(after.mObjects.actionRefOf(crate), player);
+        EXPECT_EQ(after.mObjects.actionRefOf(otherCrate), player);
+        setup.mObjects.clear();
+        EXPECT_EQ(setup.mObjects.actionRefOf(crate), 0u);
+    }
+
     TEST(FalloutScriptObjectsTest, get_disabled_tells_the_state_of_the_reference)
     {
         Runner setup;
@@ -827,7 +888,8 @@ namespace
         EXPECT_TRUE(FalloutScript::cellNameBegins("Vault101", "Vault101"));
         EXPECT_FALSE(FalloutScript::cellNameBegins("Vault102", "Vault101"));
         EXPECT_FALSE(FalloutScript::cellNameBegins("Vault", "Vault101"));
-        EXPECT_FALSE(FalloutScript::cellNameBegins("Vault101", ""));
+        // An empty name begins every name (FalloutNV.exe 0x59F027 compares a length of 0)
+        EXPECT_TRUE(FalloutScript::cellNameBegins("Vault101", ""));
         EXPECT_FALSE(FalloutScript::cellNameBegins("", "Vault101"));
     }
 
@@ -1076,7 +1138,7 @@ namespace
         EXPECT_EQ(placement.mReference, crate);
         EXPECT_EQ(placement.mBase, otherCrate);
         EXPECT_EQ(placement.mCount, 3);
-        EXPECT_EQ(placement.mDistance, 120.5);
+        EXPECT_EQ(placement.mDistance, 120);
         EXPECT_EQ(placement.mDirection, 2);
         EXPECT_EQ(setup.variable(crate, 1), static_cast<double>(0xFF000100));
     }
@@ -1100,7 +1162,7 @@ namespace
         EXPECT_EQ(placement.mDirection, 0);
     }
 
-    TEST(FalloutScriptObjectsTest, place_at_me_keeps_the_count_within_what_a_script_may_ask_for)
+    TEST(FalloutScriptObjectsTest, place_at_me_makes_as_many_as_asked_and_none_for_no_count)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1113,9 +1175,9 @@ namespace
 
         setup.mObjects.setLoaded(crate, true);
 
-        ASSERT_EQ(setup.mWorld.mPlacements.size(), 2u);
-        EXPECT_EQ(setup.mWorld.mPlacements[0].mCount, 100);
-        EXPECT_EQ(setup.mWorld.mPlacements[1].mCount, 1);
+        // 0x5C5087: no cap, and a count of 0 or less makes nothing
+        ASSERT_EQ(setup.mWorld.mPlacements.size(), 1u);
+        EXPECT_EQ(setup.mWorld.mPlacements[0].mCount, 100000);
     }
 
     TEST(FalloutScriptObjectsTest, get_current_time_tells_the_hour_of_the_clock_of_the_game)
@@ -1130,13 +1192,14 @@ namespace
         EXPECT_EQ(setup.variable(crate, 1), 13.5);
     }
 
-    TEST(FalloutScriptObjectsTest, get_day_of_week_counts_from_a_sunday_and_the_game_begins_on_a_monday)
+    // FalloutNV.exe 0x867EF0: the whole days passed, as an unsigned number, modulo 7
+    TEST(FalloutScriptObjectsTest, get_day_of_week_is_the_whole_days_passed_modulo_7)
     {
         Runner setup;
         setup.addScript(scriptOfCrates, assigns(BlockType::OnLoad, callToken(OpGetDayOfWeek, Bytes())));
         setup.mObjects.add(crate, scriptOfCrates);
         const std::vector<std::pair<double, double>> daysAndWeekdays
-            = { { 0, 1 }, { 0.9, 1 }, { 1, 2 }, { 5, 6 }, { 6, 0 }, { 7, 1 }, { 13.5, 0 }, { -1, 0 } };
+            = { { 0, 0 }, { 0.9, 0 }, { 1, 1 }, { 5, 5 }, { 6, 6 }, { 7, 0 }, { 13.5, 6 }, { -1, 3 } };
 
         for (const auto& [days, weekday] : daysAndWeekdays)
         {
@@ -1147,7 +1210,8 @@ namespace
         }
     }
 
-    TEST(FalloutScriptObjectsTest, get_global_value_tells_the_value_of_a_global_and_0_for_one_that_is_not_there)
+    // FalloutNV.exe 0x59FD30: -1 for a global that is not there
+    TEST(FalloutScriptObjectsTest, get_global_value_tells_the_value_of_a_global_and_minus_1_for_one_that_is_not_there)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -1164,7 +1228,7 @@ namespace
         setup.mObjects.setLoaded(crate, true);
 
         EXPECT_EQ(setup.variable(crate, 1), 2.5);
-        EXPECT_EQ(setup.variable(crate, 2), 0);
+        EXPECT_EQ(setup.variable(crate, 2), -1);
     }
 
     TEST(FalloutScriptObjectsTest, get_self_tells_the_reference_and_nothing_for_the_script_of_a_quest)
@@ -1361,8 +1425,8 @@ namespace
         setup.mHost.mGlobals[finished] = -1;
         setup.mHost.mGlobals[updated] = -1;
 
-        // The seconds of an update that is running (an outer one) are not told to the start and the end of another effect
-        // that runs inside it, and are there again after them
+        // The seconds of an update that is running (an outer one) are not told to the start and the end of another
+        // effect that runs inside it, and are there again after them
         setup.mObjects.setEffectSeconds(2.5);
         EXPECT_TRUE(setup.mObjects.runEffect(player, effectScript, BlockType::ScriptEffectStart, 1));
         EXPECT_EQ(setup.mHost.mGlobals[started], 0.0);

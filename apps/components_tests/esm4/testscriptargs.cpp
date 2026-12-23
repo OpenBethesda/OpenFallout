@@ -225,6 +225,17 @@ namespace
         EXPECT_EQ(arguments.mValues[2].mNumber, 2);
     }
 
+    TEST(ESM4ScriptArgsTest, aBareWordIsSigned)
+    {
+        // FalloutNV.exe 0x5ACCB0 widens the word with movsx (0x5ADDE3): 0xFFFF is -1
+        Bytes bytes = call(1);
+        bytes.u16(0xFFFF);
+        const Arguments arguments = decode(bytes, { { TypeActorValue, false } });
+        ASSERT_EQ(arguments.mError, ArgumentError::None);
+        ASSERT_EQ(arguments.mValues.size(), 1u);
+        EXPECT_EQ(arguments.mValues[0].mNumber, -1);
+    }
+
     TEST(ESM4ScriptArgsTest, anEmptyStringIsAnArgument)
     {
         Bytes bytes = call(1);

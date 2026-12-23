@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "actors.hpp"
+#include "actorvalues.hpp"
 #include "arguments.hpp"
 #include "wear.hpp"
 
@@ -257,6 +259,92 @@ namespace FalloutScript
         return Outcome::Equipped;
     }
 
+    void Equipment::wearBestArmor(FormId actor)
+    {
+        std::vector<std::pair<FormId, int>> held;
+        if (actor == 0 || !mState.items(actor, held))
+            return;
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const Wear::Settings settings = provider ? provider() : Wear::Settings();
+        struct Piece
+        {
+            FormId mItem;
+            std::uint32_t mSlots;
+            int mCondition;
+            double mScore;
+        };
+        std::vector<Piece> pieces;
+        for (const auto& [item, count] : held)
+        {
+            ItemInfo info;
+            if (count <= 0 || !mRecords.itemInfo(item, info) || info.mKind != ItemKind::Armor)
+                continue;
+            for (const ActorState::ConditionStack& stack : mState.conditions(actor, item))
+            {
+                // The executables hand the health in points to the curve that takes a share of it (0x4C84AE-0x4C84EF,
+                // 0x48826D-0x4882A7), so in New Vegas wear does not count until half a point is left
+                const double health = info.mHealth * static_cast<double>(stack.mCondition) / ActorState::fullCondition;
+                // A copy with a condition of its own is passed over with no health (0x4C849D)
+                if (health <= 0 && stack.mCondition < ActorState::fullCondition)
+                    continue;
+                const double rating = std::trunc(info.mRating);
+                const double score = settings.mFallout3
+                    ? rating * (settings.mArmorBase + (settings.mArmorMax - settings.mArmorBase) * health) // 0x582720
+                    : rating * Wear::armorFactor(health) + info.mThreshold; // 0x646360, 0x4C84FD
+                pieces.push_back({ item, info.mSlots, stack.mCondition, score });
+            }
+        }
+        // Everything comes off first (0x60481D -> 0x4BFE50, Fallout3.exe 0x487120), so what was worn has no say; a copy
+        // that is on stays on when another is only as good
+        std::vector<const Piece*> chosen;
+        std::uint32_t covered = 0; // by what is put on the upper body
+        for (std::uint32_t slot = 1; slot < (1u << 20); slot <<= 1)
+        {
+            const Piece* best = nullptr;
+            for (const Piece& piece : pieces)
+                if ((piece.mSlots & slot) != 0
+                    && (best == nullptr || piece.mScore > best->mScore
+                        || (piece.mScore == best->mScore && piece.mItem == best->mItem
+                            && isEquipped(actor, piece.mItem, piece.mCondition))))
+                    best = &piece;
+            if (best == nullptr || (covered & slot) != 0
+                || std::any_of(chosen.begin(), chosen.end(), [&](const Piece* on) { return on->mItem == best->mItem; }))
+                continue;
+            if (slot == BipedSlot::upperBody)
+                covered = best->mSlots;
+            else if ((best->mSlots & BipedSlot::upperBody) != 0)
+                continue; // what covers the upper body too is put on for that part only (0x60498A-0x6049AE)
+            std::erase_if(chosen, [&](const Piece* on) { return (on->mSlots & best->mSlots) != 0; });
+            chosen.push_back(best);
+        }
+        for (const FormId worn : armor(actor))
+            if (std::none_of(chosen.begin(), chosen.end(), [&](const Piece* on) { return on->mItem == worn; }))
+                unequip(actor, worn);
+        for (const Piece* piece : chosen)
+            equip(actor, piece->mItem, piece->mCondition);
+    }
+
+    void Equipment::setUseHandler(std::function<void(FormId, FormId)> handler)
+    {
+        const std::lock_guard lock(mMutex);
+        mUseHandler = std::move(handler);
+    }
+
+    void Equipment::useCarried(FormId actor, FormId item)
+    {
+        std::function<void(FormId, FormId)> handler;
+        {
+            const std::lock_guard lock(mMutex);
+            handler = mUseHandler;
+        }
+        if (handler && mState.itemCount(actor, item) > 0)
+            handler(actor, item);
+    }
+
     bool Equipment::unequip(FormId actor, FormId item)
     {
         if (actor == 0)
@@ -269,6 +357,7 @@ namespace FalloutScript
             worn.mWeapon = 0;
             worn.mWeaponMods = 0;
             worn.mDrawn = false;
+            worn.mAmmo = 0; // the ammunition that was chosen goes with the weapon (0x88DA6E-0x88DA90)
             noteChange(actor, item, false);
             return true;
         }
@@ -434,6 +523,11 @@ namespace FalloutScript
         return true;
     }
 
+    bool Equipment::isWorn(FormId actor, FormId item)
+    {
+        return isEquipped(actor, item) && ammo(actor) != item;
+    }
+
     bool Equipment::isEquipped(FormId actor, FormId item)
     {
         if (item == 0 || actor == 0)
@@ -526,15 +620,41 @@ namespace FalloutScript
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mRating; });
     }
 
+    double Equipment::cappedArmorRating(FormId actor)
+    {
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const double cap = provider ? provider().mMaxRating : Wear::Settings().mMaxRating;
+        const double rating = armorRating(actor);
+        return cap > 0 ? std::min(rating, cap) : rating;
+    }
+
     double Equipment::damageThreshold(FormId actor)
     {
         return sumOfWornArmor(actor, [](const ItemInfo& info) { return info.mThreshold; });
     }
 
-    double Equipment::upperBodyRating(FormId actor)
+    int Equipment::upperBodyClass(FormId actor)
     {
-        return sumOfWornArmor(
-            actor, [](const ItemInfo& info) { return (info.mSlots & BipedSlot::upperBody) != 0 ? info.mRating : 0.0; });
+        WearSettings provider;
+        {
+            const std::lock_guard lock(mMutex);
+            provider = mWearSettings;
+        }
+        const bool fallout3 = provider && provider().mFallout3;
+        // the exe asks once for the worn entry on slot 2 (0x4C8C10); pieces that share a slot cannot be worn together
+        for (const WornPiece& piece : wornArmor(actor))
+        {
+            ItemInfo info;
+            if (!mRecords.itemInfo(piece.mItem, info) || info.mKind != ItemKind::Armor
+                || (info.mSlots & BipedSlot::upperBody) == 0)
+                continue;
+            return (info.mGeneralFlags & (fallout3 ? 0x80 : 0x88)) != 0 ? 2 : 1;
+        }
+        return 0;
     }
 
     bool Equipment::inventoryWeight(FormId actor, double& weight)
@@ -570,26 +690,101 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment)
+    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists, ActorValues* values)
     {
         interpreter.setHandler("EquipItem", [&equipment](CallContext& call) {
-            equipment.equip(call.mReference, formArgument(call, 0));
+            const FormId actor = call.mReference;
+            const FormId item = formArgument(call, 0);
+            // One that is worn already stays as it is, with no line (0x5D01B2)
+            if (actor == 0 || item == 0 || equipment.isWorn(actor, item))
+                return 0.0;
+            using Notice = ActorState::ItemNotice;
+            const Equipment::Outcome outcome = equipment.equip(actor, item);
+            if (outcome == Equipment::Outcome::Broken)
+                equipment.state().noticeItem(actor, item, 1, Notice::Broken); // 0x88CB1D, 0x88CC03
+            if (outcome == Equipment::Outcome::Broken || outcome == Equipment::Outcome::Equipped
+                || outcome == Equipment::Outcome::AlreadyEquipped)
+                equipment.state().noticeItem(actor, item, 1, Notice::PutOnSound); // 0x88D1D6-0x88D232
+            else if (outcome == Equipment::Outcome::NotEquippable)
+                equipment.useCarried(actor, item);
+            // The line comes even when nothing went on (0x5D0215-0x5D0286)
+            if (intArgument(call, 2) == 0)
+                equipment.state().noticeItem(actor, item, 1, Notice::Equipped);
             return 0.0;
         });
         interpreter.setHandler("UnequipItem", [&equipment](CallContext& call) {
-            equipment.unequip(call.mReference, formArgument(call, 0));
+            const FormId actor = call.mReference;
+            const FormId item = formArgument(call, 0);
+            // Only what is worn comes off (0x5D03EA-0x5D03F6), which ammunition is not
+            if (actor == 0 || !equipment.isWorn(actor, item))
+                return 0.0;
+            using Notice = ActorState::ItemNotice;
+            if (equipment.unequip(actor, item))
+                equipment.state().noticeItem(actor, item, 1, Notice::TakenOffSound); // 0x88D93B, 0x88DAED
+            if (intArgument(call, 2) == 0)
+                equipment.state().noticeItem(actor, item, 1, Notice::Unequipped); // 0x5D0422-0x5D048E
             return 0.0;
         });
+        // AddItem of a weapon itself (not out of a list) of a type below 10 gives copies at 0.999 of their health
+        // (FalloutNV.exe 0x5B4CC6 marks the weapon, 0x5B4DCD-0x5B4DE4: the type byte of 0x446390 below 10, the float
+        // 0.999 at 0x10231E0); everything else is the actor command
+        if (Handler adding = interpreter.handlerOf("AddItem"))
+            interpreter.setHandler("AddItem", [&equipment, adding](CallContext& call) {
+                ItemInfo info;
+                const FormId item = formArgument(call, 0);
+                if (call.mReference != 0 && equipment.records().itemInfo(item, info) && info.mKind == ItemKind::Weapon
+                    && info.mAnimationType < 10)
+                {
+                    equipment.addWithHealth(call.mReference, item, intArgument(call, 1), 0.999);
+                    if (intArgument(call, 2) != 1)
+                        equipment.state().noticeItem(
+                            call.mReference, item, intArgument(call, 1), ActorState::ItemNotice::Added);
+                    return 0.0;
+                }
+                return adding(call);
+            });
+        // RemoveItem takes the worn mark off the item before it takes any away, even when some copies stay (0x5B50F2 to
+        // 0x5B5122: when the count left after the clamp to what is held is above 0). What 0x5B50E8 drops before the
+        // test of the count is the extra 0x3E (0x41AB70 with 0 removes it, 0x41AC0E), not the worn mark: 0x575400 still
+        // finds the item worn after it (0x5B5103).
+        // A form list runs the whole path for each member in turn (0x5B4FAC)
+        if (Handler removing = interpreter.handlerOf("RemoveItem"))
+            interpreter.setHandler("RemoveItem", [&equipment, removing, lists](CallContext& call) {
+                const FormId argument = formArgument(call, 0);
+                if (call.mReference == 0 || argument == 0)
+                    return removing(call);
+                for (const FormId item : itemsOfArgument(equipment.state(), lists, argument))
+                {
+                    if (intArgument(call, 1) > 0 && equipment.state().itemCount(call.mReference, item) > 0
+                        && equipment.isWorn(call.mReference, item))
+                        equipment.unequip(call.mReference, item);
+                    CallContext each = call;
+                    each.mArguments[0].mNumber = static_cast<double>(item);
+                    removing(each);
+                    call.mFailed = call.mFailed || each.mFailed;
+                }
+                return 0.0;
+            });
         // The health that a command gives an item is a fraction of the most it has (the name says percent; the executable
         // reads 0 to 1, Mac round 12AW S12). A copy that is not whole is a copy of its own.
         interpreter.setHandler("AddItemHealthPercent", [&equipment](CallContext& call) {
             const FormId item = formArgument(call, 0);
+            // only an inventory object is added (vfunc 0xE4, 0x5D8F65-0x5D8F82); a key is one too
+            if (item == 0 || !equipment.state().isBoundObject(item))
+                return 0.0;
             const double health = call.mArguments.size() > 2 ? argument(call, 2) : 1.0;
             equipment.addWithHealth(call.mReference, item, intArgument(call, 1), std::isnan(health) ? 1.0 : health);
+            // Told as AddItem tells it (0x5D9066, 0x4821A0)
+            if (call.mReference != 0 && intArgument(call, 3) != 1)
+                equipment.state().noticeItem(
+                    call.mReference, item, intArgument(call, 1), ActorState::ItemNotice::Added);
             return 0.0;
         });
+        // No actor or no high process: 0 (0x5A5276-0x5A52A1); no weapon or fists: 100 (0x5A52EA)
         interpreter.setHandler("GetWeaponHealthPerc", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.weaponPercent(call.mReference) : 0.0;
+            return call.mReference != 0 && equipment.records().hasHighProcess(call.mReference)
+                ? equipment.weaponPercent(call.mReference)
+                : 0.0;
         });
         interpreter.setHandler("SetWeaponHealthPerc", [&equipment](CallContext& call) {
             const double percent = call.mArguments.empty() ? 1.0 : argument(call, 0);
@@ -604,19 +799,38 @@ namespace FalloutScript
             return 0.0;
         });
         interpreter.setHandler("GetEquipped", [&equipment](CallContext& call) {
-            return call.mReference != 0 && equipment.isEquipped(call.mReference, formArgument(call, 0)) ? 1.0 : 0.0;
+            return call.mReference != 0 && equipment.isWorn(call.mReference, formArgument(call, 0)) ? 1.0 : 0.0;
         });
         interpreter.setHandler("IsWeaponOut", [&equipment](CallContext& call) {
             return call.mReference != 0 && equipment.weaponDrawn(call.mReference) ? 1.0 : 0.0;
         });
+        // The weapon's animation type goes through the table 0x118A838 (0x5A0A61). No actor or no high process: 0
+        // (0x5A09C4-0x5A09F9); an actor with one and no weapon: 1 (0x5A0A6F)
         interpreter.setHandler("GetWeaponAnimType", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? static_cast<double>(equipment.weaponAnimationType(call.mReference)) : 0.0;
+            static constexpr int numbers[] = { 1, 2, 3, 4, 4, 5, 6, 5, 7, 8, 9, 10, 11, 9 };
+            if (call.mReference == 0 || !equipment.records().hasHighProcess(call.mReference))
+                return 0.0;
+            if (equipment.weapon(call.mReference) == 0)
+                return 1.0;
+            const std::uint32_t type = equipment.weaponAnimationType(call.mReference);
+            return type < std::size(numbers) ? static_cast<double>(numbers[type]) : 0.0;
         });
-        interpreter.setHandler("GetArmorRating", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.armorRating(call.mReference) : 0.0;
+        // AV 0x12 through ActorValueOwner slot 3 (eval 0x5A0150 -> 0x8805F0): slot 1 (0x8803A0) is the value
+        // SetActorValue stored (the list at actor+0xE0, 0x880660; not a skill, 0x88040B-0x880428), else the capped
+        // worn-armor sum (0x8D22B0); the modifiers are added on top either way (0x907380, 0x92CE00)
+        interpreter.setHandler("GetArmorRating", [&equipment, values](CallContext& call) {
+            const FormId actor = call.mReference;
+            if (actor == 0)
+                return 0.0;
+            if (values == nullptr)
+                return equipment.cappedArmorRating(actor);
+            constexpr int resist = ActorValue::damageResist;
+            const double modifiers = values->unclamped(actor, resist) - values->base(actor, resist);
+            return (values->hasBase(actor, resist) ? values->base(actor, resist) : equipment.cappedArmorRating(actor))
+                + modifiers;
         });
         interpreter.setHandler("GetArmorRatingUpperBody", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.upperBodyRating(call.mReference) : 0.0;
+            return call.mReference != 0 ? equipment.upperBodyClass(call.mReference) : 0.0;
         });
     }
 }

@@ -202,9 +202,10 @@ function r.quest(name, stage)
             return 'missing'
         end
         if stage ~= nil then
-            -- setStage answers false (it does not throw) when the quest has no such stage, or the stage was done already and
-            -- may not repeat: the stage the quest is at then says whether the setup the scenario asked for is there
-            if quest:setStage(stage) == false and quest.stage ~= stage then
+            -- setStage answers true for a stage that was done already, though the quest may be past it, and false when the
+            -- quest has no such stage: only the stage the quest is at says whether the setup the scenario asked for is there
+            quest:setStage(stage)
+            if quest.stage ~= stage then
                 error(string.format('the quest could not be set to stage %s (it is at stage %s)', tostring(stage), tostring(quest.stage)))
             end
         end

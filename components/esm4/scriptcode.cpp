@@ -1,5 +1,6 @@
 #include "scriptcode.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <locale>
@@ -242,11 +243,15 @@ namespace ESM4::ScriptCode
                     }
 
                     double number;
+                    const std::size_t numberStart = position;
                     if (readNumber(position, end, number))
                     {
                         Token token;
                         token.mKind = Token::Kind::Number;
-                        token.mNumber = number;
+                        token.mInteger = std::all_of(mCode.begin() + numberStart, mCode.begin() + position,
+                            [](std::uint8_t c) { return std::isdigit(c) != 0; });
+                        // strtol(text, 0, 10) saturates (0xECA6BD)
+                        token.mNumber = token.mInteger ? std::min(number, 2147483647.0) : number;
                         push(std::move(token));
                         continue;
                     }

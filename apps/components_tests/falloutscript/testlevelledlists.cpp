@@ -238,4 +238,26 @@ namespace
         EXPECT_EQ(setup.mLists.additions(itemList)[0].mLevel, 65535);
         EXPECT_EQ(setup.mLists.additions(itemList)[0].mCount, 1);
     }
+
+    // The count is tested whole (0x5DE7AB): 65536 adds an entry of count 0; the health is kept within 0..100
+    // (0x40EBD0, 0x404010)
+    TEST(FalloutScriptLevelledListCommandsTest, theCountIsTestedWholeAndTheHealthIsKeptInRange)
+    {
+        Runner setup;
+        ScriptBuilder builder;
+        const std::uint16_t item = builder.form(itemList);
+        const std::uint16_t gun = builder.form(pistol);
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + command(OpAddItemToLeveledList,
+                arguments(5).add(refArg(item)).add(refArg(gun)).add(intArg(1)).add(intArg(65536)).add(floatArg(250)))
+            + command(OpAddItemToLeveledList,
+                arguments(5).add(refArg(item)).add(refArg(gun)).add(intArg(1)).add(intArg(2)).add(floatArg(-5)))
+            + end());
+
+        setup.run(builder);
+
+        ASSERT_EQ(setup.mLists.additions(itemList).size(), 2u);
+        EXPECT_EQ(setup.mLists.additions(itemList)[0], (LevelledAddition{ pistol, 1, 0, 100.f }));
+        EXPECT_EQ(setup.mLists.additions(itemList)[1], (LevelledAddition{ pistol, 1, 2, 0.f }));
+    }
 }

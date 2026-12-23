@@ -102,6 +102,8 @@ namespace ESM4::ScriptCode
         Kind mKind = Kind::Number;
         Operator mOperator = Operator::Add;
         double mNumber = 0;
+        // A Number written as whole digits: FalloutNV.exe evaluates it as a 32-bit integer (0x4B1230, 0x594937)
+        bool mInteger = false;
         VariableRef mVariable;
         std::uint16_t mIndex = 0;
         std::uint32_t mCall = 0;

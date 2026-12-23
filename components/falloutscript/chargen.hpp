@@ -119,8 +119,10 @@ namespace FalloutScript
         /// the command asked for: the points of SPECIAL that the screen gives out (all the attributes together come to
         /// that, or to what they are when the screen opens plus that, for `add`) or how many skills it lets the player
         /// tag (that many, or that many more than are tagged when it opens); 0 is the default of the games.
+        /// `countsTagged` is the flag of SetTagSkills (its second number is 1): the count includes the tags the
+        /// player holds; without it the count is on top of them.
         void open(const std::vector<ChargenPage>& pages, const std::vector<double>& values = {}, int menu = 0,
-            int count = 0, bool add = false);
+            int count = 0, bool add = false, bool countsTagged = true);
         /// The screen the player is on, none when no menu is open
         std::optional<ChargenPage> page() const;
         /// The number of the menu the screen belongs to, 0 when no menu is open
@@ -199,6 +201,10 @@ namespace FalloutScript
         /// the games fill them one after the other. The skill leaves the place it had; false, and nothing changed,
         /// for a place that is none or a number that is no skill of the game.
         bool setTagSlot(int slot, int skill);
+        /// A new game starts with the tags of the player's class, place by place (its CLAS DATA, read by
+        /// IsPlayerTagSkill through 0x884350 and 0x5A5F40): a number that is no skill of the game leaves its place
+        /// empty
+        void setClassTags(const std::array<std::int32_t, 4>& places);
 
         bool hasTrait(FormId trait) const;
         std::vector<FormId> traits() const;
@@ -235,6 +241,7 @@ namespace FalloutScript
             int mMenu = 0;
             int mCount = 0;
             bool mAdd = false;
+            bool mCountsTagged = true;
             /// The values of the command that asked for it
             std::vector<double> mValues;
         };

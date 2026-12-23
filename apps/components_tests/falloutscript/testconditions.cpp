@@ -45,9 +45,10 @@ namespace
         Interpreter mInterpreter{ mHost, mCommands };
         ConditionEvaluator mEvaluator{ mInterpreter };
         std::map<FormId, double> mStages;
-        // what the last command was called on
+        // what the last command was called on, and its first argument
         FormId mReference = 0;
         bool mOnReference = false;
+        double mFirstArgument = -1;
 
         Evaluator()
         {
@@ -61,6 +62,7 @@ namespace
             mInterpreter.setHandler("Touch", [this](FalloutScript::CallContext& call) {
                 mReference = call.mReference;
                 mOnReference = call.mOnReference;
+                mFirstArgument = call.mArguments.empty() ? -1 : call.mArguments[0].mNumber;
                 return static_cast<double>(call.mArguments.size());
             });
             FalloutScript::addConditionFunctions(mEvaluator);
@@ -217,5 +219,98 @@ namespace
         EXPECT_TRUE(test.holds(condition(functionGetQuestVariable, ESM4::CTF_EqualTo, 0, quest, 1)));
         // a quest with no script has no variables, and tells 0
         EXPECT_TRUE(test.holds(condition(functionGetQuestVariable, ESM4::CTF_EqualTo, 0, 0x00001777, 1)));
+    }
+
+    // FalloutNV.exe 0x681050: the value is made a float before it is compared, and an operator past the six holds
+    TEST(FalloutScriptConditionsTest, comparesAsFloatsAndAnUnknownOperatorHolds)
+    {
+        Evaluator test;
+        test.mInterpreter.setHandler("Nothing", [](FalloutScript::CallContext&) { return 0.1; });
+        EXPECT_TRUE(test.holds(condition(functionNothing, ESM4::CTF_EqualTo, 0.1f)));
+        EXPECT_FALSE(test.holds(condition(functionNothing, ESM4::CTF_GreaterThan, 0.1f)));
+        EXPECT_TRUE(test.holds(condition(functionNothing, 0xC0, 99)));
+        EXPECT_TRUE(test.holds(condition(functionNothing, 0xE0, 99)));
+    }
+
+    // 0x6816EB: a parameter for an object or an actor that the record leaves empty is the other object of the exchange
+    TEST(FalloutScriptConditionsTest, anEmptyObjectParameterIsTheOtherObject)
+    {
+        Evaluator test;
+        ConditionContext context;
+        context.mSubject = 0x00003000;
+        context.mTarget = 0x00003001;
+        auto touch = condition(functionTouch, ESM4::CTF_EqualTo, 0);
+        test.holds(touch, context);
+        EXPECT_EQ(test.mFirstArgument, 0x00003001);
+        touch.runOn = 1;
+        test.holds(touch, context);
+        EXPECT_EQ(test.mFirstArgument, 0x00003000);
+        // one the record names is kept
+        touch.param1 = 0x00003005;
+        test.holds(touch, context);
+        EXPECT_EQ(test.mFirstArgument, 0x00003005);
+    }
+
+    // 0x681991, 0x6819B4, 0x68165C, 0x681667, 0x6816AC
+    TEST(FalloutScriptConditionsTest, runsOnTheReferenceTheCombatTargetAndTheLinkedReference)
+    {
+        Evaluator test;
+        test.mCommands.add({ 0x10E8, "GetCombatTarget", "", {}, true });
+        test.mCommands.add({ 0x116B, "GetLinkedRef", "", {}, true });
+        test.mInterpreter.setHandler("GetCombatTarget",
+            [](FalloutScript::CallContext& call) { return call.mReference == 0x00003000 ? 0x00003010 : 0; });
+        test.mInterpreter.setHandler("GetLinkedRef",
+            [](FalloutScript::CallContext& call) { return call.mReference == 0x00003000 ? 0x00003020 : 0; });
+        ConditionContext context;
+        context.mSubject = 0x00003000;
+        context.mTarget = 0x00003001;
+
+        // the flag 0x08 of older records is the same as running on the reference the condition names
+        auto touch = condition(functionTouch, ESM4::CTF_EqualTo | 0x08, 0);
+        touch.reference = 0x00003002;
+        test.holds(touch, context);
+        EXPECT_EQ(test.mReference, 0x00003002u);
+        EXPECT_EQ(test.mFirstArgument, 0x00003001);
+
+        touch.condition = ESM4::CTF_EqualTo;
+        touch.runOn = 3;
+        test.holds(touch, context);
+        EXPECT_EQ(test.mReference, 0x00003010u);
+        EXPECT_EQ(test.mFirstArgument, 0x00003000);
+
+        touch.runOn = 4;
+        test.holds(touch, context);
+        EXPECT_EQ(test.mReference, 0x00003020u);
+        EXPECT_EQ(test.mFirstArgument, 0);
+    }
+
+    // 0x68172E: a function that has to run on an object fails when there is none, whatever it is compared with
+    TEST(FalloutScriptConditionsTest, aFunctionThatNeedsAnObjectFailsWithoutOne)
+    {
+        Evaluator test;
+        constexpr std::uint16_t opcode = 0x13F0;
+        test.mCommands.add({ opcode, "OnObject", "", {}, true });
+        test.mInterpreter.setHandler("OnObject", [](FalloutScript::CallContext&) { return 0.0; });
+        auto onObject = condition(opcode - 0x1000, ESM4::CTF_EqualTo, 0);
+        onObject.runOn = 2;
+        EXPECT_FALSE(test.holds(onObject));
+        onObject.condition = ESM4::CTF_NotEqualTo;
+        EXPECT_FALSE(test.holds(onObject));
+        EXPECT_FALSE(test.mEvaluator.evaluate(onObject, {}).has_value());
+        onObject.reference = 0x00003002;
+        EXPECT_TRUE(test.holds(onObject) == false && test.mEvaluator.evaluate(onObject, {}).has_value());
+    }
+
+    // 0x681710: a command that the executable's table gives no condition function fails as a condition
+    TEST(FalloutScriptConditionsTest, aCommandWithNoConditionFunctionFails)
+    {
+        Evaluator test;
+        constexpr std::uint16_t opcode = 0x13F1;
+        FalloutScript::CommandInfo info{ opcode, "ScriptOnly", "", {}, false };
+        info.mCondition = false;
+        test.mCommands.add(info);
+        test.mInterpreter.setHandler("ScriptOnly", [](FalloutScript::CallContext&) { return 0.0; });
+        EXPECT_FALSE(test.holds(condition(opcode - 0x1000, ESM4::CTF_EqualTo, 0)));
+        EXPECT_FALSE(test.holds(condition(opcode - 0x1000, ESM4::CTF_NotEqualTo, 0)));
     }
 }

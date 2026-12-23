@@ -110,9 +110,9 @@ namespace FalloutScript
         if (loss)
             held = std::max(held - points, 0.0);
         else
-            // The cap holds the side from above only: a side that scripts put lower stays where it is, and a reputation
-            // without a cap (as the levels read it) has none to hold
-            held = cap > 0 ? std::min(held + points, cap) : held + points;
+            // The cap holds the side from above only, a cap of 0 too: a side that scripts put lower stays where it is
+            // (FalloutNV.exe 0x6157A1-0x6157CA)
+            held = std::min(held + points, cap);
         result.mApplied = true;
         result.mSide = side;
         result.mLoss = loss;
@@ -273,6 +273,12 @@ namespace FalloutScript
     {
         // (the one function is copied into every handler: moving it into the first would leave the others none)
         interpreter.setHandler("AddReputation", [&reputation, message](CallContext& call) {
+            // A side other than 0 or 1 stops the script (0x5DDD66-0x5DDD84)
+            if (const int side = intArgument(call, 1); side < 0 || side > 1)
+            {
+                call.mFailed = true;
+                return 0.0;
+            }
             const Reputation::Bump bump
                 = reputation.add(formArgument(call, 0), intArgument(call, 1), intArgument(call, 2));
             if (bump.mApplied && message)
@@ -283,6 +289,12 @@ namespace FalloutScript
             return std::make_pair(std::string(name), [&reputation, message, loss, step](CallContext& call) {
                 const FormId form = formArgument(call, 0);
                 const int side = intArgument(call, 1);
+                // A side other than 0 or 1 stops the script (0x5DDDE4-0x5DDE05)
+                if (side < 0 || side > 1)
+                {
+                    call.mFailed = true;
+                    return 0.0;
+                }
                 const Reputation::Bump bump = step ? (loss ? reputation.removeStep(form, side, intArgument(call, 2))
                                                            : reputation.add(form, side, intArgument(call, 2)))
                                                    : (loss ? reputation.removeExact(form, side, argument(call, 2))

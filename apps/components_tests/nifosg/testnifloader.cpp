@@ -4,6 +4,7 @@
 #include <components/misc/osguservalues.hpp>
 #include <components/nif/extra.hpp>
 #include <components/nif/node.hpp>
+#include <components/nif/particle.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/texture.hpp>
 #include <components/nifosg/nifloader.hpp>
@@ -11,6 +12,7 @@
 #include <components/resource/imagemanager.hpp>
 #include <components/sceneutil/gldialect.hpp>
 #include <components/sceneutil/keyframe.hpp>
+#include <components/sceneutil/nifbound.hpp>
 #include <components/sceneutil/serialize.hpp>
 #include <components/sceneutil/userdata.hpp>
 #include <components/vfs/manager.hpp>
@@ -290,6 +292,60 @@ osg::Group {
         ASSERT_EQ(root->getNumChildren(), 1u);
         std::string attachTo;
         EXPECT_FALSE(root->getChild(0)->getUserValue(Misc::OsgUserValues::sAttachTo, attachTo));
+    }
+
+    // A particle system adds the sphere of its data to the model's bound (0xC1AF60), unless a bound-update modifier
+    // makes it the live particles' (0xC2DF20), of which this engine has none: radius 0, skipped
+    struct ParticleFile
+    {
+        explicit ParticleFile(bool boundUpdate)
+        {
+            mData.mRecordType = Nif::RC_NiPSysData;
+            mData.mBoundingSphere = osg::BoundingSpheref(osg::Vec3f(1.f, 2.f, 3.f), 5.f);
+            Nif::Testing::init(static_cast<Nif::NiGeometry&>(mSystem));
+            mSystem.mRecordType = Nif::RC_NiParticleSystem;
+            mSystem.mData = Nif::NiGeometryDataPtr(&mData);
+            mSystem.mShaderProperty = Nif::BSShaderPropertyPtr(nullptr);
+            mSystem.mAlphaProperty = Nif::NiAlphaPropertyPtr(nullptr);
+            mModifier.mRecordType = Nif::RC_NiPSysBoundUpdateModifier;
+            if (boundUpdate)
+                mSystem.mModifiers = Nif::NiPSysModifierList{ Nif::NiPSysModifierPtr(&mModifier) };
+            Nif::Testing::init(mRoot);
+            mRoot.mTransform.mTranslation = osg::Vec3f(10.f, 0.f, 0.f);
+            mRoot.mChildren = Nif::NiAVObjectList{ Nif::NiAVObjectPtr(&mSystem) };
+        }
+
+        Nif::NiPSysData mData;
+        Nif::NiParticleSystem mSystem;
+        Nif::NiPSysBoundUpdateModifier mModifier;
+        Nif::NiNode mRoot;
+    };
+
+    TEST_F(NifOsgLoaderTest, aParticleSystemAddsTheSphereOfItsDataToTheBound)
+    {
+        ParticleFile particles(false);
+        Nif::NIFFile file(testNif);
+        file.mRoots.push_back(&particles.mRoot);
+
+        const osg::ref_ptr<osg::Node> result = Loader::load(file, &mImageManager, &mMaterialManager);
+
+        const osg::BoundingSpheref bound = SceneUtil::nifWorldBound(*result);
+        ASSERT_TRUE(bound.valid());
+        EXPECT_NEAR(bound.center().x(), 11.f, 1e-5f);
+        EXPECT_NEAR(bound.center().y(), 2.f, 1e-5f);
+        EXPECT_NEAR(bound.center().z(), 3.f, 1e-5f);
+        EXPECT_FLOAT_EQ(bound.radius(), 5.f);
+    }
+
+    TEST_F(NifOsgLoaderTest, aParticleSystemWithABoundUpdateModifierAddsNothingWithoutParticles)
+    {
+        ParticleFile particles(true);
+        Nif::NIFFile file(testNif);
+        file.mRoots.push_back(&particles.mRoot);
+
+        const osg::ref_ptr<osg::Node> result = Loader::load(file, &mImageManager, &mMaterialManager);
+
+        EXPECT_EQ(SceneUtil::nifWorldBound(*result).radius(), 0.f);
     }
 
     // The shape of the blocks of distant objects of the games: a triangle shape with a list of segments

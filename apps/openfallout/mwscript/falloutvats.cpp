@@ -1,3 +1,4 @@
+#include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
 #include <algorithm>
@@ -197,10 +198,16 @@ namespace OFScript
         const FalloutScript::FormId victim = scriptReferenceOf(target);
         if (victim == 0 || victim == mPlayer || mActors.isDead(victim) || mCombat.unconscious(victim))
             return false;
-        // SetVATSTarget turns the record's answer round (a character is a target unless its reference carries the mark)
+        // The picker asks 0x576070 only of a character whose base has destruction data, and then needs it true
+        // (0x7F539A-0x7F545E): a stage V.A.T.S. can show, and the record's flag turned round by the mark of
+        // SetVATSTarget. A character with no destruction data is a target whatever marks it has.
+        ESM::FormId base;
+        if (const std::optional<ESM4::Destruction> destruction
+            = baseOf(victim, base) && !base.isZeroOrUnset() ? destructionOfBase(mStore, base) : std::nullopt)
         {
             const std::lock_guard lock(mVatsValueMutex);
-            if (!FalloutScript::VatsValue::targetable(true, mVatsMarks.marked(victim)))
+            if (!hasEffectStage(*destruction)
+                || !FalloutScript::VatsValue::targetable(vatsTargetableRecord(*destruction), mVatsMarks.marked(victim)))
                 return false;
         }
         double apart = 0;
@@ -349,6 +356,16 @@ namespace OFScript
             return result;
         }
         const WeaponStats stats = weaponStats(mPlayer);
+        namespace VV = FalloutScript::VatsValue;
+        VV::Action played = vatsActionFor(target, stats.mWeapon, aimed->mGroup, apart);
+        // After the points, the menu queues nothing for a weapon type with no attack kind (0x7EDC7D, Fallout3.exe
+        // 0x696106)
+        if (played.mKind
+            == VV::noAttackKind(isNewVegas() ? FalloutScript::Game::NewVegas : FalloutScript::Game::Fallout3))
+        {
+            result.mRefused = "none";
+            return result;
+        }
         if (stats.mAmmoUse > 0 && stats.mRounds < stats.mAmmoUse)
         {
             result.mRefused = "ammo";
@@ -360,13 +377,6 @@ namespace OFScript
         // the next attack, and the perks that the blow asks about (their conditions read it) must see this attack, not
         // the one before. The record is made with the hit set; what the blow turned out to be is written into it
         // afterwards.
-        namespace VV = FalloutScript::VatsValue;
-        VV::Action played = vatsActionFor(target, stats.mWeapon, aimed->mGroup, apart);
-        // The kind of the attack by the weapon's animation type: the hands and guns keep theirs (0 to 8), a launcher is
-        // 0x10, a grenade 0x11 and a mine 0x13 (a choice of the port; the executable's numbering is in its table at
-        // 0x66DE14 and is not tied to the weapon records)
-        const std::uint32_t type = played.mWeaponKind;
-        played.mKind = type <= 8 ? type : type == 9 ? 0x10 : type == 10 ? 0x11 : 0x13;
         setVatsValue(VV::Playback, played);
         // The blow tells the part by its type
         const FireResult fired = fire(mPlayer, target, aimed->mType, aimed->mChance / 100.0, true);

@@ -26,6 +26,7 @@
 #include <components/falloutscript/perks.hpp>
 #include <components/falloutscript/settingtext.hpp>
 #include <components/files/conversion.hpp>
+#include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -493,15 +494,20 @@ namespace OFScript
 
     std::vector<FalloutScripts::PipboyPerk> FalloutScripts::pipboyPerks()
     {
+        // The Stats list (FalloutNV.exe 0x7DD710) walks the perk list from its head, skips a hidden perk (DATA byte 5,
+        // [perk+0x3C], 0x7DD7BF) and inserts each by name, no case (0x7A7EB0, 0x7E04E0), before an equal one: so equal
+        // names come oldest first. Walking from the tail and sorting stably gives the same.
         std::vector<PipboyPerk> result;
-        for (const auto& [id, rank] : mProgress.perksOf(mPlayer))
+        const std::vector<std::pair<FalloutScript::FormId, int>> perks = mProgress.perkList(mPlayer);
+        for (auto it = perks.rbegin(); it != perks.rend(); ++it)
         {
             FalloutScript::PerkInfo info;
-            if (mPerks.info(id, info) && !info.mName.empty())
-                result.push_back(pipboyPerkRow(info, rank));
+            if (mPerks.info(it->first, info) && !info.mName.empty() && !info.mHidden)
+                result.push_back(pipboyPerkRow(info, it->second));
         }
-        std::stable_sort(result.begin(), result.end(),
-            [](const PipboyPerk& left, const PipboyPerk& right) { return left.mName < right.mName; });
+        std::stable_sort(result.begin(), result.end(), [](const PipboyPerk& left, const PipboyPerk& right) {
+            return Misc::StringUtils::ciLess(left.mName, right.mName);
+        });
         return result;
     }
 
@@ -623,10 +629,10 @@ namespace OFScript
             const FalloutScript::Equipment::Outcome outcome = mEquipment.equipCopy(mPlayer, item, condition);
             if (outcome == FalloutScript::Equipment::Outcome::Broken)
             {
-                // A weapon or armor with no health left does not go on
+                // A weapon or armor with no health left does not go on: the sad Vault Boy says so (0x88CB0B, 0x88CBF1)
                 const std::string text = gameSettingText("sCantEquipBrokenItem");
                 if (!text.empty())
-                    tellPlayer(text);
+                    tellPlayer(text, 2);
             }
             return outcome == FalloutScript::Equipment::Outcome::Equipped ? "equipped" : std::string();
         }

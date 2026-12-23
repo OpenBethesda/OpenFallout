@@ -153,12 +153,12 @@ namespace OFScript
             using namespace FalloutScript;
             const OFWorld::ESMStore& store = mHost.mStore;
             const ESM::FormId baseForm = ESM::FormId::fromUint32(base);
-            const bool isList = store.get<ESM4::LevelledNpc>().search(baseForm) != nullptr
-                || store.get<ESM4::LevelledCreature>().search(baseForm) != nullptr;
-            if (!isList && store.get<ESM4::Npc>().search(baseForm) == nullptr
+            // Only a character or a creature is placed: a leveled list passes the parser but places nothing
+            // (FalloutNV.exe 0x5D98A1-0x5D98AE, vfunc 0xF8 is false for TESLevCharacter and TESLevCreature)
+            if (store.get<ESM4::Npc>().search(baseForm) == nullptr
                 && store.get<ESM4::Creature>().search(baseForm) == nullptr)
             {
-                mHost.log("PlaceLeveledActorAtMe: " + hex(base) + " is not a character, a creature or a list of them");
+                mHost.log("PlaceLeveledActorAtMe: " + hex(base) + " is not a character or a creature");
                 return 0;
             }
 
@@ -183,33 +183,13 @@ namespace OFScript
             }
             const int level = mHost.mSpawnLevels.placementLevel(baseLevel, true);
             const int scaled = scaledSpawnLevel(level, levelMod, settings);
-            const int storedMod = storedLevelMod(levelMod);
 
-            // The list gives the character or creature, by dice that differ for each placement
-            ESM::FormId chosen = baseForm;
-            if (isList)
-            {
-                FalloutScript::FormId peek = 0;
-                {
-                    const std::lock_guard lock(mHost.mMadeMutex);
-                    peek = mHost.mMadeCount + 1;
-                }
-                ESM4::LevelledRandom random(0x9E3779B97F4A7C15ull * (static_cast<std::uint64_t>(peek) + 1)
-                    + (static_cast<std::uint64_t>(base) << 20) + static_cast<std::uint64_t>(scaled));
-                chosen = chooseActor(baseForm, scaled, storedMod, random);
-                if (chosen.isZeroOrUnset())
-                {
-                    mHost.log("PlaceLeveledActorAtMe: the list " + hex(base) + " gives nothing at level "
-                        + std::to_string(scaled));
-                    return 0;
-                }
-            }
-            const FormId made = mHost.placeAtMe(near, numberFor(chosen), 1, 0.0, 0);
+            const FormId made = mHost.placeAtMe(near, base, 1, 0.0, 0);
             if (made == 0)
                 return 0;
             mHost.mSpawnLevels.set(made, scaled, levelMod);
-            mHost.log("PlaceLeveledActorAtMe: " + hex(base) + " placed as " + hex(made) + " from " + hex(numberFor(chosen))
-                + " at level " + std::to_string(scaled) + " (zone level " + std::to_string(baseLevel) + ", placed at "
+            mHost.log("PlaceLeveledActorAtMe: " + hex(base) + " placed as " + hex(made) + " at level "
+                + std::to_string(scaled) + " (zone level " + std::to_string(baseLevel) + ", placed at "
                 + std::to_string(level) + ", modifier " + std::to_string(levelMod) + ", player "
                 + std::to_string(playerLevel) + ")");
             return made;
@@ -289,25 +269,6 @@ namespace OFScript
             const ESM::FormId* worldId = cell->mParent.getIf<ESM::FormId>();
             const ESM4::World* world = worldId != nullptr ? mHost.mStore.get<ESM4::World>().search(*worldId) : nullptr;
             return world != nullptr ? world->mEncounterZone : ESM::FormId();
-        }
-
-        /// The character or creature that the list gives for the level; unset when it gives none
-        ESM::FormId chooseActor(const ESM::FormId& list, int level, int levelMod, ESM4::LevelledRandom& random)
-        {
-            const OFWorld::ESMStore& store = mHost.mStore;
-            if (store.get<ESM4::LevelledCreature>().search(list) != nullptr)
-            {
-                const ESM4::Creature* creature = ESM4::resolveLevelledRecord<ESM4::Creature>(
-                    [&store](ESM::FormId id) { return store.get<ESM4::Creature>().search(id); },
-                    [&store](ESM::FormId id) { return store.get<ESM4::LevelledCreature>().search(id); }, list, level,
-                    random, nullptr, 0, levelMod);
-                return creature != nullptr ? creature->mId : ESM::FormId();
-            }
-            const ESM4::Npc* npc = ESM4::resolveLevelledRecord<ESM4::Npc>(
-                [&store](ESM::FormId id) { return store.get<ESM4::Npc>().search(id); },
-                [&store](ESM::FormId id) { return store.get<ESM4::LevelledNpc>().search(id); }, list, level, random,
-                nullptr, 0, levelMod);
-            return npc != nullptr ? npc->mId : ESM::FormId();
         }
 
         FalloutScripts& mHost;

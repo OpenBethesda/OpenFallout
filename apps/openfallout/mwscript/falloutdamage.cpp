@@ -1,29 +1,47 @@
+#include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <random>
+#include <type_traits>
 
-#include <components/falloutscript/worldrules.hpp>
 #include <components/debug/debuglog.hpp>
+#include <components/esm4/levelled.hpp>
 #include <components/esm4/loadacti.hpp>
+#include <components/esm4/loadalch.hpp>
+#include <components/esm4/loadammo.hpp>
+#include <components/esm4/loadarmo.hpp>
+#include <components/esm4/loadbook.hpp>
+#include <components/esm4/loadccrd.hpp>
+#include <components/esm4/loadcmny.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loaddoor.hpp>
 #include <components/esm4/loadfurn.hpp>
+#include <components/esm4/loadimod.hpp>
+#include <components/esm4/loadkeym.hpp>
+#include <components/esm4/loadligh.hpp>
 #include <components/esm4/loadmgef.hpp>
+#include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadmstt.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadsoun.hpp>
 #include <components/esm4/loadtact.hpp>
 #include <components/esm4/loadterm.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/falloutscript/arguments.hpp>
 #include <components/falloutscript/hitreactions.hpp>
+#include <components/falloutscript/levelling.hpp>
+#include <components/falloutscript/worldrules.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwclass/esm4base.hpp"
+#include "../mwclass/esm4sources.hpp"
 #include "../mwclass/modeloverride.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -43,20 +61,56 @@ namespace OFScript
         constexpr FalloutScript::FormId fistsNumber = 0x1F4;
 
         /// The local number of the activator DefaultAshPile1 in the first master
+        // DefaultAshPile1 and DefaultAshPile2, the activators the executables look up by these ids (0x46A7D4-0x46A8F4)
         constexpr FalloutScript::FormId defaultAshPileNumber = 0x1B;
+        constexpr FalloutScript::FormId secondAshPileNumber = 0x22;
 
         /// The actor value of the skill Unarmed and of Bloody Mess
         constexpr int unarmedSkill = 45;
         constexpr int bloodyMessValue = 55;
 
-        /// The magic effect archetype of a concussion
-        constexpr std::uint32_t concussionArchetype = 33;
-
-        template <class Record>
-        const ESM4::Destruction* destructionOf(const OFWorld::ESMStore& store, const ESM::FormId& base)
+        /// The name of an item that a script's AddItem and RemoveItem tell the player of, and the sound it makes on the
+        /// way in or out
+        struct ItemSound
         {
-            const Record* record = store.get<Record>().search(base);
-            return record != nullptr && record->mDestruction.mPresent ? &record->mDestruction : nullptr;
+            bool mFound = false;
+            std::string mItemName;
+            ESM::FormId mRecord;
+            std::string mName;
+        };
+
+        /// The sound is the one of the record, else that of the weapon's equip type, else the generic one (0x8ADCF0)
+        template <class Record>
+        void itemSoundOf(const OFWorld::ESMStore& store, const ESM::RefId& item, bool in, ItemSound& result)
+        {
+            const Record* record = result.mFound ? nullptr : store.get<Record>().search(item);
+            if (record == nullptr)
+                return;
+            result.mFound = true;
+            result.mItemName = record->mFullName;
+            if constexpr (requires { record->mPickUpSound; })
+                result.mRecord = in ? record->mPickUpSound : record->mDropSound;
+            if constexpr (std::is_same_v<Record, ESM4::Weapon>)
+            {
+                if (record->mEquipType == 0)
+                    result.mName = "UIItemGunsBig";
+                else if (record->mEquipType == 2)
+                    result.mName = "UIItemGunsSmall";
+                else if (record->mEquipType == 3)
+                    result.mName = "UIItemMelee";
+            }
+        }
+
+        /// The record types here are the ones the games tell of (the tables 0x48266C and 0x5B5364): not clothes,
+        /// ingredients or notes
+        template <class... Records>
+        ItemSound itemSoundOfAny(const OFWorld::ESMStore& store, const ESM::RefId& item, bool in)
+        {
+            ItemSound result;
+            result.mName = "UIItemGeneric";
+            (itemSoundOf<Records>(store, item, in, result), ...);
+            result.mName += in ? "Up" : "Down";
+            return result;
         }
 
         bool isActorRecord(const OFWorld::Ptr& ptr)
@@ -70,24 +124,8 @@ namespace OFScript
         ESM::FormId base;
         if (!baseOf(reference, base) || base.isZeroOrUnset())
             return false;
-        const ESM4::Destruction* source = destructionOf<ESM4::Activator>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::MovableStatic>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Container>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Creature>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Npc>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Door>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::TalkingActivator>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Furniture>(mStore, base);
-        if (source == nullptr)
-            source = destructionOf<ESM4::Terminal>(mStore, base);
-        if (source == nullptr)
+        const std::optional<ESM4::Destruction> source = destructionOfBase(mStore, base);
+        if (!source)
             return false;
         data = FalloutScript::DestructionData();
         data.mHealth = source->mHeader.mHealth;
@@ -141,6 +179,35 @@ namespace OFScript
                              << " (the state is kept, the body is not changed)";
     }
 
+    namespace
+    {
+        /// The flag 0x80000000 of the base data (0x47C7F0), which a template can give
+        bool isInvulnerable(const OFWorld::ESMStore& store, FalloutScript::FormId actor, ESM::FormId base)
+        {
+            const std::uint32_t seed = OFClass::ESM4Impl::actorSeed(ESM::FormId::fromUint32(actor), base);
+            const ESM4::SpawnRoll roll
+                = ESM4::spawnRollOf(ESM::FormId::fromUint32(actor), OFClass::ESM4Impl::sDefaultLevel);
+            std::uint32_t flags = 0;
+            if (const ESM4::Npc* npc = store.get<ESM4::Npc>().search(base))
+            {
+                const OFClass::StoreWornArmorSource source(store);
+                const ESM4::Npc* owner
+                    = ESM4::templateOwner(ESM4::templateChain(source, *npc, roll.mLevel, seed, nullptr, roll.mLevelMod),
+                        ESM4::Npc::Template_UseBaseData);
+                flags = (owner != nullptr ? owner : npc)->mBaseConfig.fo3.flags;
+            }
+            else if (const ESM4::Creature* creature = store.get<ESM4::Creature>().search(base))
+            {
+                const OFClass::StoreCreatureSource source(store);
+                const ESM4::Creature* owner = ESM4::creatureTemplateOwner(
+                    ESM4::creatureTemplateChain(source, *creature, roll.mLevel, seed, roll.mLevelMod),
+                    ESM4::Creature::Template_UseBaseData);
+                flags = (owner != nullptr ? owner : creature)->mBaseConfig.fo3.flags;
+            }
+            return (flags & ESM4::Creature::FO3_Invulnerable) != 0;
+        }
+    }
+
     void FalloutScripts::setUpDamage()
     {
         FalloutScript::addDestructionCommands(mInterpreter, mDestruction);
@@ -148,7 +215,105 @@ namespace OFScript
         mDestruction.setListener([this](FalloutScript::FormId reference, const FalloutScript::DestructionOutcome& outcome) {
             destructionChanged(reference, outcome);
         });
+        // KillActor does nothing to a protected actor (0x5BE315-0x5BE332 -> 0x8BD700, Fallout3.exe 0x5220AE): one whose
+        // base data has the flag 0x80000000, a ghost, or a child that is no creature. Then it pays the player for the
+        // kill it is told to be the killer of, before the death and whatever share of the damage the player did
+        // (0x5BE36A-0x5BE3F8; the death pays by its own rule on top, 0x89E6FE). Fallout 3's pays nothing (0x522030)
+        if (FalloutScript::Handler kill = mInterpreter.handlerOf("KillActor"))
+            mInterpreter.setHandler("KillActor", [this, kill](FalloutScript::CallContext& call) {
+                ESM::FormId base;
+                FalloutScript::ActorTraits traits;
+                if (call.mReference != 0
+                    && ((baseOf(call.mReference, base) && isInvulnerable(mStore, call.mReference, base))
+                        || mObjectState.ghost(call.mReference)
+                        || (traitsOf(call.mReference, traits) && !traits.mCreature && traits.mChild)))
+                    return 0.0;
+                if (isNewVegas() && call.mReference != 0 && isActor(call.mReference) && mPlayer != 0
+                    && FalloutScript::formArgument(call, 0) == mPlayer && baseOf(call.mReference, base))
+                {
+                    ensureLevellingRules();
+                    int level = 1;
+                    levelOf(call.mReference, mProgress.level(), level);
+                    const bool creature = mStore.get<ESM4::Creature>().search(base) != nullptr;
+                    rewardExperience(
+                        FalloutScript::Levelling::killExperience(mProgress.rules(), creature, level, gameDifficulty()));
+                }
+                return kill(call);
+            });
+        // A character that a script gives anything puts on the best armor it has (0x5B4E1A-0x5B4E60, Fallout3.exe
+        // 0x530DC1-0x530DF6); creatures do not. The best weapon is #293's to choose
+        if (FalloutScript::Handler give = mInterpreter.handlerOf("AddItem"))
+            mInterpreter.setHandler("AddItem", [this, give](FalloutScript::CallContext& call) {
+                const double result = give(call);
+                ESM::FormId base;
+                if (call.mReference != 0 && call.mReference != mPlayer && baseOf(call.mReference, base)
+                    && mStore.get<ESM4::Npc>().search(base) != nullptr)
+                    mEquipment.wearBestArmor(call.mReference);
+                return result;
+            });
         mDestruction.setRestoreListener([this](FalloutScript::FormId reference) { destructionRestored(reference); });
+        // What scripts do with the items of the player is told on the head-up display for two seconds: "10 Stimpak(s)
+        // added" with a gift box (AddItem 0x4824BF-0x48265B), "Stimpak removed" (RemoveItem 0x5B5160-0x5B52A7), "Vault
+        // 21 Jumpsuit was equipped." (EquipItem 0x5D0215, UnequipItem 0x5D0422) shortcut: poker chips (CHIP) are quiet,
+        // the record store has none; add them here when #290's store loads them
+        mActors.setItemNotice([this](FalloutScript::FormId holder, FalloutScript::FormId item, int count,
+                                  FalloutScript::ActorState::ItemNotice what) {
+            using What = FalloutScript::ActorState::ItemNotice;
+            if (holder != mPlayer)
+                return;
+            constexpr float seconds = 2.f;
+            const auto text = [this](std::string_view name, std::string_view fallback) {
+                const std::string found = gameSettingText(name);
+                return found.empty() ? std::string(fallback) : found;
+            };
+            switch (what)
+            {
+                case What::Equipped:
+                    return tellPlayer(
+                        itemName(item) + " " + text("sEquipItemOnPlayer", "was equipped") + ".", 0, seconds);
+                case What::Unequipped:
+                    return tellPlayer(
+                        itemName(item) + " " + text("sUnequipItemOnPlayer", "was unequipped") + ".", 0, seconds);
+                case What::Broken:
+                    return tellPlayer(gameSettingText("sCantEquipBrokenItem"), 2, seconds);
+                default:
+                    break;
+            }
+            const bool in = what == What::Added || what == What::PutOnSound;
+            const ItemSound known
+                = itemSoundOfAny<ESM4::Weapon, ESM4::Armor, ESM4::Ammunition, ESM4::Potion, ESM4::MiscItem, ESM4::Book,
+                    ESM4::Light, ESM4::Key, ESM4::ItemMod, ESM4::CaravanCard, ESM4::CaravanMoney>(
+                    mStore, refId(item), in);
+            const ESM4::Sound* record = known.mRecord.isZeroOrUnset()
+                ? nullptr
+                : mStore.get<ESM4::Sound>().search(ESM::RefId::formIdRefId(known.mRecord));
+            const std::string sound = record != nullptr ? record->mEditorId : known.mName;
+            if (what == What::PutOnSound || what == What::TakenOffSound)
+            {
+                playInterfaceSound(sound);
+                return;
+            }
+            if (!known.mFound)
+                return;
+            const std::string verb
+                = in ? text("sAddItemtoInventory", "added") : text("sRemoveItemfromInventory", "removed");
+            const std::string line = count > 1
+                ? std::to_string(count) + " " + known.mItemName + text("sPlural", "(s)") + " " + verb
+                : known.mItemName + " " + verb;
+            mHudMessages.push(
+                line, in ? "Interface/Icons/Message Icons/glow_message_giftbox.dds" : "", seconds, 0, sound);
+        });
+        // EquipItem on something that is not worn: a chem, food or drink is taken, and the player reads a book; it
+        // makes the sound of its use (0x88CF28, 0x88CFC7, 0x88D156)
+        mEquipment.setUseHandler([this](FalloutScript::FormId actor, FalloutScript::FormId item) {
+            if (useItem(actor, item).mOutcome != FalloutScript::ItemUse::Outcome::Consumed || actor != mPlayer)
+                return;
+            const ESM4::Potion* potion = mStore.get<ESM4::Potion>().search(refId(item));
+            const ESM4::Sound* sound = potion == nullptr || potion->mItem.sound == 0
+                ? nullptr
+                : mStore.get<ESM4::Sound>().search(refId(potion->mItem.sound));
+            playInterfaceSound(sound != nullptr ? sound->mEditorId : "UIItemGenericUp");
+        });
 
         // IsWeaponSkillType: the weapon that the reference is (or none: the hands) is used with the skill. FalloutNV.exe
         // 0x5A0AB0.
@@ -162,30 +327,26 @@ namespace OFScript
                 return skill == unarmedSkill ? 1.0 : 0.0;
             return weapon->mHasGameData && static_cast<int>(weapon->mGame.mSkill) == skill ? 1.0 : 0.0;
         });
-        // IsWeaponInList: the weapon that the reference is (the fists when it is none) is in the list. 0x5A05E0.
+        // IsWeaponInList: the weapon the actor holds (the fists when it holds none) is in the list. 0x5A05E0: an actor
+        // only (0x5A0608), its process's weapon (0x5A0654, a WEAP: 0x5A0687), else the fists (0x11CA278). Fallout3.exe
+        // 0x514D30 has no fists: an actor without a weapon answers 0 (0x514D6D-0x514D7A)
         mInterpreter.setHandler("IsWeaponInList", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId list = FalloutScript::formArgument(call, 0);
-            if (list == 0)
+            if (list == 0 || call.mReference == 0 || !isActor(call.mReference))
                 return 0.0;
-            FalloutScript::FormId base = 0;
-            FalloutScript::FormId weapon = 0;
-            if (call.mReference != 0 && baseFormOf(call.mReference, base) && base != 0
-                && mStore.get<ESM4::Weapon>().search(refId(base)) != nullptr)
-                weapon = base;
-            else
+            FalloutScript::FormId weapon = mEquipment.weapon(call.mReference);
+            if (weapon == 0 || mStore.get<ESM4::Weapon>().search(refId(weapon)) == nullptr)
+            {
+                if (!isNewVegas())
+                    return 0.0;
                 weapon = masterForm(fistsNumber);
+            }
             return mFormLists.contains(list, weapon) ? 1.0 : 0.0;
         });
-        // GetConcussed: a magic effect of the concussion archetype (33) runs on the character. 0x5A5020.
-        mInterpreter.setHandler("GetConcussed", [this](FalloutScript::CallContext& call) {
-            if (call.mReference == 0 || !isActor(call.mReference))
-                return 0.0;
-            for (const ESM4::MagicEffect& effect : mStore.get<ESM4::MagicEffect>())
-                if (effect.mData.mArchetype == concussionArchetype
-                    && mMagic.hasEffect(call.mReference, effect.mId.toUint32()))
-                    return 1.0;
-            return 0.0;
-        });
+        // GetConcussed: 1 only while the concussion effect's reaction runs (the byte 0x11DBE50, set at 0x80BEC9 and
+        // cleared at 0x80BF82 within one call of 0x80BE40) and a concussion effect (archetype 33) is on the character
+        // (0x5A506F). The engine has no such reaction (a missing feature), so outside it the answer is the exe's 0.
+        mInterpreter.setHandler("GetConcussed", [](FalloutScript::CallContext&) { return 0.0; });
         // GetTimeDead: the hours since the character died (whole hours of the game, as the executable counts them: the
         // days passed with their fraction times 24, floored, which here is the days and the hour of the day), 0 for one
         // that is not dead. 0x5A3A30.
@@ -197,20 +358,15 @@ namespace OFScript
                 return 0.0;
             return FalloutScript::DismemberRule::wholeHours(gameDaysPassed(), gameHour()) - died;
         });
-        // IsKillerObject: the character is dead and the form is what killed it (or a list that has it). 0x5A3FA0.
+        // IsKillerObject (FalloutNV.exe 0x5A3FA0, Fallout3.exe 0x515680): the character is dead and the list has the
+        // base of whoever dealt the deadly blow. The base is the one the attacker was placed with (extra 0x2E +0xC,
+        // else [ref+0x20]; 0x89BFF1-0x89C057); a death that no blow caused, as KillActor's, keeps none
         mInterpreter.setHandler("IsKillerObject", [this](FalloutScript::CallContext& call) {
-            const FalloutScript::FormId form = FalloutScript::formArgument(call, 0);
-            if (call.mReference == 0 || form == 0 || !isActor(call.mReference) || !mActors.isDead(call.mReference))
-                return 0.0;
-            const FalloutScript::FormId killer = mActors.killerOf(call.mReference);
-            if (killer == 0)
-                return 0.0;
-            if (killer == form)
-                return 1.0;
-            FalloutScript::FormId base = 0;
-            if (baseFormOf(killer, base) && base == form)
-                return 1.0;
-            return mFormLists.contains(form, killer) || mFormLists.contains(form, base) ? 1.0 : 0.0;
+            return call.mReference != 0 && isActor(call.mReference) && mActors.isDead(call.mReference)
+                    && mFormLists.containsBaseOf(
+                        FalloutScript::formArgument(call, 0), mDismemberment.killer(call.mReference))
+                ? 1.0
+                : 0.0;
         });
         // GetForceHitReaction answers the byte at +0x1B1 of the character, which the damage function 0x899CB0 sets (0x89BEE0)
         // for the length of the call that plays the reaction of a blow whose data has 1 at +0xC and clears again
@@ -240,22 +396,20 @@ namespace OFScript
                 fireWeaponFor(call.mReference, weapon);
             return 0.0;
         });
-        // KillAllActors [killer]: every character of the cells that are loaded dies, the player not (0x5BE4F0)
+        // KillAllActors [killer]: every High actor of the process lists dies (0x5BE4F0)
         mInterpreter.setHandler("KillAllActors", [this](FalloutScript::CallContext& call) {
             const FalloutScript::FormId killer = FalloutScript::formArgument(call, 0);
             runOnMainThread([this, killer] { killAllActors(killer); });
             return 0.0;
         });
-        // AttachAshPile [form]: the ash pile is put where the character lies (0x5DB870 places a reference at the position of
-        // the character). Without a form the executable takes the default one, whose record the port could not find in the
-        // default objects; it takes the activator the files name DefaultAshPile1 (the local number 0x1B of the first
-        // master), which is the one of a character of a human size.
+        // AttachAshPile [number]: the ash pile is put where the character lies (0x5DB870). The optional number picks
+        // the pile: 2 DefaultAshPile2, anything else DefaultAshPile1 (0x5DBCFD-0x5DBD1D). Missing feature: the ground
+        // ray (z + 32 down to z - 256), the character's heading and the ash pile kept on the character (extra 0x89)
         mInterpreter.setHandler("AttachAshPile", [this](FalloutScript::CallContext& call) {
             if (call.mReference == 0 || !isActor(call.mReference))
                 return 0.0;
-            FalloutScript::FormId pile = FalloutScript::formArgument(call, 0);
-            if (pile == 0)
-                pile = masterForm(defaultAshPileNumber);
+            const FalloutScript::FormId pile
+                = masterForm(FalloutScript::intArgument(call, 0) == 2 ? secondAshPileNumber : defaultAshPileNumber);
             if (mStore.get<ESM4::Activator>().search(refId(pile)) == nullptr)
             {
                 Log(Debug::Info) << "AttachAshPile: " << FalloutScript::hex(pile) << " is no activator: no ash pile";
@@ -273,8 +427,34 @@ namespace OFScript
     void FalloutScripts::updateDamage(float frametime)
     {
         mDismemberment.newFrame();
+        // shortcut: the exe keeps a queued actor while the 3D wait test 0x5AA8C0 holds (unread: vfunc 0x10 of the 3D
+        // root, its flag 0x8000 and float +0xB8); here it is disabled on the next frame. 0x574400 refuses the player
+        // and one disabled already.
+        for (const FalloutScript::FormId actor : mActorStatus.takeDisableQueue())
+            if (actor != mPlayer && !isDisabled(actor))
+                setDisabled(actor, true);
         mDestruction.update(frametime);
         mKnocks.advance(frametime);
+        // A teammate that lost health says how bad it is (0x898650). The other calls are made where they happen
+        if (!isNewVegas())
+            return;
+        const std::int64_t now
+            = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                  .count();
+        FalloutScript::TeammateBarks& barks = mActorStatus.barks();
+        for (const FalloutScript::FormId actor : mObjectState.teammates())
+        {
+            const auto kind = barks.healthCall(actor, mActorValues.current(actor, FalloutScript::ActorValue::health),
+                mActorValues.permanent(actor, FalloutScript::ActorValue::health));
+            if (!kind || mActors.isDead(actor) || !barks.call(actor, *kind, now))
+                continue;
+            const FalloutScript::FormId topic = [&] {
+                const std::lock_guard lock(mDialogueMutex);
+                return mDialogue.findTopic(std::string(FalloutScript::TeammateBarks::rule(*kind).mTopic));
+            }();
+            if (topic != 0)
+                sayTopic(actor, topic, mPlayer);
+        }
     }
 
     void FalloutScripts::noteDeathTime(FalloutScript::FormId actor)
@@ -437,10 +617,6 @@ namespace OFScript
         const FalloutScript::DismemberSettings settings = dismemberSettings();
         if (victim == 0)
             return;
-        // What the blow came from is kept for every kill, whether or not it takes a limb off (0x89C0B1 stores the cause
-        // with the death, not with the gore): a shot is a projectile and a swing the weapon itself
-        mDismemberment.recordDeath(victim,
-            FalloutScript::DismemberRule::causeOf(false, !melee && weapon != 0, melee), attacker);
         if (settings.mGoreOff || victim == mPlayer)
             return;
         const std::vector<FalloutScript::BodyPart> parts = mLimbs.partsOf(victim);
@@ -454,6 +630,11 @@ namespace OFScript
             return;
         if (!mDismemberment.takeSlot(settings.mPerFrame))
             return;
+        // The cause and the killer are kept by the call that takes the limbs off (0x572FC0 from 0x8B4DBD and 0x8B5103),
+        // which also runs when none comes off (0x8B4B7A) but not past the tests above (0x89C17F, 0x8B4418, 0x8B4468): a
+        // shot is a projectile and a swing the weapon itself
+        mDismemberment.recordDeath(
+            victim, FalloutScript::DismemberRule::causeOf(false, !melee && weapon != 0, melee), attacker);
 
         FalloutScript::DismemberHit hit;
         hit.mLimb = limb;
@@ -550,19 +731,27 @@ namespace OFScript
 
     void FalloutScripts::killAllActors(FalloutScript::FormId killer)
     {
-        // Every character and creature of the loaded cells but the player: the executables go through the list of the actors
-        // that are loaded with a body (0x11E0E80) and kill each as Kill does (0x89D900). A character that a saved game
-        // brought back in a cell that is not loaded is known to the scripts but has no body, so it is not on that list.
-        // One that is disabled or deleted has no body in the world either (the test that the active references use).
+        // The executables walk section 0 of the process lists (0x11E0E84) with no player test and kill each as Kill
+        // does (0x89D900); no path puts the player there (readers G37 to G57), the lists decide
         std::vector<FalloutScript::FormId> actors;
-        for (const auto& [reference, ptr] : mReferences)
-            if (reference != mPlayer && isActorRecord(ptr) && ptr.isInCell() && !leftLoadedCells(reference)
-                && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted())
-                actors.push_back(reference);
+        if (!highProcessActors(actors))
+        {
+            // shortcut: until the host gives the lists (#290's ProcessLists), the enabled characters and creatures of
+            // the loaded cells but the player stand for section 0
+            for (const auto& [reference, ptr] : mReferences)
+                if (reference != mPlayer && isActorRecord(ptr) && ptr.isInCell() && !leftLoadedCells(reference)
+                    && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted())
+                    actors.push_back(reference);
+        }
         int killed = 0;
         int dead = 0;
         for (const FalloutScript::FormId reference : actors)
         {
+            // Kill skips a child that is not the player (0x89D96B-0x89D985): the child of traitsOf, the whole test of
+            // vfunc 0x1A0 = 0x8D40E0 (race flag 4, "child" in a body model path, a 3D height below 110)
+            FalloutScript::ActorTraits traits;
+            if (reference != mPlayer && traitsOf(reference, traits) && traits.mChild)
+                continue;
             if (mActors.isDead(reference))
                 ++dead;
             else if (mActors.kill(reference, killer))

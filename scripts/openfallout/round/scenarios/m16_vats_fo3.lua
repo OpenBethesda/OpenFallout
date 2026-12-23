@@ -7,6 +7,8 @@ local GAME = 'Fallout3.esm'
 local SITE = { x = -10600, y = 1560, z = 14158, a = 0x52367, b = 0x52363 }
 -- the frag mine (a weapon of both games, the animation type of a land mine)
 local MINE = { GAME, 0x433c }
+-- A placed eyebot (cell -2,1): its base has destruction data (a stage with an explosion, the V.A.T.S. flag set)
+local STAGED = { x = -7404, y = 5131, z = 11461, id = 0x639d0 }
 
 return { limit = 900, delay = 4, run = function(r)
     local function phase(name) r.log('PHASE ' .. name) end
@@ -66,9 +68,17 @@ return { limit = 900, delay = 4, run = function(r)
         check('Q the free area of the ' .. side .. ' is a number of 0 or more', type(free) == 'number' and free >= 0)
     end
     near(g1, 300, 'the player 300 units from g1')
+    -- Fallout3.exe 0x718620 (as NV 0x8BDBD0): each step along the side that sees the middle of g1's world bound (the merge 0xA7F3F0 of its file spheres) counts;
+    -- with nothing between, every step does, and the answer is fVATSSmartCameraCheckStepCount steps of
+    -- fVATSSmartCameraCheckStepDistance. The Front steps go toward g1 on open ground, so they all see it.
+    local visible = {}
     for _, side in ipairs({ 'Front', 'Back', 'Left', 'Right' }) do
-        r.log(string.format('Q GetVATS%sTargetVisible(g1) = %s', side, tostring(cmd('GetVATS' .. side .. 'TargetVisible', pid, r.form(g1)))))
+        visible[side] = cmd('GetVATS' .. side .. 'TargetVisible', pid, r.form(g1))
+        r.log(string.format('Q GetVATS%sTargetVisible(g1) = %s', side, tostring(visible[side])))
     end
+    local full = (r.core.getGMST('fVATSSmartCameraCheckStepCount') or 0) * (r.core.getGMST('fVATSSmartCameraCheckStepDistance') or 0)
+    check('Q g1 is seen from every Front step (the full distance, within 0.01)',
+        type(visible.Front) == 'number' and full > 0 and math.abs(visible.Front - full) <= 0.01, tostring(visible.Front) .. ' of ' .. tostring(full))
     local ratio = cmd('GetThreatRatio', pid, r.form(g1))
     r.log('Q GetThreatRatio(player, g1) = ' .. tostring(ratio))
     check('Q the threat ratio is a number above 0', type(ratio) == 'number' and ratio > 0)
@@ -87,12 +97,11 @@ return { limit = 900, delay = 4, run = function(r)
         r.log('T canTarget(g2) = ' .. tostring(r.core.vats.canTarget(g2)))
     end
     check('T g1 is a target at arm length', r.core.vats.canTarget(g1) == true)
+    -- The command acts only on a reference whose base has a destruction stage that V.A.T.S. can show (Fallout3.exe 0x52F745): a plain
+    -- character stays a target (phase S2 has a creature with such a stage)
     cmd('SetVATSTarget', r.form(g1), 0)
     r.wait(0.5)
-    check('T g1 is no target after SetVATSTarget 0', r.core.vats.canTarget(g1) == false)
-    cmd('SetVATSTarget', r.form(g1), 1)
-    r.wait(0.5)
-    check('T g1 is a target again after SetVATSTarget 1', r.core.vats.canTarget(g1) == true)
+    check('T g1, with no destruction data, is still a target after SetVATSTarget 0', r.core.vats.canTarget(g1) == true)
 
     ---------------------------------------------------------------- V: an attack in V.A.T.S.
     phase('V vats')
@@ -123,7 +132,26 @@ return { limit = 900, delay = 4, run = function(r)
             check('V the fatal value is the result', (cmd('GetVATSValue', pid, 11, 0) == 1) == (result.killed == true))
             check('V the part asked for is the part aimed at', cmd('GetVATSValue', pid, 5, aimed.group or 0) == 1)
             check('V something is non-zero while an attack plays', #seen > 0)
-            r.log('V GetVatsTargetHeight while it plays = ' .. tostring(cmd('GetVatsTargetHeight', pid)))
+            -- Fallout3.exe 0x514FC0 (as NV 0x5A25F0; attack kinds 0..8 by 0x5A19B0): the node (BPNT) of the first body part whose condition (BPND actor value) is the aimed part, minus the player's
+            -- z. The node is read just before and after the command: the attack animates it, so the answer must lie between the two,
+            -- give or take 2 units
+            local node = nil
+            for _, part in ipairs(parts) do
+                if node == nil and part.group == aimed.group and part.target ~= nil and part.target ~= '' then node = part.target end
+            end
+            local before = node and r.core.vats.partPosition(g1, node)
+            local height = cmd('GetVatsTargetHeight', pid)
+            local afterNode = node and r.core.vats.partPosition(g1, node)
+            r.log(string.format('V GetVatsTargetHeight while it plays = %s; node %s at z %s .. %s, player z %.2f', tostring(height), tostring(node),
+                before and string.format('%.2f', before.z) or 'none', afterNode and string.format('%.2f', afterNode.z) or 'none', player.position.z))
+            if before ~= nil and afterNode ~= nil then
+                local low = math.min(before.z, afterNode.z) - player.position.z - 2
+                local high = math.max(before.z, afterNode.z) - player.position.z + 2
+                check('V the target height is the aimed part\'s node over the player (within 2 units)', type(height) == 'number' and height >= low and height <= high,
+                    string.format('%s, expected %.2f .. %.2f', tostring(height), low, high))
+            else
+                check('V the aimed part has a node to measure the height at', false, tostring(node))
+            end
         end
     end
     r.core.vats.setOpen(false)
@@ -148,11 +176,13 @@ return { limit = 900, delay = 4, run = function(r)
     near(g2, 1500, 'the player 1500 units from g2')
     local spot = { x = player.position.x, y = player.position.y + 70, z = player.position.z }
     local hq0 = health(g2)
-    -- (the mine lies 70 units from its owner, who can set it off: it is disabled in the same step that lays it, with no frame
-    -- between the two, so that it is switched off before anything can set it off. A wait between them is a few frames, and the
-    -- least delay a mine has between being set off and going off, 0.2 s, is not a limit that a wait can stay under.)
+    -- (FireWeapon asked from here lays the mine on the main thread in the next frame, and DisableAllMines acts at once: it is asked
+    -- in each step until the mine is there, before the 0.2 seconds are over that a mine takes at the least once it is set off)
     r.core.combat.fireWeapon(pid, mineForm)
-    cmd('DisableAllMines', pid)
+    for _ = 1, 10 do
+        r.wait(0)
+        cmd('DisableAllMines', pid)
+    end
     r.wait(0.5)
     r.putAt(g2, { pos = { spot.x, spot.y, spot.z }, yaw = math.pi, label = 'g2 on the disabled mine' })
     r.wait(4)
@@ -161,6 +191,27 @@ return { limit = 900, delay = 4, run = function(r)
     check('M g2 keeps its health on a disabled mine', type(hq0) == 'number' and type(hq1) == 'number' and hq1 >= hq0)
     r.log('M GetPlantedExplosive(player) = ' .. tostring(cmd('GetPlantedExplosive', pid)))
     -- (ObjectUnderReticle, PlaceAtReticle and DetonatePlacedExplosives are commands of New Vegas only: the table of Fallout 3 has none)
+    ---------------------------------------------------------------- S2: SetVATSTarget on a base with a destruction stage
+    phase('S2 staged target')
+    r.teleport{ pos = { STAGED.x, STAGED.y - 100, STAGED.z + 100 }, yaw = 0, onGround = true, label = 'the creature with a stage' }
+    r.wait(12)
+    r.settle(3, 30)
+    local staged = lookup(STAGED.id)
+    if staged == nil then
+        check('S2 the creature with a stage was found', false)
+    else
+        r.peace(staged)
+        near(staged, 100, 'the player 100 units from it')
+        check('S2 it is a target', r.core.vats.canTarget(staged) == true)
+        cmd('SetVATSTarget', r.form(staged), 0)
+        r.wait(0.5)
+        check('S2 it is no target after SetVATSTarget 0', r.core.vats.canTarget(staged) == false)
+        near(staged, 100, 'the player 100 units from it')
+        cmd('SetVATSTarget', r.form(staged), 1)
+        r.wait(0.5)
+        check('S2 it is a target again after SetVATSTarget 1', r.core.vats.canTarget(staged) == true)
+    end
+
     r.log(string.format('RESULT %d passed, %d failed', pass, fail))
     if fail > 0 then error(string.format('%d checks failed', fail)) end
 end }

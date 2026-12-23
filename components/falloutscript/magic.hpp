@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -35,6 +36,8 @@ namespace FalloutScript
         bool mRecover = false;
         /// The effect is on the character only when these hold for it (none: always)
         std::vector<ESM4::TargetCondition> mConditions;
+        /// The flags of the magic effect's DATA, when the records tell them (Dispel tests 0x400000, 0x405E40)
+        std::optional<std::uint32_t> mEffectFlags;
     };
 
     struct SpellInfo
@@ -60,6 +63,10 @@ namespace FalloutScript
         /// The kind of a magic item that is no spell, as the executables number them (0x824A28): 6 an enchantment, 7 an
         /// aid item, 8 an ingredient; -1 for a form that is none of them. A spell has the type of its record.
         virtual int itemKind(FormId /*item*/) { return -1; }
+        /// The form whose spell list the reference has: its base (FalloutNV.exe 0x4181E0 -> 0x7AF430, [ref+0x20], the
+        /// list at +0x7C), shared by every reference of that base and saved with it (change flag 0x10, 0x48DA20). The
+        /// default gives each reference a list of its own.
+        virtual FormId spellListOf(FormId reference) { return reference; }
     };
 
     /// The spells that characters have and the magic effects that are running on them, which HasMagicEffect asks
@@ -122,7 +129,9 @@ namespace FalloutScript
         /// Forgets everything, as for a new game
         void clear();
 
-        /// Gives the spell to the character. False when it has the spell already or the form is no spell.
+        /// Gives the spell to the character. False when the form is no spell, or when the character has it already,
+        /// unless it is an ability, a disease or an addiction none of whose effects (but the usage monitor's) runs:
+        /// then its effects go on again (FalloutNV.exe 0x8C32F0, 0x822B90)
         bool addSpell(FormId actor, FormId spell);
         /// Takes the spell away and ends the effects it put on. False when the character did not have it.
         bool removeSpell(FormId actor, FormId spell);
@@ -137,7 +146,7 @@ namespace FalloutScript
         void noteEffect(FormId actor, FormId effect, FormId source, double seconds, double magnitude = 0);
 
         /// Whether a magic effect is running on the character
-        bool hasEffect(FormId actor, FormId effect);
+        bool hasEffect(FormId actor, FormId effect, bool onlyActive = false);
         /// Whether the character is the target of a spell that is running
         bool isSpellTarget(FormId actor, FormId spell);
 
@@ -155,13 +164,20 @@ namespace FalloutScript
         /// 0x8249D0; what the executable asks of an enchantment, the number at +0x34, is not read, so all of them stay).
         /// Returns how many it ended.
         int dispelAll(FormId actor);
-        /// The sum of the magnitudes of the effects the spell or item has running on the character (GetSpellUsageNum
-        /// adds the float at +0x1C of each active effect, 0x822EB0, which is set from the number the effect item starts
-        /// with, 0x803DCF: its magnitude)
+        /// Ends every effect running on the character, whatever its source, as a process that goes down to middle-low
+        /// does (FalloutNV.exe 0x883240 -> 0x824970, 0x804210 on each active effect; Fallout3.exe 0x718F00 ->
+        /// 0x6B7240). Returns how many it ended.
+        int endAllEffects(FormId actor);
+        /// What GetSpellUsageNum answers (0x822EB0): 0 unless an effect of the spell or item other than the usage
+        /// monitor runs on the character (enabled or not, 0x822B90 with flag 1); then the sum of the magnitudes (the
+        /// float at +0x1C, 0x803DCF) of its usage monitor effects (MGEF 0x14F) that run
         double usage(FormId actor, FormId source);
-        /// Asks again the conditions of all the effects the character's spells keep, at once (EvaluateSpellConditions,
-        /// 0x5D7B50 calls the function that updates them all, 0x8255A0)
+        /// Asks again the conditions of all the effects the character's spells keep (EvaluateSpellConditions, 0x5D7B50
+        /// -> 0x8255A0 -> 0x8043F0): only the answer changes, and the effects start or finish by it at the next update
         void evaluateConditions(FormId actor);
+
+        /// The usage monitor effect that the executables make (0x409051) and chems carry
+        static constexpr FormId usageMonitorEffect = 0x14F;
 
         /// The spell or power the player has chosen (SelectPlayerSpell), 0 for none. Nothing reads it.
         void selectSpell(FormId spell);
@@ -187,6 +203,9 @@ namespace FalloutScript
             /// them), and whether they hold: an effect they do not hold for is on the list and does nothing
             std::vector<ESM4::TargetCondition> mConditions;
             bool mEnabled = true;
+            /// What the conditions answered when they were asked last (+0x10 of the active effect): the effect starts
+            /// or finishes by it at the next update (not saved: a save takes the state it is in)
+            bool mHolds = true;
             /// The seconds the conditions have been counted for since they were asked last
             double mSinceAsked = 0;
             /// Which effect it is among those that run (saved from version 2 of the section, which the saved
@@ -194,6 +213,9 @@ namespace FalloutScript
             EffectId mId = 0;
         };
 
+        /// Starts the effects whose conditions hold now (when the step may start them) and finishes those whose
+        /// conditions stopped holding
+        void settle(bool mayStart);
         /// Takes the effects of a spell whose conditions do not hold for the character out of its record
         void dropFailing(FormId actor, SpellInfo& info);
         /// Whether the conditions of the effect hold for the character (they do when it has none)
@@ -223,7 +245,8 @@ namespace FalloutScript
     /// The section of a saved game that holds the spells and the effects that run (version 2 holds the number of each
     /// effect that runs, version 3 its magnitude, whether it is on the character and the spell chosen with
     /// SelectPlayerSpell)
-    constexpr std::uint32_t magicSectionVersion = 3;
+    /// Version 4 keeps the spell lists by the base that holds them (before, by the reference)
+    constexpr std::uint32_t magicSectionVersion = 4;
     void writeMagic(Magic& magic, SaveWriter& out);
     void readMagic(Magic& magic, SaveReader& in, std::uint32_t version);
 

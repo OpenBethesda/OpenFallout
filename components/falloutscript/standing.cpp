@@ -271,6 +271,18 @@ namespace FalloutScript
     void addStandingCommands(Interpreter& interpreter, Standing& standing, StandingRecords& records,
         StandingWorld& world, ActorState& actors, ActorTraitRecords& traits)
     {
+        // The rank the actor's record gives it in the faction, -1 for none; for the player a faction it was expelled
+        // from is passed over (FalloutNV.exe 0x47D680, 0x47D6BC-0x47D6D1)
+        const auto recordRank = [&actors, &world](FormId actor, FormId faction) {
+            std::vector<std::pair<FormId, int>> listed;
+            if (actor == 0 || faction == 0 || !actors.recordFactions(actor, listed))
+                return -1;
+            const bool player = actor == world.player();
+            for (const auto& [form, rank] : listed)
+                if (!(player && world.playerExpelled(form)) && form == faction)
+                    return static_cast<int>(static_cast<std::int8_t>(rank));
+            return -1;
+        };
         const auto dispositionOf = [&standing, &world](FormId self, FormId other) {
             DispositionInput input;
             if (self == 0 || other == 0 || !world.dispositionInput(self, other, input))
@@ -281,19 +293,33 @@ namespace FalloutScript
         interpreter.setHandler("GetDisposition", [dispositionOf](CallContext& call) {
             return static_cast<double>(dispositionOf(call.mReference, formArgument(call, 0)));
         });
-        // Changes what the character thinks of the other; the amount is kept between what 0 and 100 allow
-        interpreter.setHandler("ModDisposition", [&standing, dispositionOf](CallContext& call) {
+        // Changes what the character thinks of the player; the amount is kept between what 0 and 100 allow. The worker
+        // keeps a change only toward the player (0x87FB4C-0x87FB52); the exec fails for a reference that is not a
+        // character or creature, or no other (0x5C857C-0x5C8582), and answers the disposition after the change
+        // (0x5C85AD). (The eval's one-pair cache of 0x59FDB0, cleared once a frame, is not kept: open)
+        interpreter.setHandler("ModDisposition", [&standing, &world, &traits, dispositionOf](CallContext& call) {
             const FormId other = formArgument(call, 0);
-            if (call.mReference != 0 && other != 0)
-                standing.modifyDisposition(call.mReference, other, argument(call, 1), dispositionOf(call.mReference, other));
-            return 0.0;
+            ActorTraits self;
+            if (call.mReference == 0 || other == 0 || !traits.traitsOf(call.mReference, self))
+            {
+                call.mFailed = true;
+                return 0.0;
+            }
+            if (other == world.player())
+                standing.modifyDisposition(
+                    call.mReference, other, intArgument(call, 1), dispositionOf(call.mReference, other));
+            return static_cast<double>(dispositionOf(call.mReference, other));
         });
-        interpreter.setHandler("SetDisposition", [&standing, dispositionOf](CallContext& call) {
+        // 0x5D54A0: a whole value; a reference that is not a character or creature changes nothing; the change goes
+        // through the same worker (player only) and the result is not written
+        interpreter.setHandler("SetDisposition", [&standing, &world, &traits, dispositionOf](CallContext& call) {
             const FormId other = formArgument(call, 0);
-            if (call.mReference != 0 && other != 0)
+            ActorTraits self;
+            if (call.mReference != 0 && other != 0 && other == world.player() && traits.traitsOf(call.mReference, self))
             {
                 const int now = dispositionOf(call.mReference, other);
-                standing.modifyDisposition(call.mReference, other, argument(call, 1) - now, now);
+                standing.modifyDisposition(
+                    call.mReference, other, static_cast<double>(intArgument(call, 1)) - now, now);
             }
             return 0.0;
         });
@@ -342,16 +368,14 @@ namespace FalloutScript
         });
 
         // The difference of the ranks of the character and another in a faction; 0 when either is not in it
-        interpreter.setHandler("GetFactionRankDifference", [&actors](CallContext& call) {
+        interpreter.setHandler("GetFactionRankDifference", [recordRank](CallContext& call) {
             const FormId faction = formArgument(call, 0);
             const FormId other = formArgument(call, 1);
-            std::vector<std::pair<FormId, int>> mine;
-            std::vector<std::pair<FormId, int>> theirs;
-            int mineRank = -1;
-            int theirRank = -1;
-            if (faction == 0 || call.mReference == 0 || other == 0 || !actors.factions(call.mReference, mine)
-                || !actors.factions(other, theirs) || !member(mine, faction, mineRank)
-                || !member(theirs, faction, theirRank))
+            // The ranks of the records (0x47D680), with a faction the player was expelled from left out for the player
+            // (0x59E5C2, 0x59E5E4); 0 unless both are in it
+            const int mineRank = recordRank(call.mReference, faction);
+            const int theirRank = recordRank(other, faction);
+            if (faction == 0 || call.mReference == 0 || other == 0 || mineRank == -1 || theirRank == -1)
                 return 0.0;
             return static_cast<double>(mineRank - theirRank);
         });
@@ -360,26 +384,33 @@ namespace FalloutScript
             const FormId faction = formArgument(call, 0);
             std::vector<std::pair<FormId, int>> mine;
             int rank = -1;
+            // The rank it starts from is what GetFactionRank answers, 1 for a member (FalloutNV.exe 0x8B86FD ->
+            // 0x8B834E; Fallout3.exe 0x70B752), plus the change as a signed byte, at least 0, stored as a byte
+            // (0x8B870B-0x8B871E)
             if (faction != 0 && call.mReference != 0 && actors.factions(call.mReference, mine)
                 && member(mine, faction, rank) && rank >= 0)
-                actors.setFactionRank(call.mReference, faction, std::max(rank + intArgument(call, 1), 0));
+            {
+                const int changed = std::max(1 + static_cast<std::int8_t>(intArgument(call, 1)), 0);
+                actors.setFactionRank(
+                    call.mReference, faction, static_cast<std::int8_t>(static_cast<std::uint8_t>(changed)));
+            }
             return 0.0;
         });
-        interpreter.setHandler("RemoveFromAllFactions", [&actors](CallContext& call) {
-            std::vector<std::pair<FormId, int>> mine;
-            if (call.mReference != 0 && actors.factions(call.mReference, mine))
-                for (const auto& [faction, rank] : mine)
-                    actors.removeFromFaction(call.mReference, faction);
+        // Only an actor (0x5C8354)
+        interpreter.setHandler("RemoveFromAllFactions", [&actors, &world](CallContext& call) {
+            if (call.mReference != 0 && world.isActor(call.mReference))
+                actors.removeFromAllFactions(call.mReference);
             return 0.0;
         });
-        const auto shareFaction = [&actors](FormId first, FormId second) {
+        // 0x59D400: any faction of the first one's record that the second one's record lists with a rank other than
+        // -1 (0x59D4E1), what scripts changed since aside; a faction the player was expelled from does not count for
+        // the player as the second one (0x59D4CA, 0x47D720)
+        const auto shareFaction = [&actors, recordRank](FormId first, FormId second) {
             std::vector<std::pair<FormId, int>> mine;
-            std::vector<std::pair<FormId, int>> theirs;
-            if (first == 0 || second == 0 || !actors.factions(first, mine) || !actors.factions(second, theirs))
+            if (first == 0 || second == 0 || !actors.recordFactions(first, mine))
                 return false;
-            int rank = 0;
             return std::any_of(mine.begin(), mine.end(),
-                [&](const std::pair<FormId, int>& faction) { return member(theirs, faction.first, rank); });
+                [&](const std::pair<FormId, int>& faction) { return recordRank(second, faction.first) != -1; });
         };
         interpreter.setHandler("SameFaction", [shareFaction](CallContext& call) {
             return shareFaction(call.mReference, formArgument(call, 0)) ? 1.0 : 0.0;
@@ -388,20 +419,21 @@ namespace FalloutScript
             return shareFaction(call.mReference, world.player()) ? 1.0 : 0.0;
         });
         interpreter.setHandler("GetPCInFaction", [&actors, &world](CallContext& call) {
+            // 0x8B8E90; the one-pair cache of the eval 0x59F790 is not kept (it needs the end of a frame, in #290's
+            // host)
             const FormId faction = formArgument(call, 0);
-            std::vector<std::pair<FormId, int>> mine;
-            int rank = -1;
-            return faction != 0 && actors.factions(world.player(), mine) && member(mine, faction, rank) && rank >= 0
-                ? 1.0
-                : 0.0;
+            return faction != 0 && actors.listedInFaction(world.player(), faction) ? 1.0 : 0.0;
         });
 
         const auto sameTrait = [&traits](FormId first, FormId second, bool race) {
             ActorTraits a;
             ActorTraits b;
-            if (first == 0 || second == 0 || !traits.traitsOf(first, a) || !traits.traitsOf(second, b))
+            // Both must be characters (NPC_): a creature is of no race or sex here (0x59D56A/0x59D596,
+            // 0x59D63A/0x59D666)
+            if (first == 0 || second == 0 || !traits.traitsOf(first, a) || !traits.traitsOf(second, b) || a.mCreature
+                || b.mCreature)
                 return false;
-            return race ? a.mRace != 0 && a.mRace == b.mRace : a.mFemale == b.mFemale;
+            return race ? a.mRace == b.mRace : a.mFemale == b.mFemale;
         };
         interpreter.setHandler("SameRace", [sameTrait](CallContext& call) {
             return sameTrait(call.mReference, formArgument(call, 0), true) ? 1.0 : 0.0;
@@ -423,7 +455,7 @@ namespace FalloutScript
                 : 0.0;
         });
         interpreter.setHandler("IsActorEvil", [&world](CallContext& call) {
-            return call.mReference != 0 && world.isEvil(call.mReference) ? 1.0 : 0.0;
+            return call.mReference != 0 && world.isActor(call.mReference) && world.isEvil(call.mReference) ? 1.0 : 0.0;
         });
     }
 }

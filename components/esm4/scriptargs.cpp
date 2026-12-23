@@ -87,13 +87,16 @@ namespace ESM4::ScriptCode
                 }
                 for (std::size_t i = 0; i < mOut.mCount && mOut.mError == ArgumentError::None; ++i)
                 {
-                    // An argument that is a whole expression starts with 0xFFFF, whatever the parameter is
-                    if (mEnd - mPosition >= 2 && u16(mPosition) == 0xFFFF)
+                    // An argument that is a whole expression starts with 0xFFFF where a tag would be; a bare word or
+                    // byte has no tag, and 0xFFFF there is the number -1 (0x5ADDE3)
+                    const ParamClass kind = classifyParameter(parameters[i].mType);
+                    if (kind != ParamClass::Short && kind != ParamClass::Byte && mEnd - mPosition >= 2
+                        && u16(mPosition) == 0xFFFF)
                     {
                         fail(ArgumentError::InlineExpression);
                         return;
                     }
-                    argument(classifyParameter(parameters[i].mType));
+                    argument(kind);
                 }
                 if (mOut.mError == ArgumentError::None)
                     mOut.mTrailing = static_cast<std::uint32_t>(mEnd - mPosition);
@@ -193,13 +196,14 @@ namespace ESM4::ScriptCode
                     mOut.mValues.push_back(std::move(argument));
             }
 
-            // A value written without a tag, in one or two bytes
+            // A value written without a tag, in one or two bytes; the two bytes are a signed number (FalloutNV.exe
+            // 0x5ACCB0 widens every one with movsx: 0x5ADDE3, 0x5ADF7B, 0x5ADFD3, 0x5AE02B), so 0xFFFF is -1
             bool bare(Argument& argument, std::size_t size)
             {
                 if (left() < size)
                     return fail(ArgumentError::Truncated);
                 argument.mKind = Argument::Kind::Number;
-                argument.mNumber = size == 1 ? mCode[mPosition] : u16(mPosition);
+                argument.mNumber = size == 1 ? mCode[mPosition] : static_cast<std::int16_t>(u16(mPosition));
                 mPosition += size;
                 return true;
             }

@@ -2,6 +2,7 @@
 
 #include "syntheticplugin.hpp"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -46,6 +47,21 @@ namespace
     {
         EXPECT_EQ(load(classData(0x26, 0)).mFo3Flags & 2u, 0u);
         EXPECT_EQ(load(classData(0x2a, 0)).mFo3Flags & 2u, 0u);
+    }
+
+    TEST(ESM4ClassTest, readsTheTagSkills)
+    {
+        EXPECT_THAT(load(classData(0x26, 1)).mTagSkills, testing::ElementsAre(0x29, 0x26, 0x2d, -1));
+    }
+
+    // FalloutNV.exe 0x5F6B1A: the old DATA of 24 bytes has three tag skills and the flags after them
+    TEST(ESM4ClassTest, theOldDataHasThreeTagSkills)
+    {
+        std::string data = classData(0x26, 2);
+        data.erase(12, 4);
+        const ESM4::Class result = load(data);
+        EXPECT_THAT(result.mTagSkills, testing::ElementsAre(0x29, 0x26, 0x2d, -1));
+        EXPECT_EQ(result.mFo3Flags, 2u);
     }
 
     TEST(ESM4ClassTest, aShortDataHasNoFlags)

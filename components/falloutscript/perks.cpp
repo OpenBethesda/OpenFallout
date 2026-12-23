@@ -12,6 +12,58 @@ namespace FalloutScript
         , mProgress(progress)
         , mValues(values)
     {
+        mProgress.setTeamEntries(
+            [this](FormId perk, const std::vector<FormId>& teammates, bool add) { teamEntries(perk, teammates, add); });
+    }
+
+    PerkEngine::~PerkEngine()
+    {
+        mProgress.setTeamEntries(nullptr);
+    }
+
+    void PerkEngine::setTeamAbility(std::function<void(FormId, FormId, bool)> handler)
+    {
+        const std::lock_guard lock(mMutex);
+        mTeamAbility = std::move(handler);
+    }
+
+    void PerkEngine::teamEntries(FormId perk, const std::vector<FormId>& teammates, bool add)
+    {
+        PerkInfo perkInfo;
+        if (!info(perk, perkInfo))
+            return;
+        std::function<void(FormId, FormId, bool)> ability;
+        std::function<void(FormId, int)> quest;
+        {
+            const std::lock_guard lock(mMutex);
+            ability = mTeamAbility;
+            quest = mQuestSetter;
+        }
+        // The perk's list as its loader keeps it (0x5EAFEB -> 0x5EB410, sorted insert 0x7A7EB0 with 0x5EB460): rank up,
+        // then priority down, then quest, ability, entry point; entries alike in all three, the last in the record
+        // first
+        std::vector<PerkEntry> entries(perkInfo.mEntries.rbegin(), perkInfo.mEntries.rend());
+        std::stable_sort(entries.begin(), entries.end(), [](const PerkEntry& a, const PerkEntry& b) {
+            if (a.mRank != b.mRank)
+                return a.mRank < b.mRank;
+            if (a.mPriority != b.mPriority)
+                return a.mPriority > b.mPriority;
+            return a.mType < b.mType;
+        });
+        // Every entry of every rank (no rank test), each for every teammate in turn (0x5EB75C-0x5EB7CA); the
+        // entry-point entries are the team table's (PlayerProgress)
+        for (const PerkEntry& entry : entries)
+            for (const FormId teammate : teammates)
+            {
+                // 0x5E9EE0 / 0x5E9F20: nothing for an entry with no spell. The magic tick 0x8C3C40 that follows only
+                // runs the teammate's update with the time since its last one (G47 1f)
+                if (entry.mType == PerkEntry::Ability && entry.mAbility != 0 && ability)
+                    ability(teammate, entry.mAbility, add);
+                // 0x5E9BA0: the stage is set as SetStage sets it (0x60D510), once per teammate, the teammate unused;
+                // taking a quest entry off does nothing (0x8D0600)
+                else if (add && entry.mType == PerkEntry::QuestStage && entry.mQuest != 0 && quest)
+                    quest(entry.mQuest, entry.mStage);
+            }
     }
 
     void PerkEngine::setConditions(ConditionCheck check)
@@ -179,7 +231,16 @@ namespace FalloutScript
     {
         if (owner == 0)
             return value;
-        const std::vector<std::pair<FormId, int>> perks = mProgress.perksOf(owner);
+        // A teammate of the player goes by the player's team table, and only by it (0x5E58F0: 0x5E5911-0x5E594F); its
+        // entries are of every rank (0x5EB73A-0x5EB7BF has no rank test), and the conditions are the teammate's
+        const std::vector<FormId> mates = mProgress.teammates();
+        const bool teammate = std::find(mates.begin(), mates.end(), owner) != mates.end();
+        std::vector<std::pair<FormId, int>> perks;
+        if (teammate)
+            for (const FormId perk : mProgress.teamTable())
+                perks.emplace_back(perk, 0);
+        else
+            perks = mProgress.perksOf(owner);
         if (perks.empty())
             return value;
 
@@ -195,7 +256,7 @@ namespace FalloutScript
                 if (entry.mType != PerkEntry::EntryPoint || entry.mEntryPoint != entryPoint)
                     continue;
                 // Each rank has the entries of its own
-                if (entry.mRank != std::min(rank, perkInfo.mRanks) - 1)
+                if (!teammate && entry.mRank != std::min(rank, perkInfo.mRanks) - 1)
                     continue;
                 live.push_back(std::move(entry));
             }
