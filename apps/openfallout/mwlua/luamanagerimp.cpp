@@ -40,6 +40,7 @@
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwgui/menuscenes.hpp"
+#include "../mwmechanics/falloutpackages.hpp"
 
 #include "../mwscript/falloutscripts.hpp"
 
@@ -629,7 +630,7 @@ namespace OFLua
                 else if (actor == OFBase::Environment::get().getWorld()->getPlayerPtr() && actor.isInCell()
                     && OFBase::Environment::get().getWorldModel()->findCell(object.getCellRef().getDestCell())
                         != nullptr)
-                    OFBase::Environment::get().getMechanicsManager()->playerMoves(true);
+                    OFBase::Environment::get().getMechanicsManager()->playerMoves(OFMechanics::PlayerMoveKind::Door);
             }
             // A container of Fallout, or a character that is dead, opens for the player to take things from
             else if (object.getType() == ESM4::Container::sRecordId || object.getType() == ESM4::Npc::sRecordId

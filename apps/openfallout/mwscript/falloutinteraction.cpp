@@ -1873,7 +1873,11 @@ namespace OFScript
                     return;
             }
             // A little above the marker, which stands about where a character would
-            moveTo(mPlayer, marker, { 0.0, 0.0, 48.0 });
+            Move move;
+            if (!markerMove(mPlayer, marker, { 0.0, 0.0, 48.0 }, move))
+                return;
+            move.mFastTravel = true;
+            askForMove(mPlayer, move);
         });
         return std::string();
     }

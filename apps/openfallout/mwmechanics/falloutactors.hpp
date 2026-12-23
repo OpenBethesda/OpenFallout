@@ -120,7 +120,7 @@ namespace OFMechanics
 
         /// The player is about to be moved, by a load door, a script or fast travel: the actors that may come along
         /// are taken
-        void playerMoves(const OFWorld::Ptr& player, bool door);
+        void playerMoves(const OFWorld::Ptr& player, PlayerMoveKind kind);
         /// That move has ended
         void playerMoved() { mPlayerMove.end(); }
         /// When the player's move has ended, those actors are put where the player is (NV 0x973DE0)
@@ -170,10 +170,11 @@ namespace OFMechanics
         std::mt19937 mPlaceRandom{ std::random_device{}() };
 
         PlayerMove mPlayerMove;
-        /// NV 0x973DE0's choice of the actors that go with the player, each with its line
-        std::vector<PlayerFollower> takeFollowers() const;
-        /// NV 0x973DE0's move of them to the player; `door` for the pass after a load door (0x93C07C)
-        void placeFollowers(const std::vector<PlayerFollower>& followers, bool door);
+        /// NV 0x973DE0's choice of the actors that go with the player, each with its line; `waiting`: also those
+        /// whose package waits (0x954A70 has no test of the step)
+        std::vector<PlayerFollower> takeFollowers(bool waiting = false) const;
+        /// NV 0x973DE0's move of them to the player
+        void placeFollowers(const std::vector<PlayerFollower>& followers, PlayerMoveKind kind);
         /// The controller's flag 0x20000 (a contact on ELEVATOR) and [player+0x205] (the pass ran for it)
         bool mElevatorFlag = false;
         bool mElevatorPlaced = false;

@@ -173,9 +173,9 @@ namespace OFMechanics
         mFalloutActors.startConversation(speaker, target, topic, headTrack);
     }
 
-    void MechanicsManager::playerMoves(bool door)
+    void MechanicsManager::playerMoves(PlayerMoveKind kind)
     {
-        mFalloutActors.playerMoves(getPlayer(), door);
+        mFalloutActors.playerMoves(getPlayer(), kind);
     }
 
     void MechanicsManager::playerMoved()

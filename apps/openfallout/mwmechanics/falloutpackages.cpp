@@ -121,9 +121,9 @@ namespace OFMechanics
         return moving ? away <= wait + falloutFollowSlack : away <= wait;
     }
 
-    void PlayerMove::begin(std::vector<PlayerFollower> followers, bool door)
+    void PlayerMove::begin(std::vector<PlayerFollower> followers, PlayerMoveKind kind)
     {
-        mArrival = { std::move(followers), door };
+        mArrival = { std::move(followers), kind };
         mEnded = false;
     }
 

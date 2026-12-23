@@ -195,6 +195,14 @@ namespace OFMechanics
     /// is to its right), at most `speed` together
     osg::Vec3f falloutControlVelocity(float heading, float forward, float side, float speed);
 
+    /// What moves the player: the pass of the followers differs a little (NV 0x973DE0)
+    enum class PlayerMoveKind
+    {
+        Door, // a follower that stays drops its path (0x519290)
+        Script,
+        FastTravel, // 0x973EE0 comes before the move: it takes also those that wait, and all however near they are
+    };
+
     /// An actor that goes with the player when a load of the player's ends (NV 0x973DE0)
     struct PlayerFollower
     {
@@ -212,9 +220,9 @@ namespace OFMechanics
         struct Arrival
         {
             std::vector<PlayerFollower> mFollowers;
-            bool mDoor = false;
+            PlayerMoveKind mKind = PlayerMoveKind::Script;
         };
-        void begin(std::vector<PlayerFollower> followers, bool door);
+        void begin(std::vector<PlayerFollower> followers, PlayerMoveKind kind);
         void end() { mEnded = true; }
         /// What was taken for a move that has ended, once
         std::optional<Arrival> take();

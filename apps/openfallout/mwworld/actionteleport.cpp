@@ -6,6 +6,7 @@
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwmechanics/falloutpackages.hpp"
 
 #include "../mwscript/falloutscripts.hpp"
 
@@ -39,7 +40,7 @@ namespace OFWorld
             if (scripts != nullptr)
                 scripts->playerMoveBegins();
             // (the followers are told before the cell they are in is left)
-            OFBase::Environment::get().getMechanicsManager()->playerMoves(true);
+            OFBase::Environment::get().getMechanicsManager()->playerMoves(OFMechanics::PlayerMoveKind::Door);
             world->changeToCell(mCellId, mPosition, true);
             OFBase::Environment::get().getMechanicsManager()->playerMoved();
             if (scripts != nullptr)

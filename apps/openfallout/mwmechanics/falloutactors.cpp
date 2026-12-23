@@ -994,7 +994,7 @@ namespace OFMechanics
         keepState(*found->second);
     }
 
-    void FalloutActors::playerMoves(const OFWorld::Ptr& player, bool door)
+    void FalloutActors::playerMoves(const OFWorld::Ptr& player, PlayerMoveKind kind)
     {
         if (player.isEmpty() || !player.isInCell())
             return;
@@ -1002,7 +1002,7 @@ namespace OFMechanics
         // cell the player leaves lose their minds when it is unloaded, so the ones the pass can move are taken now.
         // Every move of the player ends in 0x93C200 (an exterior's 0x93CCE0 calls it at 0x93CDD7), so the pass runs
         // after every door, MoveTo (0x5CCB20 to 0x93BE30) and fast travel (0x93D418), inside one cell too.
-        mPlayerMove.begin(takeFollowers(), door);
+        mPlayerMove.begin(takeFollowers(kind == PlayerMoveKind::FastTravel), kind);
     }
 
     void FalloutActors::playerOnElevator()
@@ -1027,10 +1027,10 @@ namespace OFMechanics
             return;
         mElevatorPlaced = true;
         Log(Debug::Info) << "The player stands on an elevator: its followers are put by it";
-        placeFollowers(takeFollowers(), false);
+        placeFollowers(takeFollowers(), PlayerMoveKind::Script);
     }
 
-    std::vector<PlayerFollower> FalloutActors::takeFollowers() const
+    std::vector<PlayerFollower> FalloutActors::takeFollowers(bool waiting) const
     {
         std::vector<PlayerFollower> followers;
         OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts();
@@ -1054,7 +1054,7 @@ namespace OFMechanics
             const bool followPackage = mind->mCommanded
                 || (package != nullptr
                     && (package->mData.type == ESM4::Package_Follow || package->mData.type == ESM4::Package_Accompany)
-                    && (package->mData.flags & 0x10000) == 0 && !waits);
+                    && (package->mData.flags & 0x10000) == 0 && (waiting || !waits));
             const bool follows = followPackage && mind->mFollowing.mPlayer && scripts != nullptr
                 && !scripts->isParalyzed(ptr) && !scripts->isRestrained(ptr);
             const bool teammate = scripts != nullptr && scripts->isPlayerTeammate(ptr);
@@ -1098,10 +1098,10 @@ namespace OFMechanics
         if (player.isEmpty() || !player.isInCell())
             return;
         if (const std::optional<PlayerMove::Arrival> arrival = mPlayerMove.take())
-            placeFollowers(arrival->mFollowers, arrival->mDoor);
+            placeFollowers(arrival->mFollowers, arrival->mKind);
     }
 
-    void FalloutActors::placeFollowers(const std::vector<PlayerFollower>& followers, bool door)
+    void FalloutActors::placeFollowers(const std::vector<PlayerFollower>& followers, PlayerMoveKind kind)
     {
         OFBase::World& world = *OFBase::Environment::get().getWorld();
         const OFWorld::Ptr player = world.getPlayerPtr();
@@ -1122,12 +1122,13 @@ namespace OFMechanics
             const bool sameSpace = here == there
                 || (here->isExterior() && there->isExterior()
                     && here->getCell()->getWorldSpace() == there->getCell()->getWorldSpace());
-            if (!follower.mTeammate && sameSpace
+            // (0x973EE0 has no test of the distance)
+            if (!follower.mTeammate && kind != PlayerMoveKind::FastTravel && sameSpace
                 && !((ptr.getRefData().getPosition().asVec3() - at.asVec3()).length() > 350.f))
             {
                 // 0x93C07C: then the door's callback 0x519290 drops the path of each follower that stays (0x8B3AD0,
                 // 0x9DD0C0), so it asks for a new one
-                if (door)
+                if (kind == PlayerMoveKind::Door)
                     if (const auto mind = mMinds.find(ptr.mRef); mind != mMinds.end())
                         stopWalking(*mind->second);
                 continue;
@@ -1135,7 +1136,8 @@ namespace OFMechanics
             // 0x8AD910 with 0x8AD1C0: the actor is put where the player is, with the player's heading, X turned to 0
             // in a loaded cell (0x5757D0, 0x575770), in the player's cell (0x573800)
             Log(Debug::Info) << ptr.getCellRef().getRefId()
-                             << (door ? " comes through the door with the player" : " is put by the player");
+                             << (kind == PlayerMoveKind::Door ? " comes through the door with the player"
+                                                              : " is put by the player");
             const OFWorld::Ptr moved = world.moveObject(ptr, there, at.asVec3(), true, true);
             world.rotateObject(
                 moved, osg::Vec3f(0.f, moved.getRefData().getPosition().rot[1], at.rot[2]), OFBase::RotationFlag_none);

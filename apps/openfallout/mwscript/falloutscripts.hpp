@@ -3022,6 +3022,8 @@ namespace OFScript
             Place mLoadedPlace;
             /// MoveToMarker: an actor with a High process fades in where it arrives (NV 0x5CCECA, 0x8BCD20)
             bool mFadeIn = false;
+            /// Fast travel of the player: its followers come by a pass of their own (NV 0x973EE0)
+            bool mFastTravel = false;
 
             /// The place with the parts of the move made
             Place applyTo(Place place) const
@@ -3048,6 +3050,7 @@ namespace OFScript
                 if (later.mLoadedOnly != 0)
                     mLoadedPlace = later.mLoadedPlace;
                 mFadeIn = mFadeIn || later.mFadeIn;
+                mFastTravel = mFastTravel || later.mFastTravel;
             }
         };
         /// What PlaceAtMe asked for and the world has not made yet

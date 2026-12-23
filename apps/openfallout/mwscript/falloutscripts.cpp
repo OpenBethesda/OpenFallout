@@ -8003,7 +8003,8 @@ namespace OFScript
             // 0x93D418); SetPos does not
             const bool brings = (move.mParts & Move::Cell) != 0;
             if (brings)
-                OFBase::Environment::get().getMechanicsManager()->playerMoves(false);
+                OFBase::Environment::get().getMechanicsManager()->playerMoves(
+                    move.mFastTravel ? OFMechanics::PlayerMoveKind::FastTravel : OFMechanics::PlayerMoveKind::Script);
             // Inside the cell the player is in, and between the exterior cells of one worldspace, the player is only
             // moved (the world takes it from cell to cell): changing to a cell fades the screen out and in again, which
             // a script that sets the position of the player every frame must not do
