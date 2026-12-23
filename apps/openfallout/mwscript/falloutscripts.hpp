@@ -2324,6 +2324,7 @@ namespace OFScript
         bool placeableWithoutHealth(const OFWorld::Ptr& ptr);
         /// The form id the Fallout scripts know the reference by (PlayerRef for the player; 0 for none)
         FalloutScript::FormId formOfReference(const OFWorld::Ptr& ptr) { return scriptReferenceOf(ptr); }
+        FalloutScript::FormId formOfReference(const ESM::RefNum& refNum) const { return referenceOf(refNum); }
         /// Whether a script or a blow marked the reference destroyed (GetDestroyed)
         bool isDestroyedReference(FalloutScript::FormId reference) const
         {

@@ -2069,7 +2069,7 @@ namespace OFMechanics
                     {
                         if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
                             || !frame.mScripts->spaceOfReference(
-                                last->toUint32(), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
+                                frame.mScripts->formOfReference(*last), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
                             return false;
                         goal.mBehaviour = ESM4::PackageBehaviour::Stay;
                         goal.mThrough = *last;
@@ -2245,7 +2245,7 @@ namespace OFMechanics
                 {
                     if (!travelsFirst(package.mData.type) || frame.mScripts == nullptr
                         || !frame.mScripts->spaceOfReference(
-                            place.toUint32(), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
+                            frame.mScripts->formOfReference(place), goal.mCenter, goal.mThroughInterior, goal.mThroughWorld))
                         return false;
                     goal.mBehaviour = ESM4::PackageBehaviour::Stay;
                     goal.mThrough = place;
@@ -3601,7 +3601,7 @@ namespace OFMechanics
             // one in a cell that is not loaded is still there while the scripts know where it is
             if (frame.mScripts == nullptr)
                 return false;
-            const FalloutScript::FormId id = mind.mFollowing.mRef.toUint32();
+            const FalloutScript::FormId id = frame.mScripts->formOfReference(mind.mFollowing.mRef);
             osg::Vec3f position;
             std::uint32_t interior = 0;
             std::uint32_t world = 0;
