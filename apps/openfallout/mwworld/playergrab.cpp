@@ -12,6 +12,7 @@
 #include "../mwrender/animation.hpp"
 #include "../mwrender/camera.hpp"
 #include "../mwrender/renderingmanager.hpp"
+#include "../mwscript/charactertype.hpp"
 #include "../mwscript/falloutscripts.hpp"
 
 #include "class.hpp"
@@ -82,7 +83,7 @@ namespace OFWorld
         if (scripts == nullptr || ref.isEmpty())
             return false;
         const FalloutScript::Grab::Settings settings = scripts->grabSettings();
-        const bool actor = ref.getClass().isActor();
+        const bool actor = OFScript::isCharacterOrCreature(ref);
         const VFS::Path::Normalized model = ref.getClass().getCorrectedModel(ref);
 
         FalloutScript::Grab::Candidate candidate;

@@ -645,7 +645,7 @@ namespace OFScript
             = actor == OFBase::Environment::get().getWorld()->getPlayerPtr() ? mPlayer : referenceOf(actor);
         const ESM4::Projectile* projectile = mStore.get<ESM4::Projectile>().search(object.getCellRef().getRefId());
         // 0x4FDE40: an actor activates a projectile
-        if (reference == 0 || activator == 0 || projectile == nullptr || !actor.getClass().isActor())
+        if (reference == 0 || activator == 0 || projectile == nullptr || !isCharacterOrCreature(actor))
             return false;
         const ESM4::Projectile::GameData data = projectile->gameData();
         std::optional<EX::Placed> laid;

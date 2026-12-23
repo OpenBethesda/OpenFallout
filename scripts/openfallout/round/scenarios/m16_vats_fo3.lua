@@ -195,6 +195,9 @@ return { limit = 900, delay = 4, run = function(r)
         cmd('DisableAllMines', pid)
     end
     r.wait(0.5)
+    -- (from the air: a fall that began before a move must not count after it)
+    r.putAt(g2, { pos = { spot.x, spot.y, spot.z + 1500 }, onGround = false, label = 'g2 in the air' })
+    r.wait(0.4)
     r.putAt(g2, { pos = { spot.x, spot.y, spot.z }, yaw = math.pi, label = 'g2 on the disabled mine' })
     r.wait(4)
     local hq1 = health(g2)
@@ -212,6 +215,7 @@ return { limit = 900, delay = 4, run = function(r)
         check('S2 the creature with a stage was found', false)
     else
         r.peace(staged)
+        cmd('SetRestrained', r.form(staged), 1) -- it would walk out of the view
         near(staged, 100, 'the player 100 units from it')
         check('S2 it is a target', r.core.vats.canTarget(staged) == true)
         cmd('SetVATSTarget', r.form(staged), 0)
