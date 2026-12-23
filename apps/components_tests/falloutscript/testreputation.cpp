@@ -113,13 +113,14 @@ namespace
         EXPECT_DOUBLE_EQ(run.call(OpGetReputation, { ncr, 1 }), 80.0);
     }
 
-    TEST(FalloutScriptReputationTest, a_record_without_a_cap_holds_no_side_back)
+    // FalloutNV.exe 0x615D52-0x615D87 and 0x6157A1-0x6157CA: the cap holds a side back even when it is 0
+    TEST(FalloutScriptReputationTest, a_record_with_a_cap_of_0_holds_its_sides_at_0)
     {
         Runner run;
         run.mRecords.mCaps[ncr] = 0.0;
         run.call(OpAddReputation, { ncr, 1, 5 });
         run.call(OpAddReputation, { ncr, 1, 5 });
-        EXPECT_DOUBLE_EQ(run.call(OpGetReputation, { ncr, 1 }), 24.0);
+        EXPECT_DOUBLE_EQ(run.call(OpGetReputation, { ncr, 1 }), 0.0);
         EXPECT_THAT(run.mMessages, SizeIs(2));
     }
 

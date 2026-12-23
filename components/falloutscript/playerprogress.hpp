@@ -17,9 +17,10 @@ namespace FalloutScript
 {
     class Interpreter;
 
-    /// The number of the counters of the Pip-Boy the games have (0x2B in FalloutNV.exe 0x4D5E1F): a change of one that
-    /// does not exist counts for nothing
+    /// The number of the counters of the Pip-Boy the games have (0x2B in FalloutNV.exe 0x4D5E1F, 0x1A in Fallout3.exe
+    /// 0x48C3AD): a change of one that does not exist counts for nothing
     constexpr int miscStatCount = 43;
+    constexpr int fallout3MiscStatCount = 26;
 
     /// What the story gives the player and the characters that nothing else in the game keeps yet: experience and
     /// karma, the perks of each character and the notes of the Pip-Boy, and what levelling up gives (skill points
@@ -64,10 +65,16 @@ namespace FalloutScript
         bool atHighestLevel() const;
         /// The experience that the next level needs (the same experience when the highest level is reached)
         int experienceForNextLevel() const;
-        /// Puts the player at that level at once (SetLevel): the experience becomes what the level starts at, and
-        /// the points of the levels before are taken as given
+        /// What GetXPForNextLevel answers: the experience still needed for the level after the one the player has,
+        /// none at the highest level
+        int experienceStillNeeded() const;
+        /// Puts the player at that level at once (SetLevel): nothing at the level it has, else the experience becomes
+        /// what the level below starts at (as FalloutNV.exe 0x8d5300 does), and the points of the levels before are
+        /// taken as given
         void setLevel(int level);
-        /// Takes all the experience, as for ResetXP
+        /// One level more with the same experience (AdvancePCLevel)
+        void advanceLevel();
+        /// Takes all the experience and leaves the level, as for ResetXP
         void resetExperience();
 
         /// The level up that has not been handed out yet: the level the player reached, the skill points and the
@@ -102,7 +109,8 @@ namespace FalloutScript
         void addSkillPoints(int amount);
         void addPerkPoints(int amount);
 
-        /// The counters of the Pip-Boy (ModPCMiscStat, GetPCMiscStat)
+        /// The counters of the Pip-Boy (ModPCMiscStat, GetPCMiscStat); a number past the 43 of the table changes
+        /// nothing
         void modifyMiscStat(int stat, int amount);
         int miscStat(int stat) const;
         /// Called with the counter and the amount each time a counter of the games (0 to 42) is changed by an amount
@@ -126,10 +134,41 @@ namespace FalloutScript
         void removePerk(FormId character, FormId perk);
         /// The rank of the perk the character has, 0 for none
         int perkRank(FormId character, FormId perk) const;
+        /// Where the number of ranks of a perk comes from (the byte +0x3A of the perk in the exe), which AddPerk does
+        /// not go past; without it AddPerk has no limit
+        void setPerkRanks(std::function<int(FormId)> ranks);
+        std::optional<int> perkRanks(FormId perk) const;
         /// The perks of the character with their ranks, the one gained (or last raised) longest ago first
         std::vector<std::pair<FormId, int>> perksOf(FormId character) const;
+        /// The character's perk list as the game keeps it, from its head: the newest perk first (mPerkListed)
+        std::vector<std::pair<FormId, int>> perkList(FormId character) const;
         /// The characters that have a perk
         std::vector<FormId> perkOwners() const;
+
+        /// The player's team list (FalloutNV.exe player+0xAD4, AddPerk/RemovePerk/HasPerk with a second argument that
+        /// is not 0): the perks it gives its teammates, {perk, rank} in the order they were first added. It is apart
+        /// from the player's own perks: HasPerk without the argument does not see it (0x9639E0).
+        int teamPerkRank(FormId perk) const;
+        /// Sets the rank of a perk of the team list, appending a perk it does not hold (0x963790, 0x963894-0x9638BA)
+        void setTeamPerkRank(FormId perk, int rank);
+        /// Takes the perk out of the team list (removed, not set to rank 0: 0x963999-0x9639BA); false when it was not
+        /// there
+        bool removeTeamPerk(FormId perk);
+        std::vector<std::pair<FormId, int>> teamPerks() const;
+
+        /// The player's teammates now (player+0x5FC, in its order); the host answers, none by default
+        void setTeammates(std::function<std::vector<FormId>()> teammates);
+        std::vector<FormId> teammates() const;
+        /// The perks whose entry points are in the player's team table (+0xADC), which a teammate's numbers go by
+        /// (0x5E58F0): every entry of every rank, once for each teammate there was each time the perk was added or
+        /// changed rank (0x5EB73A-0x5EB7BF), less one for each teammate there was when it was removed
+        /// (0x5EB856-0x5EB8CC). Nothing builds it again after a load (0x95C0A0 re-applies the own list only), so it is
+        /// not saved.
+        std::vector<FormId> teamTable() const;
+        /// Told, with nothing held, each time a team perk's entries go to the teammates there are (the add or rank
+        /// change 0x5EB73A-0x5EB7BF, add true) or come off them (the remove 0x5EB856-0x5EB8CC, add false); not when
+        /// there is none (0x5EB745, 0x5EB856). The perk engine answers.
+        void setTeamEntries(std::function<void(FormId perk, const std::vector<FormId>& teammates, bool add)> told);
 
         void addNote(FormId note);
         void removeNote(FormId note);
@@ -147,6 +186,7 @@ namespace FalloutScript
         std::function<void(int)> mKarmaNotice;
         std::function<void(FormId)> mNoteNotice;
         std::function<void(int, int)> mMiscStatListener;
+        std::function<int(FormId)> mPerkRanks;
         /// The level up to which the points have been handed out
         int mAwardedLevel = 1;
         /// The level the player is at (level()); a save keeps none of its own, a loaded game is at the level handed out
@@ -163,6 +203,13 @@ namespace FalloutScript
         /// When each perk was gained or last gained a rank (a count), which is the order of its entries in a list
         std::map<std::pair<FormId, FormId>, std::uint64_t> mPerkOrder;
         std::uint64_t mPerkCount = 0;
+        /// When each perk went into the list (a count): the newest is the head, since AddPerk pushes a new perk to the
+        /// front and a new rank changes it in place (FalloutNV.exe 0x963790: 0x9637E6-0x963819, 0x963867-0x96388D)
+        std::map<std::pair<FormId, FormId>, std::uint64_t> mPerkListed;
+        std::vector<std::pair<FormId, int>> mTeamPerks;
+        std::function<std::vector<FormId>()> mTeammates;
+        std::vector<FormId> mTeamTable;
+        std::function<void(FormId, const std::vector<FormId>&, bool)> mTeamEntries;
         std::set<FormId> mNotes;
     };
 

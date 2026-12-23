@@ -87,6 +87,20 @@ namespace
     {
     public:
         std::map<FormId, SpellInfo> mSpells;
+        /// The base of a reference, for its spell list; a reference not here is its own
+        std::map<FormId, FormId> mBases;
+        FormId spellListOf(FormId reference) override
+        {
+            const auto found = mBases.find(reference);
+            return found != mBases.end() ? found->second : reference;
+        }
+        /// The spells of the record of a list, those of every race, and the ability of every actor
+        std::map<FormId, std::vector<FormId>> mRecordSpells;
+        std::vector<FormId> mRaceSpells;
+        FormId mEveryActor = 0;
+        std::vector<FormId> recordSpells(FormId holder) override { return mRecordSpells[spellListOf(holder)]; }
+        std::vector<FormId> raceSpells(FormId) override { return mRaceSpells; }
+        FormId everyActorAbility() override { return mEveryActor; }
 
         FakeRecords()
         {
@@ -273,6 +287,47 @@ namespace
         EXPECT_FALSE(run.mMagic.hasSpell(courier, ability));
     }
 
+    // An ability listed already goes on again when none of its effects runs (FalloutNV.exe 0x8C3334-0x8C33E6)
+    TEST(FalloutScriptMagicTest, an_ability_whose_effects_were_dispelled_goes_on_again_when_it_is_added)
+    {
+        Runner run;
+        EXPECT_EQ(run.call(OpAddSpell, courier, { ability }), 1.0);
+        EXPECT_EQ(run.call(OpAddSpell, courier, { ability }), 0.0);
+        run.call(OpDispel, courier, { ability });
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { strengthBoost }), 0.0);
+        EXPECT_EQ(run.call(OpAddSpell, courier, { ability }), 1.0);
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { strengthBoost }), 1.0);
+        EXPECT_EQ(run.mMagic.spells(courier), std::vector<FormId>{ ability });
+        // A spell that is cast is only listed, once
+        run.call(OpAddSpell, courier, { blast });
+        EXPECT_EQ(run.call(OpAddSpell, courier, { blast }), 0.0);
+    }
+
+    // A script that dispels the spell whose script effect it is stops, unless the magic effect has flag 0x400000
+    // (0x5C216A-0x5C2182)
+    TEST(FalloutScriptMagicTest, a_script_that_dispels_its_own_spell_stops)
+    {
+        Runner run;
+        const auto dispel = [&run](FormId script) {
+            run.call(OpCastImmediateOnSelf, courier, { restSpell });
+            const auto prepared = std::make_shared<const FalloutScript::Script>(
+                FalloutScript::Script::prepare(ESM4::ScriptDefinition{}, run.mCommands, script));
+            FalloutScript::Instance instance(prepared, courier);
+            FalloutScript::CallContext call{ run.mInterpreter, run.mHost, instance, *run.mCommands.find(OpDispel),
+                courier, true, { { static_cast<double>(restSpell), {}, false } } };
+            run.mInterpreter.handlerOf("Dispel")(call);
+            EXPECT_EQ(run.call(OpHasMagicEffect, courier, { restEffect }), 0.0);
+            return call.mFailed;
+        };
+        // Records that do not tell the flags stop nothing
+        EXPECT_FALSE(dispel(restScript));
+        run.mRecords.mSpells[restSpell].mEffects[0].mEffectFlags = 0;
+        EXPECT_TRUE(dispel(restScript));
+        EXPECT_FALSE(dispel(flashScript));
+        run.mRecords.mSpells[restSpell].mEffects[0].mEffectFlags = 0x400000;
+        EXPECT_FALSE(dispel(restScript));
+    }
+
     TEST(FalloutScriptMagicTest, a_disease_hurts_the_value_and_a_spell_of_another_kind_only_waits)
     {
         Runner run;
@@ -344,7 +399,8 @@ namespace
             });
         run.call(OpAddSpell, courier, { gatedAbility });
         EXPECT_TRUE(run.mChanges.empty());
-        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 0.0);
+        // HasMagicEffect finds an effect that is off too (FalloutNV.exe 0x822D80 has no test of the flag)
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 1.0);
         EXPECT_THAT(asked, ElementsAre(courier));
 
         run.call(OpCastImmediateOnSelf, courier, { gatedBlast });
@@ -709,6 +765,32 @@ namespace
         EXPECT_EQ(started.count(run.mEffectIds[0]), 0u);
     }
 
+    TEST(FalloutScriptMagicTest, what_a_start_casts_is_not_aged_by_the_step_it_was_cast_in)
+    {
+        // A 100-second effect cast by the Start of an ability in a 120-second step keeps its 100 seconds
+        using Stage = Magic::ScriptStage;
+        Runner run;
+        bool holds = false;
+        run.mMagic.setConditions(
+            [&](const std::vector<ESM4::TargetCondition>&, const FalloutScript::ConditionContext&) { return holds; });
+        bool cast = false;
+        run.mOnStage = [&](FormId script, Magic::ScriptStage stage) {
+            if (script == gatedScript && stage == Stage::Start && !cast)
+            {
+                cast = true;
+                run.call(OpCastImmediateOnSelf, courier, { restSpell });
+            }
+        };
+        run.call(OpAddSpell, courier, { gatedScriptedAbility });
+        holds = true;
+        run.call(OpEvaluateSpellConditions, courier);
+        ASSERT_FALSE(cast);
+        run.mMagic.update(120);
+        EXPECT_TRUE(cast);
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { restEffect }), 1.0);
+        EXPECT_THAT(run.mStages, Not(Contains(Pair(restScript, Stage::Finish))));
+    }
+
     TEST(FalloutScriptMagicTest, dispel_ends_the_effects_of_one_spell_and_leaves_those_of_the_others)
     {
         Runner run;
@@ -716,7 +798,7 @@ namespace
         run.call(OpCastImmediateOnSelf, courier, { restSpell });
         run.mStages.clear();
 
-        EXPECT_EQ(run.call(OpDispel, courier, { blast }), 1.0);
+        EXPECT_EQ(run.call(OpDispel, courier, { blast }), 0.0);
         EXPECT_EQ(run.call(OpHasMagicEffect, courier, { fire }), 0.0);
         EXPECT_EQ(run.call(OpIsSpellTarget, courier, { blast }), 0.0);
         EXPECT_EQ(run.call(OpHasMagicEffect, courier, { restEffect }), 1.0);
@@ -799,7 +881,7 @@ namespace
         EXPECT_EQ(run.mMagic.dispel(0, blast), 0);
         EXPECT_EQ(run.mMagic.dispelAll(0), 0);
         // The command asks first whether the reference is a character
-        EXPECT_EQ(run.call(OpDispel, crate, { blast }), 1.0);
+        EXPECT_EQ(run.call(OpDispel, crate, { blast }), 0.0);
         EXPECT_EQ(run.call(OpDispelAllSpells, crate), 1.0);
         EXPECT_EQ(run.call(OpHasMagicEffect, courier, { fire }), 1.0);
         EXPECT_TRUE(run.mEnded.empty());
@@ -834,23 +916,24 @@ namespace
         EXPECT_EQ(run.mMagic.dispelAll(courier), 0);
     }
 
-    TEST(FalloutScriptMagicTest, the_usage_of_a_spell_is_the_sum_of_the_magnitudes_of_its_running_effects)
+    TEST(FalloutScriptMagicTest, the_usage_of_an_item_is_the_magnitude_of_its_usage_monitor_while_another_effect_runs)
     {
+        constexpr FormId umon = FalloutScript::Magic::usageMonitorEffect;
         Runner run;
-        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { pairSpell }), 0.0);
+        // A spell with no usage monitor counts nothing
         run.call(OpCastImmediateOnSelf, courier, { pairSpell });
-        run.call(OpCastImmediateOnSelf, courier, { blast });
-        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { pairSpell }), 7.0);
-        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { blast }), 5.0);
-        // An item that was used has the magnitude it started with
-        run.mMagic.noteEffect(courier, itemEffect, aidItem, 30, 12);
-        EXPECT_EQ(run.mMagic.usage(courier, aidItem), 12.0);
-        EXPECT_EQ(run.call(OpGetSpellUsageNum, crate, { blast }), 0.0);
-
-        run.call(OpDispel, courier, { pairSpell });
         EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { pairSpell }), 0.0);
-        run.mMagic.update(11);
-        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { blast }), 0.0);
+        // The usage monitor alone counts nothing either
+        run.mMagic.noteEffect(courier, umon, aidItem, 108000, 30);
+        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { aidItem }), 0.0);
+        run.mMagic.noteEffect(courier, itemEffect, aidItem, 30, 12);
+        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { aidItem }), 30.0);
+        run.mMagic.noteEffect(courier, umon, aidItem, 108000, 30);
+        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { aidItem }), 60.0);
+        EXPECT_EQ(run.call(OpGetSpellUsageNum, crate, { aidItem }), 0.0);
+        // When the other effect runs out, the count is 0 though the monitor still runs
+        run.mMagic.update(31);
+        EXPECT_EQ(run.call(OpGetSpellUsageNum, courier, { aidItem }), 0.0);
     }
 
     TEST(FalloutScriptMagicTest, the_conditions_of_an_effect_an_ability_keeps_are_asked_again_each_interval)
@@ -888,7 +971,7 @@ namespace
         EXPECT_THAT(run.mChanges,
             ElementsAre(
                 Pair(FalloutScript::ActorValue::strength, 2.0), Pair(FalloutScript::ActorValue::strength, -2.0)));
-        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 0.0);
+        EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedBoost }), 1.0);
         EXPECT_TRUE(run.mMagic.hasSpell(courier, gatedAbility));
 
         // The interval is the setting's, and a number that is no interval is a second
@@ -905,7 +988,9 @@ namespace
         EXPECT_EQ(asked, 2);
     }
 
-    TEST(FalloutScriptMagicTest, evaluating_the_spell_conditions_asks_them_at_once_and_runs_the_script_of_an_effect_again)
+    // EvaluateSpellConditions only asks; the effect starts at the next update that takes time and finishes at the
+    // next update of any length (FalloutNV.exe 0x8043F0, 0x804595-0x8045A3, 0x804AC6)
+    TEST(FalloutScriptMagicTest, evaluating_the_spell_conditions_asks_them_and_the_next_update_runs_the_script_again)
     {
         using Stage = Magic::ScriptStage;
         Runner run;
@@ -918,7 +1003,11 @@ namespace
 
         holds = true;
         run.call(OpEvaluateSpellConditions, courier);
-        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start)));
+        EXPECT_TRUE(run.mStages.empty());
+        run.mMagic.update(0);
+        EXPECT_TRUE(run.mStages.empty());
+        run.mMagic.update(0.1);
+        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start), Pair(gatedScript, Stage::Update)));
         EXPECT_EQ(run.call(OpHasMagicEffect, courier, { gatedScriptEffect }), 1.0);
         run.mStages.clear();
         run.call(OpEvaluateSpellConditions, courier);
@@ -926,6 +1015,8 @@ namespace
 
         holds = false;
         run.call(OpEvaluateSpellConditions, courier);
+        EXPECT_TRUE(run.mStages.empty());
+        run.mMagic.update(0);
         EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Finish)));
         run.mStages.clear();
 
@@ -951,7 +1042,7 @@ namespace
         // It starts when the condition holds and is updated while it does
         holds = true;
         run.mMagic.update(1.2);
-        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start)));
+        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Start), Pair(gatedScript, Stage::Update)));
         run.mStages.clear();
         run.mMagic.update(0.2);
         EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Update)));
@@ -960,7 +1051,7 @@ namespace
         // It finishes when the condition stops holding and is not updated after its finish
         holds = false;
         run.mMagic.update(1.2);
-        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Update), Pair(gatedScript, Stage::Finish)));
+        EXPECT_THAT(run.mStages, ElementsAre(Pair(gatedScript, Stage::Finish)));
         run.mStages.clear();
         run.mMagic.update(0.2);
         run.mMagic.update(0.2);
@@ -984,8 +1075,14 @@ namespace
     {
         Runner run;
         EXPECT_EQ(run.mMagic.selectedSpell(), 0u);
-        EXPECT_EQ(run.call(OpSelectPlayerSpell, courier, { powerSpell }), 1.0);
+        EXPECT_EQ(run.call(OpSelectPlayerSpell, courier, { powerSpell }), 0.0);
         EXPECT_EQ(run.mMagic.selectedSpell(), powerSpell);
+        // No form leaves the choice; a form that is no spell clears it
+        run.call(OpSelectPlayerSpell, courier, { 0 });
+        EXPECT_EQ(run.mMagic.selectedSpell(), powerSpell);
+        run.call(OpSelectPlayerSpell, courier, { notASpell });
+        EXPECT_EQ(run.mMagic.selectedSpell(), 0u);
+        run.call(OpSelectPlayerSpell, courier, { powerSpell });
         run.mMagic.clear();
         EXPECT_EQ(run.mMagic.selectedSpell(), 0u);
     }
@@ -994,6 +1091,8 @@ namespace
     {
         Runner run;
         run.call(OpCastImmediateOnSelf, courier, { pairSpell });
+        run.mMagic.noteEffect(courier, FalloutScript::Magic::usageMonitorEffect, aidItem, 108000, 30);
+        run.mMagic.noteEffect(courier, itemEffect, aidItem, 30);
         run.mMagic.setConditions(
             [](const std::vector<ESM4::TargetCondition>&, const FalloutScript::ConditionContext&) { return false; });
         run.call(OpAddSpell, courier, { gatedAbility });
@@ -1010,13 +1109,14 @@ namespace
         FalloutScript::readMagic(other.mMagic, in, FalloutScript::magicSectionVersion);
         EXPECT_TRUE(in.atEnd());
         EXPECT_EQ(other.mMagic.selectedSpell(), powerSpell);
-        EXPECT_EQ(other.call(OpGetSpellUsageNum, courier, { pairSpell }), 7.0);
+        EXPECT_EQ(other.call(OpGetSpellUsageNum, courier, { aidItem }), 30.0);
         // The effect that was not on the character is still not
-        EXPECT_EQ(other.call(OpHasMagicEffect, courier, { gatedBoost }), 0.0);
+        EXPECT_FALSE(other.mMagic.hasEffect(courier, gatedBoost, true));
 
         // Its condition is asked of the records again, and it begins when it holds
         holds = true;
         other.call(OpEvaluateSpellConditions, courier);
+        other.mMagic.update(0.1);
         EXPECT_EQ(other.call(OpHasMagicEffect, courier, { gatedBoost }), 1.0);
         EXPECT_THAT(other.mChanges, ElementsAre(Pair(FalloutScript::ActorValue::strength, 2.0)));
     }
@@ -1045,7 +1145,6 @@ namespace
         // The conditions are asked again: the effect that was on stays on, with nothing taken away or given twice
         other.call(OpEvaluateSpellConditions, courier);
         EXPECT_TRUE(other.mChanges.empty());
-        EXPECT_EQ(other.call(OpGetSpellUsageNum, courier, { doubleGatedAbility }), 2.0);
     }
 
     TEST(FalloutScriptMagicTest, a_game_saved_before_the_magnitude_was_kept_loads_with_the_effects_on_the_character)
@@ -1085,6 +1184,163 @@ namespace
         EXPECT_FALSE(magic.hasEffect(courier, strengthBoost));
     }
 
+    TEST(FalloutScriptMagicTest, the_spell_list_is_the_bases_and_the_effects_are_the_references)
+    {
+        // FalloutNV.exe 0x8C32F0 / 0x8C3400: the list is [ref+0x20]+0x7C, one for every reference of the base; the
+        // effects start and end on the one reference
+        constexpr FormId first = 0x00030001;
+        constexpr FormId second = 0x00030002;
+        constexpr FormId base = 0x00030000;
+        FakeRecords records;
+        records.mBases[first] = base;
+        records.mBases[second] = base;
+        Magic magic(records);
+        EXPECT_TRUE(magic.addSpell(first, ability));
+        EXPECT_TRUE(magic.hasSpell(second, ability));
+        EXPECT_TRUE(magic.hasEffect(first, strengthBoost));
+        EXPECT_FALSE(magic.hasEffect(second, strengthBoost));
+        // listed already: the second reference gets the effect, the list no second copy
+        EXPECT_TRUE(magic.addSpell(second, ability));
+        EXPECT_TRUE(magic.hasEffect(second, strengthBoost));
+        EXPECT_THAT(magic.spells(first), ElementsAre(ability));
+        // the first takes it off the list and loses its effects; the second keeps its own
+        EXPECT_TRUE(magic.removeSpell(first, ability));
+        EXPECT_FALSE(magic.hasSpell(second, ability));
+        EXPECT_FALSE(magic.hasEffect(first, strengthBoost));
+        EXPECT_TRUE(magic.hasEffect(second, strengthBoost));
+        // off the list already, the second still loses what runs on it (0x8C3460-0x8C34DB)
+        EXPECT_TRUE(magic.removeSpell(second, ability));
+        EXPECT_FALSE(magic.hasEffect(second, strengthBoost));
+        EXPECT_FALSE(magic.removeSpell(second, ability));
+    }
+
+    TEST(FalloutScriptMagicTest, a_save_before_version_4_puts_the_references_lists_on_their_base)
+    {
+        constexpr FormId first = 0x00030001;
+        constexpr FormId second = 0x00030002;
+        constexpr FormId base = 0x00030000;
+        FalloutScript::SaveWriter out;
+        out.count(2);
+        out.form(first);
+        out.count(1);
+        out.form(ability);
+        out.form(second);
+        out.count(1);
+        out.form(disease);
+        out.count(0);
+        out.form(0);
+        const std::string bytes = out.take();
+
+        FakeRecords records;
+        records.mBases[first] = base;
+        records.mBases[second] = base;
+        Magic magic(records);
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readMagic(magic, in, 3);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_THAT(magic.spells(second), ElementsAre(ability, disease));
+    }
+
+    TEST(FalloutScriptMagicTest, a_version_4_save_from_before_the_host_told_the_bases_is_joined_on_the_base)
+    {
+        constexpr FormId first = 0x00030001;
+        constexpr FormId second = 0x00030002;
+        constexpr FormId base = 0x00030000;
+        FakeRecords records;
+        Magic old(records); // every reference is its own holder
+        old.addSpell(first, ability);
+        old.addSpell(second, disease);
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeMagic(old, out);
+        const std::string bytes = out.take();
+
+        records.mBases[first] = base;
+        records.mBases[second] = base;
+        Magic magic(records);
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readMagic(magic, in, 4);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_THAT(magic.spells(first), ElementsAre(ability, disease));
+        // Saved and loaded again, the base keeps its list
+        FalloutScript::SaveWriter again;
+        FalloutScript::writeMagic(magic, again);
+        const std::string bytesAgain = again.take();
+        Magic loaded(records);
+        FalloutScript::SaveReader inAgain(bytesAgain);
+        FalloutScript::readMagic(loaded, inAgain, 4);
+        EXPECT_THAT(loaded.spells(second), ElementsAre(ability, disease));
+    }
+
+    TEST(FalloutScriptMagicTest, a_process_going_down_to_middle_low_ends_every_effect_an_ability_too)
+    {
+        FakeRecords records;
+        Magic magic(records);
+        magic.castOnSelf(courier, blast);
+        magic.castOnSelf(courier, restSpell);
+        magic.addSpell(courier, ability);
+        EXPECT_EQ(magic.endAllEffects(0), 0);
+        EXPECT_EQ(magic.endAllEffects(courier), 3);
+        EXPECT_FALSE(magic.hasEffect(courier, strengthBoost));
+        // The ability stays on the list (0x824970 ends the effects, not the spells)
+        EXPECT_TRUE(magic.hasSpell(courier, ability));
+    }
+
+    TEST(FalloutScriptMagicTest, a_process_going_up_starts_the_abilities_and_diseases_of_the_record_once)
+    {
+        FakeRecords records;
+        records.mRecordSpells[courier] = { ability, blast, addictionSpell };
+        records.mRaceSpells = { disease };
+        records.mEveryActor = scriptedAbility;
+        Magic magic(records);
+        std::map<int, double> values;
+        magic.setModifier([&](FormId, int value, double amount) { values[value] += amount; });
+        magic.startListed(courier);
+        magic.startListed(courier);
+        EXPECT_EQ(values[FalloutScript::ActorValue::strength], 2);
+        EXPECT_EQ(values[FalloutScript::ActorValue::endurance], -3);
+        EXPECT_TRUE(magic.hasEffect(courier, scriptedAbilityEffect));
+        EXPECT_FALSE(magic.hasEffect(courier, fire));
+        EXPECT_FALSE(magic.hasEffect(courier, addictionEffect));
+        // The race's spells and the ability of every actor are on no list
+        EXPECT_THAT(magic.spells(courier), ElementsAre(ability, blast, addictionSpell));
+        EXPECT_EQ(magic.endAllEffects(courier), 3);
+        EXPECT_EQ(values[FalloutScript::ActorValue::strength], 0);
+        EXPECT_EQ(values[FalloutScript::ActorValue::endurance], 0);
+        // Started again while it runs, an ability of the list ends and begins anew: the change is there once
+        std::vector<double> changes;
+        magic.setModifier([&](FormId, int value, double amount) {
+            if (value == FalloutScript::ActorValue::strength)
+                changes.push_back(amount);
+        });
+        magic.startListed(courier);
+        magic.startListed(courier);
+        EXPECT_THAT(changes, ElementsAre(2, -2, 2));
+    }
+
+    TEST(FalloutScriptMagicTest, a_list_that_scripts_changed_is_saved_whole_and_an_older_one_joins_its_record)
+    {
+        FakeRecords records;
+        records.mRecordSpells[courier] = { ability, disease };
+        Magic magic(records);
+        EXPECT_FALSE(magic.addSpell(courier, ability) && magic.addSpell(courier, ability));
+        EXPECT_TRUE(magic.removeSpell(courier, ability));
+        EXPECT_FALSE(magic.hasSpell(courier, ability));
+        EXPECT_TRUE(magic.hasSpell(courier, disease));
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeMagic(magic, out);
+        const std::string bytes = out.take();
+        for (const std::uint32_t version : { 4u, FalloutScript::magicSectionVersion })
+        {
+            Magic loaded(records);
+            FalloutScript::SaveReader in(bytes);
+            FalloutScript::readMagic(loaded, in, version);
+            EXPECT_EQ(loaded.hasSpell(courier, ability), version == 4);
+            EXPECT_TRUE(loaded.hasSpell(courier, disease));
+            loaded.resetList(courier);
+            EXPECT_TRUE(loaded.hasSpell(courier, ability));
+        }
+    }
+
     TEST(FalloutScriptMagicTest, a_spell_cast_with_a_scale_has_the_magnitude_of_each_effect_multiplied)
     {
         Runner run;
@@ -1095,12 +1351,10 @@ namespace
         });
         run.mMagic.castOnSelf(courier, pairSpell, 0.5);
         EXPECT_THAT(told, ElementsAre(1.5, 2.0));
-        EXPECT_EQ(run.mMagic.usage(courier, pairSpell), 3.5);
 
         // Without a scale the effects are as the record says
         told.clear();
         run.mMagic.castOnSelf(courier, blast);
         EXPECT_THAT(told, ElementsAre(5.0));
-        EXPECT_EQ(run.mMagic.usage(courier, blast), 5.0);
     }
 }

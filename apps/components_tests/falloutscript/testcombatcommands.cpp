@@ -59,6 +59,7 @@ namespace
     constexpr std::uint16_t OpGetFriendHit = 0x1120;
     constexpr std::uint16_t OpIsInCombat = 0x1121;
     constexpr std::uint16_t OpIsEssential = 0x1162;
+    constexpr std::uint16_t OpIsActorRefEssential = 0x1272;
     constexpr std::uint16_t OpGetHitLocation = 0x1187;
     constexpr std::uint16_t OpIsKiller = 0x1199;
     constexpr std::uint16_t OpGetFactionCombatReaction = 0x119B;
@@ -66,6 +67,7 @@ namespace
     constexpr std::uint16_t OpGetLastHitCritical = 0x11FE;
     constexpr std::uint16_t OpIsCombatTarget = 0x1203;
     constexpr std::uint16_t OpSetActorRefEssential = 0x1273;
+    constexpr std::uint16_t OpGetActorFactionPlayerEnemy = 0x11CC;
 
     class FakeWorld : public FalloutScript::ActorRecords, public FalloutScript::CombatWorld
     {
@@ -103,6 +105,16 @@ namespace
         bool essentialByMode(FormId actor) override { return mCompanions.count(actor) != 0; }
         std::vector<FormId> mAlarmsStopped;
         void alarmStopped(FormId actor) override { mAlarmsStopped.push_back(actor); }
+        std::map<FormId, int> mAggression;
+        int aggression(FormId actor) override
+        {
+            const auto found = mAggression.find(actor);
+            return found == mAggression.end() ? 1 : found->second;
+        }
+        std::set<FormId> mNotCharacters;
+        bool isCharacter(FormId reference) override { return mNotCharacters.count(reference) == 0; }
+        std::set<FormId> mTalking;
+        bool inConversation(FormId actor) override { return mTalking.count(actor) != 0; }
         std::optional<CombatState::Relation> recordedRelation(FormId first, FormId second) override
         {
             const auto found = mRecorded.find({ first, second });
@@ -401,10 +413,50 @@ namespace
 
         EXPECT_EQ(setup.variable(1), 0);
         EXPECT_EQ(setup.variable(2), 0);
-        EXPECT_EQ(setup.variable(3), 1);
+        EXPECT_EQ(setup.variable(3), 100);
         EXPECT_EQ(setup.variable(4), 1);
         EXPECT_EQ(setup.variable(5), 0);
         EXPECT_EQ(setup.variable(6), 2);
+    }
+
+    TEST(FalloutScriptCombatCommandsTest, how_aggressive_a_character_is_decides_whom_it_should_attack)
+    {
+        // FalloutNV.exe 0x8B06D0: aggression 1 attacks enemies, 2 enemies and neutrals, 3 anyone, 0 no one
+        Runner setup;
+        setup.mWorld.mRecorded[{ vault, mutants }] = CombatState::Relation::Ally;
+        ScriptBuilder builder;
+        const std::uint16_t neutral = builder.form(raider);
+        const std::uint16_t ally = builder.form(ghoul);
+        builder.code(scriptName() + begin(BlockType::OnActivate)
+            + setTo(var('s', 1), callToken(OpGetShouldAttack, oneArg(neutral)))
+            + setTo(var('s', 2), callToken(OpGetShouldAttack, oneArg(ally))) + end());
+        builder.variable(1, integerVariable, "neutral").variable(2, integerVariable, "ally");
+        const auto ask = [&](int aggression) {
+            setup.mWorld.mAggression[guard] = aggression;
+            setup.run(builder);
+            return std::pair(setup.variable(1), setup.variable(2));
+        };
+        EXPECT_EQ(ask(0), std::pair(0.0, 0.0));
+        EXPECT_EQ(ask(1), std::pair(0.0, 0.0));
+        EXPECT_EQ(ask(2), std::pair(100.0, 0.0));
+        EXPECT_EQ(ask(3), std::pair(100.0, 100.0));
+        // A target that is not a character is never one to attack (0x59ED4D)
+        setup.mWorld.mNotCharacters.insert(raider);
+        EXPECT_EQ(ask(3), std::pair(0.0, 100.0));
+    }
+
+    TEST(FalloutScriptCombatCommandsTest, a_character_in_a_conversation_starts_no_fight_but_with_the_player)
+    {
+        Runner setup;
+        setup.mWorld.mTalking.insert(guard);
+        ScriptBuilder builder;
+        const std::uint16_t enemy = builder.form(raider);
+        builder.code(scriptName() + begin(BlockType::OnActivate) + command(OpStartCombat, oneArg(enemy)) + end());
+        setup.run(builder);
+        EXPECT_FALSE(setup.mCombat.inCombat(guard));
+        setup.mWorld.mTalking.clear();
+        setup.run(builder);
+        EXPECT_TRUE(setup.mCombat.inCombat(guard));
     }
 
     TEST(FalloutScriptCombatCommandsTest, the_flags_of_set_enemy_and_set_ally_say_how_each_faction_stands_to_the_other)
@@ -466,14 +518,15 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 1);
+        EXPECT_EQ(setup.variable(1), 100);
         EXPECT_EQ(setup.variable(2), 0);
         EXPECT_EQ(setup.variable(3), 1);
         EXPECT_EQ(setup.variable(4), 0);
     }
 
-    TEST(FalloutScriptCombatCommandsTest, a_character_does_not_attack_a_dead_one_or_itself)
+    TEST(FalloutScriptCombatCommandsTest, the_decision_has_no_test_of_death_or_of_the_character_itself)
     {
+        // FalloutNV.exe 0x59ED30 and 0x8B06D0 ask neither (the itself case is neutral to its own faction here)
         Runner setup;
         setup.mWorld.mRecorded[{ vault, gang }] = CombatState::Relation::Enemy;
         setup.mActors.setDead(raider, true);
@@ -487,7 +540,7 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 0);
+        EXPECT_EQ(setup.variable(1), 100);
         EXPECT_EQ(setup.variable(2), 0);
     }
 
@@ -499,7 +552,7 @@ namespace
         const std::uint16_t base = builder.form(guardBase);
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpIsEssential, arguments(0)))
-            + command(OpSetEssential, arguments(1).add(refArg(base)))
+            + command(OpSetEssential, arguments(2).add(refArg(base)).add(intArg(1)))
             + setTo(var('s', 2), callToken(OpIsEssential, arguments(0)))
             + command(OpSetEssential, arguments(2).add(refArg(base)).add(intArg(0)))
             + setTo(var('s', 3), callToken(OpIsEssential, arguments(0)))
@@ -518,21 +571,30 @@ namespace
         EXPECT_EQ(setup.variable(4), 1);
     }
 
-    TEST(FalloutScriptCombatCommandsTest, a_character_the_record_makes_essential_is_so_until_a_script_says_otherwise)
+    TEST(FalloutScriptCombatCommandsTest, the_bit_of_a_reference_only_adds_to_what_the_record_says)
     {
+        // IsEssential is the base flag or the reference bit (0x8c1b30); IsActorRefEssential is the bit alone
         Runner setup;
         setup.mWorld.mEssential.insert(guard);
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpIsEssential, arguments(0)))
             + command(OpSetActorRefEssential, arguments(1).add(intArg(0)))
-            + setTo(var('s', 2), callToken(OpIsEssential, arguments(0))) + end());
-        builder.variable(1, integerVariable, "record").variable(2, integerVariable, "script");
+            + setTo(var('s', 2), callToken(OpIsEssential, arguments(0)))
+            + setTo(var('s', 3), callToken(OpIsActorRefEssential, arguments(0)))
+            + command(OpSetActorRefEssential, arguments(1).add(intArg(1)))
+            + setTo(var('s', 4), callToken(OpIsActorRefEssential, arguments(0))) + end());
+        builder.variable(1, integerVariable, "record")
+            .variable(2, integerVariable, "script")
+            .variable(3, integerVariable, "bitCleared")
+            .variable(4, integerVariable, "bitSet");
 
         setup.run(builder);
 
         EXPECT_EQ(setup.variable(1), 1);
-        EXPECT_EQ(setup.variable(2), 0);
+        EXPECT_EQ(setup.variable(2), 1);
+        EXPECT_EQ(setup.variable(3), 0);
+        EXPECT_EQ(setup.variable(4), 1);
     }
 
     TEST(FalloutScriptCombatCommandsTest, a_companion_is_essential_as_the_mode_of_the_game_says_whatever_a_script_said)
@@ -663,7 +725,8 @@ namespace
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpGetIgnoreFriendlyHits, arguments(0)))
-            + command(OpSetIgnoreFriendlyHits, arguments(0))
+            + command(OpSetIgnoreFriendlyHits, arguments(1).add(intArg(1)))
+            + command(OpSetIgnoreFriendlyHits, arguments(1).add(intArg(-1)))
             + setTo(var('s', 2), callToken(OpGetIgnoreFriendlyHits, arguments(0)))
             + command(OpSetIgnoreFriendlyHits, arguments(1).add(intArg(0)))
             + setTo(var('s', 3), callToken(OpGetIgnoreFriendlyHits, arguments(0))) + end());
@@ -714,22 +777,72 @@ namespace
         EXPECT_EQ(FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, raider, ghoul), Relation::Neutral);
     }
 
-    TEST(FalloutScriptCombatCommandsTest, a_faction_is_kin_to_itself_unless_its_own_row_says_otherwise)
+    TEST(FalloutScriptCombatCommandsTest, a_faction_stands_to_itself_by_its_own_row_alone)
     {
+        // FalloutNV.exe 0x8B87A0 has no rule for two members of one faction: no row of its own is neutral
         using Relation = CombatState::Relation;
         {
             Runner setup;
             setup.mWorld.mFactions[raider] = { { vault, 0 } };
             EXPECT_EQ(FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, guard, raider),
-                Relation::Ally);
+                Relation::Neutral);
         }
         {
             Runner setup;
             setup.mWorld.mFactions[raider] = { { vault, 0 } };
-            setup.mWorld.mRecorded[{ vault, vault }] = Relation::Neutral;
+            setup.mWorld.mRecorded[{ vault, vault }] = Relation::Ally;
             EXPECT_EQ(FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, guard, raider),
-                Relation::Neutral);
+                Relation::Ally);
         }
+    }
+
+    TEST(FalloutScriptCombatCommandsTest, a_later_faction_that_is_an_ally_of_the_player_outweighs_one_that_hates_it)
+    {
+        // 0x8B8858 sets the answer to an enemy and goes on with the next faction of the character
+        using Relation = CombatState::Relation;
+        Runner setup;
+        setup.mWorld.mPlayer = ghoul;
+        setup.mWorld.mFactions[guard] = { { vault, 0 }, { gang, 0 } };
+        setup.mWorld.mFactions[ghoul] = { { mutants, 0 } };
+        setup.mWorld.mEnemiesOfPlayer.insert(vault);
+        EXPECT_EQ(
+            FalloutScript::relationOfActors(setup.mCombat, setup.mActors, setup.mWorld, guard, ghoul), Relation::Enemy);
+        Runner ally;
+        ally.mWorld.mPlayer = ghoul;
+        ally.mWorld.mFactions[guard] = { { vault, 0 }, { gang, 0 } };
+        ally.mWorld.mFactions[ghoul] = { { mutants, 0 } };
+        ally.mWorld.mEnemiesOfPlayer.insert(vault);
+        ally.mWorld.mRecorded[{ gang, mutants }] = Relation::Ally;
+        EXPECT_EQ(
+            FalloutScript::relationOfActors(ally.mCombat, ally.mActors, ally.mWorld, guard, ghoul), Relation::Ally);
+    }
+
+    TEST(FalloutScriptCombatCommandsTest, the_faction_enemy_flag_is_what_the_relation_walk_met_before_it_ended)
+    {
+        using Relation = CombatState::Relation;
+        constexpr FormId you = FalloutScript::playerReference;
+        Runner setup;
+        setup.mWorld.mPlayer = you;
+        setup.mWorld.mFactions[guard] = { { gang, 0 }, { vault, 0 } };
+        setup.mWorld.mFactions[you] = { { mutants, 0 } };
+        setup.mWorld.mEnemiesOfPlayer.insert(vault);
+        const auto ask = [&setup](FormId actor) { return setup.mInterpreter.call(0x11CC, actor, true, {}); };
+        EXPECT_EQ(ask(guard), 1.0);
+        EXPECT_EQ(ask(0), 0.0);
+        setup.mWorld.mNotCharacters.insert(raider);
+        setup.mWorld.mFactions[raider] = { { vault, 0 } };
+        EXPECT_EQ(ask(raider), 0.0);
+        // An ally met first, in the order of the record, ends the walk before the flagged faction (0x8B88C0)
+        setup.mWorld.mRecorded[{ gang, mutants }] = Relation::Ally;
+        EXPECT_EQ(ask(guard), 0.0);
+        setup.mWorld.mRecorded.clear();
+        // Faction changes on one side keep the flag; on both, the merged walk never writes it (0x8B8B5E-0x8B8C8A)
+        setup.mActors.setFactionRank(guard, vault, 0);
+        EXPECT_EQ(ask(guard), 1.0);
+        setup.mActors.setFactionRank(you, mutants, 0);
+        EXPECT_EQ(ask(guard), 0.0);
+        EXPECT_TRUE(setup.mActors.factionsChanged(you));
+        EXPECT_FALSE(setup.mActors.factionsChanged(raider));
     }
 
     TEST(FalloutScriptCombatCommandsTest, a_faction_stands_to_a_character_by_the_factions_of_the_character)
@@ -747,15 +860,16 @@ namespace
         EXPECT_EQ(standing(Relation::Friend, Relation::Enemy), Relation::Friend);
         EXPECT_EQ(standing(Relation::Ally, Relation::Enemy), Relation::Ally);
         EXPECT_EQ(standing(Relation::Neutral, Relation::Neutral), Relation::Neutral);
-        // No faction, or a character that is in none, is neutral to it; a faction is kin to itself
+        // No faction, or a character that is in none, is neutral to it, and so is a member with no row of its own
         Runner setup;
         EXPECT_EQ(FalloutScript::relationOfFaction(setup.mCombat, setup.mActors, setup.mWorld, 0, ghoul),
             Relation::Neutral);
         EXPECT_EQ(FalloutScript::relationOfFaction(setup.mCombat, setup.mActors, setup.mWorld, vault, raider),
             Relation::Neutral);
-        // (the factions of a character are kept once they are asked for: another setup has the one that is kin)
-        Runner kin;
-        kin.mWorld.mFactions[raider] = { { vault, 0 } };
-        EXPECT_EQ(FalloutScript::relationOfFaction(kin.mCombat, kin.mActors, kin.mWorld, vault, raider), Relation::Ally);
+        // (the factions of a character are kept once they are asked for: another setup has the member)
+        Runner member;
+        member.mWorld.mFactions[raider] = { { vault, 0 } };
+        EXPECT_EQ(FalloutScript::relationOfFaction(member.mCombat, member.mActors, member.mWorld, vault, raider),
+            Relation::Neutral);
     }
 }

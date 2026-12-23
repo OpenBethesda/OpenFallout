@@ -84,6 +84,9 @@ namespace FalloutScript
         bool mReputations = true;
         /// Whether the murder of someone not evil has the grades of New Vegas (a good or a very good victim costs more)
         bool mKarmaGrades = true;
+        /// Whether a character's update with no parent cell writes "not trespassing" (New Vegas 0x8D2A6B); Fallout 3
+        /// returns without a write (Fallout3.exe 0x728663-0x728668), so IsTrespassing keeps the last answer
+        bool mTrespassClearedWithoutCell = true;
 
         using Lookup = std::function<std::optional<double>(std::string_view)>;
 
@@ -200,6 +203,11 @@ namespace FalloutScript
         /// Forgets everything, as for a new game
         void clear();
 
+        /// What IsTrespassing tells of the character: the answer of its last update while it was loaded (0x8D2A40),
+        /// false before its first one
+        bool trespasser(FormId actor);
+        void setTrespasser(FormId actor, bool trespassing);
+
         // ---- the flags of the factions and the counts (the commands that ask and set) ----
 
         bool flag(FormId faction, FactionFlag which);
@@ -239,10 +247,16 @@ namespace FalloutScript
         /// StopCombatAlarmOnActor (0x972840): forgets the crimes that the character is the victim of or a witness to,
         /// and clears the player-enemy flags that no crime that is left holds. The factions that were cleared are given.
         std::vector<FormId> stopAlarm(FormId actor);
+        /// ResurrectActor (0x89F82E -> 0x41CF30): the character's own list of crimes goes (extra 0x35), and it is no
+        /// witness of any (0x9EBA00). The crimes stay
+        void dropCrimeList(FormId actor);
         /// GetActorCrimePlayerEnemy (0x5A4930): 1 when the list of crimes that the character holds is not empty and 0 for
         /// anyone else (a faction's flag has no part in it). The crimes that the character is the victim of or a witness
         /// to are those (that a witness is put in the list was not read, the victim's entry was: 0x8C05C8 and 0x972134).
         bool crimeListed(FormId actor);
+        /// The factions of the crimes in the character's list (the same crimes as crimeListed), in the order of the
+        /// crimes and without repeats: those that ClearActorsFactionsPlayerEnemyFlag clears (0x8BCB40, field +0x38)
+        std::vector<FormId> crimeFactions(FormId actor);
 
         /// The clock of the crimes, in seconds of play (the executables keep a clock that the frames add their length
         /// to, FalloutNV.exe 0x11F1BF0 with the adder at 0x9915E0, and stamp each crime with it in the constructor,
@@ -412,6 +426,8 @@ namespace FalloutScript
             std::int64_t mValue = 0;
             std::vector<FormId> mWitnesses;
             std::vector<FormId> mFactions;
+            /// The victim has the crime in its own list (extra 0x35)
+            bool mVictimLists = true;
             /// The clock when the crime was made
             double mTime = 0;
         };
@@ -434,6 +450,7 @@ namespace FalloutScript
         void factionCrime(const std::vector<FormId>& victimFactions, bool major, bool infamy, const LawSettings& settings,
             Outcome& outcome);
         void addWitness(std::size_t crime, FormId actor);
+        static bool listedBy(const Crime& crime, FormId actor);
         /// The warnings and the attack of a theft or a pickpocket that the victim noticed
         void ladder(CrimeKind kind, FormId victim, bool warnOnly, int day, Outcome& outcome);
         /// Whether any of the factions tracks crime
@@ -444,6 +461,8 @@ namespace FalloutScript
         std::mutex mMutex;
         std::map<FormId, FactionRecord> mFactions;
         std::map<FormId, int> mActorMinor;
+        /// What IsTrespassing answers for each character: the byte +0x1C0 that the character's update sets (0x8D2A75)
+        std::map<FormId, bool> mTrespassers;
         int mPlayerMinor = 0;
         int mPlayerMajor = 0;
         std::array<std::int64_t, 5> mValues{};
@@ -466,8 +485,9 @@ namespace FalloutScript
         FormId mLineVictim = 0;
     };
 
-    /// The section of a saved game that holds the law (version 2 adds the characters that an alarm turned on the player)
-    constexpr std::uint32_t lawSectionVersion = 2;
+    /// The section of a saved game that holds the law (version 2 adds the characters that an alarm turned on the
+    /// player, version 3 whether the victim of a crime still lists it)
+    constexpr std::uint32_t lawSectionVersion = 3;
     void writeLaw(Law& law, SaveWriter& out);
     void readLaw(Law& law, SaveReader& in, std::uint32_t version);
 
@@ -483,6 +503,12 @@ namespace FalloutScript
         virtual FormId ownerForm(FormId form) = 0;
         /// The cell that the reference is in, 0 when it is in none
         virtual FormId cellOf(FormId reference) = 0;
+        /// Whether the reference is a character or a creature (actor vfunc 0x100)
+        virtual bool isActor(FormId reference) = 0;
+        /// Whether the form is a reference placed in the world, not a base form (form types 0x3A..0x40 and 0x69)
+        virtual bool isReference(FormId form) = 0;
+        /// Whether the character is a creature (the actor vfunc 0x218 is false for one)
+        virtual bool isCreature(FormId actor) = 0;
         /// Whether the base of the character is a guard
         virtual bool isGuard(FormId actor) = 0;
         /// How much the watcher notices the target: 0 when it does not
@@ -491,12 +517,22 @@ namespace FalloutScript
         virtual bool alarmed(FormId actor) = 0;
         /// Whether anyone that is not fighting the character has it in plain sight (0x973460, IsActorDetected)
         virtual bool detected(FormId actor) = 0;
-        /// Whether the character has noticed that the player trespasses (0x5A1900)
-        virtual bool trespassingNow(FormId actor) = 0;
         /// Whether the character's current package is a Guard package (type 14). GetTrespassWarningLevel then gives the
         /// Guard's count of warnings ([GuardActorPackageData+0xC], 0x5A1770), which is 0 until the Guard's first
         /// warning (its detection-driven warnings come with #293).
         virtual bool onGuardPackage(FormId /*actor*/) { return false; }
+        /// The rank in the faction that the base record of the character lists, -1 when it lists none: 0x47D680 walks
+        /// the factions of the base form (+0x30), not the changes that scripts made to the reference (extra data 0x5E)
+        virtual int recordFactionRank(FormId actor, FormId faction) = 0;
+        /// Whether the form is a faction (an owner is a faction or a character's base: 0x546E30 and 0x546E66 cast it)
+        virtual bool isFaction(FormId form) = 0;
+        /// The rank in the owning faction that the cell asks for (XRNK), 0 when it names none (0x546AC0)
+        virtual int cellRequiredRank(FormId cell) = 0;
+        /// Whether the ownership of the cell names a global (XGLB: the extra data 0x22 that 0x546AA0 reads)
+        virtual bool cellOwnedThroughGlobal(FormId cell) = 0;
+        /// Whether the character has its 3D in a loaded cell: only then does its update ask again whether it trespasses
+        /// (0x888C5A-0x888CBB)
+        virtual bool loaded(FormId actor) = 0;
         /// The characters that notice the player and answer an alarm that the caller sounds (those of the caller's factions,
         /// or the character named)
         virtual std::vector<Witness> responders(FormId caller, FormId subject) = 0;
@@ -512,10 +548,10 @@ namespace FalloutScript
     /// GetCrimeKnown, IsGuard, IsPCAMurderer, GetPCExpelled, SetPCExpelled, GetPCFactionAttack, SetPCFactionAttack,
     /// GetPCFactionMurder, SetPCFactionMurder, GetAlarmed, GetDetectionLevel, IsActorDetected, GetAmountSoldStolen,
     /// ModAmountSoldStolen, SendAssaultAlarm, SendTrespassAlarm, ClearFactionPlayerEnemyFlag,
-    /// ClearActorsFactionsPlayerEnemyFlag, GetActorFactionPlayerEnemy, GetActorCrimePlayerEnemy,
-    /// GetTrespassWarningLevel, IsTrespassing, IsInMyOwnedCell, IsCellOwner, IsActorAVictim and ClearOwnership. Those that the command
-    /// table does not have are left out. (SetPCEnemyofFaction and GetPCEnemyofFaction are the commands of ObjectState,
-    /// which holds the flag.)
+    /// ClearActorsFactionsPlayerEnemyFlag, GetActorCrimePlayerEnemy,
+    /// GetTrespassWarningLevel, IsTrespassing, IsInMyOwnedCell, IsCellOwner, IsActorAVictim and ClearOwnership. Those
+    /// that the command table does not have are left out. (SetPCEnemyofFaction and GetPCEnemyofFaction are the commands
+    /// of ObjectState, which holds the flag.)
     void addLawCommands(
         Interpreter& interpreter, Law& law, ObjectState& objects, LawRecords& records, LawWorld& world);
 }

@@ -364,6 +364,7 @@ file(GLOB UNITTEST_SRC_FILES
     sceneutil/depthformat.cpp
     sceneutil/screencapture.cpp
     sceneutil/userdata.cpp
+    sceneutil/nifbound.cpp
 
     bgsm/testfile.cpp
     bsa/testbsafile.cpp

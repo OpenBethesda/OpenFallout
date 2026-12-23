@@ -5,6 +5,7 @@
 #include <thread>
 
 #include <components/debug/debuglog.hpp>
+#include <components/esm4/loadacti.hpp>
 #include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadrefr.hpp>
@@ -360,6 +361,22 @@ namespace OFScript
         entry.mTopic = 0;
         entry.mRest = 0.f;
         logRadio("the character " + std::to_string(actor) + " has the station " + std::to_string(station) + " on");
+    }
+
+    void FalloutScripts::switchRadioStation(FalloutScript::FormId reference, bool open)
+    {
+        // NV 0x8325B0 (Fallout3.exe 0x6C3BB0): the activator is one more thing that has the station on. One that is so
+        // already stays as it is (0x83260C to 0x832632)
+        ESM::FormId base;
+        if (!baseOf(reference, base))
+            return;
+        const ESM4::Activator* activator = mStore.get<ESM4::Activator>().search(base);
+        if (activator == nullptr || activator->mRadioStation.isZeroOrUnset())
+            return;
+        runOnMainThread([this, reference, open, station = activator->mRadioStation.toUint32()] {
+            if (mRadioPlayback.mNpc.contains(reference) != open)
+                setNpcRadioNow(reference, station, open);
+        });
     }
 
     void FalloutScripts::updateRadio(float frametime)

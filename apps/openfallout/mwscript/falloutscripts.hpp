@@ -340,6 +340,10 @@ namespace OFScript
         void cellLoaded(OFWorld::CellStore& cell);
         /// A cell is unloaded: its objects stop running their scripts, which they keep
         void cellUnloaded(OFWorld::CellStore& cell);
+        /// A reference is about to go to another cell
+        void leavesCell(const OFWorld::Ptr& ptr);
+        /// The process of the actor went up to level 0 or 1 (its abilities start) or down to 2 or 3 (its effects end)
+        void noteMagic(const OFWorld::Ptr& actor, bool on);
         /// An actor activates an object. Runs the OnActivate blocks of the script of the object, with the actor as the
         /// action reference, and tells whether it has one. An object whose script has one does not do what it does by
         /// default: its script asks for that with Activate.
@@ -1540,6 +1544,7 @@ namespace OFScript
         /// The 3D of an object that holds animations of its own is built (a door, a switch): an object that rests open
         /// starts so
         void objectInserted(const OFWorld::Ptr& object);
+        void objectRemoved(const OFWorld::Ptr& object);
         /// Whether the object has its collision when it is put in the scene: a door that is open has none, unless its
         /// model has no way to show it open
         bool hasCollision(const OFWorld::Ptr& object);
@@ -2558,6 +2563,8 @@ namespace OFScript
         void playActivationSound(FalloutScript::FormId reference) override;
         void playOpenCloseSound(FalloutScript::FormId reference, bool open) override;
         void unlockDoor(FalloutScript::FormId reference) override;
+        FalloutScript::FormId queueCellOf(FalloutScript::FormId reference) override;
+        void switchRadioStation(FalloutScript::FormId reference, bool open) override;
         /// The reference whose lock is the lock of this one, 0 for none
         FalloutScript::FormId lockReferenceOf(FalloutScript::FormId reference);
         /// GetLocked, GetLockLevel, Lock and UnLock
@@ -2756,10 +2763,7 @@ namespace OFScript
         bool fallsInsteadOfDying(FalloutScript::FormId victim);
         bool initialValues(FalloutScript::FormId actor, std::vector<std::pair<int, double>>& values) override;
         bool levelOf(FalloutScript::FormId actor, int playerLevel, int& level) override;
-        std::optional<double> fatigueFloor() override
-        {
-            return isNewVegas() ? gameSetting("fMinFatigue") : std::nullopt;
-        }
+        std::optional<double> minFatigue() override { return isNewVegas() ? gameSetting("fMinFatigue") : std::nullopt; }
         // FalloutNV.exe 0x8805FC: an actor has an AI process while its cell is loaded (the player always)
         bool hasProcess(FalloutScript::FormId actor) override
         {
@@ -2785,7 +2789,9 @@ namespace OFScript
         // vfunc 0x1D0: the 3D of the actor is loaded
         bool has3D(FalloutScript::FormId actor) override;
         bool takesFatigueLoss(FalloutScript::FormId actor) override;
-        std::optional<double> minFatigue() override { return fatigueFloor(); }
+        bool highProcessActors(std::vector<FalloutScript::FormId>& actors) override;
+        void resurrectBody(FalloutScript::FormId actor) override;
+        void resurrectProcess(FalloutScript::FormId actor, bool has3D) override;
         // CombatWorld (#295): GetShouldAttack's target (form types 0x3B and 0x3C) and the Aggression (actor value 0,
         // permanent, 0x8BBE20)
         bool isCharacter(FalloutScript::FormId reference) override { return isActor(reference); }
@@ -2817,6 +2823,10 @@ namespace OFScript
         bool spell(FalloutScript::FormId spell, FalloutScript::SpellInfo& info) override;
         FalloutScript::FormId effectScript(FalloutScript::FormId effect) override;
         int itemKind(FalloutScript::FormId item) override;
+        FalloutScript::FormId spellListOf(FalloutScript::FormId reference) override;
+        std::vector<FalloutScript::FormId> recordSpells(FalloutScript::FormId holder) override;
+        std::vector<FalloutScript::FormId> raceSpells(FalloutScript::FormId actor) override;
+        FalloutScript::FormId everyActorAbility() override;
         /// What one effect of an item or a spell is, false for one that is of no use
         bool effectOf(const ESM4::EffectEntry& entry, FalloutScript::ConsumableEffect& made);
         /// The character takes the effects of a spell it cast on itself
@@ -2898,6 +2908,8 @@ namespace OFScript
         void pushActorAway(FalloutScript::FormId origin, FalloutScript::FormId actor, double force);
         void fireWeaponFor(FalloutScript::FormId actor, FalloutScript::FormId weapon);
         void killAllActors(FalloutScript::FormId killer);
+        /// A teammate says what happened to it, if it may (the main thread)
+        void callOut(FalloutScript::FormId actor, FalloutScript::TeammateBarks::Kind kind);
         /// What the weapon says that V.A.T.S. needs, for the weapon a character holds (the hands when none)
         FalloutScript::Vats::Weapon vatsWeapon(FalloutScript::FormId attacker);
         const FalloutScript::Vats::Rules& vatsRules();
@@ -3479,7 +3491,7 @@ namespace OFScript
         std::vector<FalloutScript::FormId> withCarriers(std::vector<FalloutScript::FormId> running);
         /// Runs the scripts of what each reference carries and then its own (0x565870). When `stops`, one that stirs
         /// the world is the last.
-        void runScripts(const std::vector<FalloutScript::FormId>& order, std::uint16_t blockType,
+        bool runScripts(const std::vector<FalloutScript::FormId>& order, std::uint16_t blockType,
             const FalloutScript::BlockFilter& filter, bool stops);
         /// A cell that is attached runs the scripts of its objects once by itself (0x54BD0B), before those of the frame
         void runAttachedCells();
@@ -3494,6 +3506,15 @@ namespace OFScript
         /// in the middle of a script), and those whose cell was not loaded at the time, which hold until it is
         std::map<FalloutScript::FormId, Move> mPendingMoves;
         std::map<FalloutScript::FormId, Move> mRelocations;
+        /// The actors whose effects run by their process level, and those whose level changed since the last frame
+        std::set<FalloutScript::FormId> mMagicOn;
+        std::map<FalloutScript::FormId, bool> mMagicWanted;
+        void settleMagic();
+        /// The scripts of the cells and, after those of each, its tick of the delayed activations
+        void runCells(float frametime);
+        /// Whether an actor of that base gets a base of its own, as its templates lead to a levelled list
+        bool hasOwnBase(ESM::FormId base) const;
+        FalloutScript::FormId cellForm(const OFWorld::CellStore& cell) const;
         FalloutScript::BodyPoses mBodyPoses; // where the dead lie whose 3D is not loaded (keepBodyPose)
         std::set<FalloutScript::FormId> mPlaced; // the characters and creatures MoveTo put somewhere (takePlaced)
         /// The scale scripts gave to objects that have not been given it yet (their cell was not loaded, or the world

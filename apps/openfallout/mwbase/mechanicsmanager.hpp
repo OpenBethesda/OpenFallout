@@ -11,6 +11,7 @@
 #include <components/esm/formid.hpp>
 #include <components/esm/position.hpp>
 #include <components/esm/refid.hpp>
+#include <components/falloutscript/processlevels.hpp>
 
 #include "../mwworld/ptr.hpp"
 
@@ -90,6 +91,10 @@ namespace OFBase
         virtual int countHighActors() const = 0;
         /// Those without the player, in the order of the executables' list
         virtual std::vector<OFWorld::Ptr> highActors() const = 0;
+        /// ResurrectActor drops the process of the actor and its 3D and makes both new (NV 0x89F9B7 to 0x89FA4C);
+        /// nothing of the old process goes over (0x906DC0 takes no argument). `ptr` is empty for an actor whose cell is
+        /// not loaded. The level the new process has, None for one that is not in the lists
+        virtual FalloutScript::ProcessLevel renewProcess(const ESM::RefNum& actor, const OFWorld::Ptr& ptr) = 0;
 
         /// Whether the actor runs and sneaks now (the stance it asked for, or a script forced on it)
         virtual bool isRunning(const OFWorld::Ptr& ptr) = 0;

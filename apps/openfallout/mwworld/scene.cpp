@@ -1154,6 +1154,7 @@ namespace OFWorld
         // or if the player moves away far from the object's position.
         // Todd Howard, Who art in Bethesda, hallowed be Thy name.
         OFBase::Environment::get().getLuaManager()->objectRemovedFromScene(ptr);
+        OFBase::Environment::get().getFalloutScripts()->objectRemoved(ptr);
         if (const auto object = mPhysics->getObject(ptr))
         {
             if (object->getShapeInstance()->mVisualCollisionType == Resource::VisualCollisionType::None)

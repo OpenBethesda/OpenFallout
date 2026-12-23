@@ -98,6 +98,13 @@ local function finishPage(dt)
     if pageWaited >= DELAY then
         if page.page == 'name' then core.chargen.setName(NAME) end
         local state = core.chargen.state()
+        if page.page == 'special' then
+            -- the book of Fallout 3 closes only when its points are all given out (Fallout3.exe 0x67647B)
+            for _, attribute in ipairs(state.attributes) do
+                for _ = 1, state.pointsLeft do core.chargen.adjust(attribute.number, 1) end
+                state = core.chargen.state()
+            end
+        end
         log('chargen finish', page.page, string.format('name=%s points=%d', state.name, state.pointsLeft))
         pageSerial = nil
         core.chargen.finish()

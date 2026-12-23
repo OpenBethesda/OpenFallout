@@ -2,6 +2,7 @@
 
 #include "syntheticplugin.hpp"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -48,16 +49,19 @@ namespace
         EXPECT_EQ(load(classData(0x2a, 0)).mFo3Flags & 2u, 0u);
     }
 
-    // The player's tag places start as its class has them (NV: the class at [base+0x130])
-    TEST(ESM4ClassTest, readsTheFourTagSkills)
+    TEST(ESM4ClassTest, readsTheTagSkills)
     {
-        const ESM4::Class record = load(classData(0x26, 1));
-        EXPECT_EQ(record.mTagSkills[0], 0x29);
-        EXPECT_EQ(record.mTagSkills[1], 0x26);
-        EXPECT_EQ(record.mTagSkills[2], 0x2d);
-        EXPECT_EQ(record.mTagSkills[3], -1);
-        // too short for the four: none
-        EXPECT_EQ(load(std::string(8, '\x03')).mTagSkills[0], -1);
+        EXPECT_THAT(load(classData(0x26, 1)).mTagSkills, testing::ElementsAre(0x29, 0x26, 0x2d, -1));
+    }
+
+    // FalloutNV.exe 0x5F6B1A: the old DATA of 24 bytes has three tag skills and the flags after them
+    TEST(ESM4ClassTest, theOldDataHasThreeTagSkills)
+    {
+        std::string data = classData(0x26, 2);
+        data.erase(12, 4);
+        const ESM4::Class result = load(data);
+        EXPECT_THAT(result.mTagSkills, testing::ElementsAre(0x29, 0x26, 0x2d, -1));
+        EXPECT_EQ(result.mFo3Flags, 2u);
     }
 
     TEST(ESM4ClassTest, aShortDataHasNoFlags)

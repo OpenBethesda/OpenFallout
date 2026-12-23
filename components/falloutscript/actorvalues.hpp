@@ -35,6 +35,7 @@ namespace FalloutScript
         constexpr int healRate = 15;
         constexpr int health = 16;
         constexpr int meleeDamage = 17;
+        constexpr int damageResist = 18;
         /// The resistances that the endurance gives (part E.1.7 of fallout-rules.md)
         constexpr int poisonResist = 19;
         constexpr int radResist = 20;
@@ -103,9 +104,6 @@ namespace FalloutScript
             return std::nullopt;
         }
 
-        /// The least that damage leaves of the fatigue (fMinFatigue, FalloutNV.exe 0x8811F6); none for a game that has
-        /// no such floor (Fallout 3)
-        virtual std::optional<double> fatigueFloor() { return std::nullopt; }
         /// Whether the actor has an AI process (it is in a loaded cell): without one GetActorValue gives the base as a
         /// whole number (FalloutNV.exe 0x8805FC)
         virtual bool hasProcess(FormId /*actor*/) { return true; }
@@ -116,6 +114,17 @@ namespace FalloutScript
         virtual bool isChild(FormId /*actor*/) { return false; }
         /// Whether the actor's 3D is loaded (vfunc 0x1D0): ResurrectActor 1 restores the health only then (0x5BE652)
         virtual bool has3D(FormId /*actor*/) { return true; }
+        /// The end of ResurrectActor for a character or creature other than the player that was cleared (not given its
+        /// health by 1 with its 3D, 0x89FA51-0x89FB49): with a cell that the world holds loaded (0x4511E0) and its 3D,
+        /// it is listed (0x444850) and gets a high process when the cell's load state is 6 (vfunc 0x240), else a
+        /// middle-high one (0x24C); otherwise the level 0x9334B0 asks for: high, middle-high, middle-low (0x248, which
+        /// ends every active effect on it, 0x883240 -> 0x824970 -> 0x804210: Magic::endAllEffects) or low (section 3
+        /// of the process lists, 0x96D450). The host does it; the default leaves the process as it is.
+        virtual void resurrectProcess(FormId /*actor*/, bool /*has3D*/) {}
+        /// The start of ResurrectActor for any actor, before the health (0x89F7BD-0x89F7FB): the saved Havok data of
+        /// its body goes (type 0x3D, 0x422C20, and [actor+0x118] is cleared at 0x89F972, so its next 3D takes the pose
+        /// of its animation), and so does what Dismemberment::resurrect forgets. The host does it.
+        virtual void resurrectBody(FormId /*actor*/) {}
         /// The setting fMinFatigue, below which DamageActorValue takes no fatigue: New Vegas has it (0x8811E0, -30 by
         /// default), Fallout 3 has neither the setting nor the floor
         virtual std::optional<double> minFatigue() { return std::nullopt; }
@@ -166,6 +175,9 @@ namespace FalloutScript
         double permanent(FormId actor, int value) const;
         /// The permanent value minus the damage
         double current(FormId actor, int value) const;
+        /// The current value without the 0 to 100 of a skill: what GetActorValue reads (FalloutNV.exe 0x59C558 calls
+        /// the owner's vfunc 0xC, not the clamping 0x66EF50)
+        double unclamped(FormId actor, int value) const;
         /// The modifier that stays (what ModActorValue, the points of a level-up and the skill books added), not
         /// clamped
         double modifier(FormId actor, int value) const;
@@ -190,6 +202,28 @@ namespace FalloutScript
         /// The level of a character or creature that its record gives for a player of that level, none when the
         /// records do not tell
         std::optional<int> levelOf(FormId actor, int playerLevel) const;
+        /// What the actor has of the value before any script changed it (the record's, the derived or the starting one)
+        double initial(FormId actor, int value) const;
+        /// Forgets the bases that were set and the modifiers of the actor, and its damage too unless it is kept: what
+        /// ResurrectActor does to all of them (0x89F953-0x89FA2A: the player keeps its process and so its damage)
+        void clearActor(FormId actor, bool keepDamage);
+
+        /// What the host tells of the actor (ActorValueRecords), the defaults when there is none
+        bool hasProcess(FormId actor) const { return mRecords == nullptr || mRecords->hasProcess(actor); }
+        bool isDisabled(FormId actor) const { return mRecords != nullptr && mRecords->isDisabled(actor); }
+        bool isChild(FormId actor) const { return mRecords != nullptr && mRecords->isChild(actor); }
+        bool has3D(FormId actor) const { return mRecords == nullptr || mRecords->has3D(actor); }
+        void resurrectBody(FormId actor)
+        {
+            if (mRecords != nullptr)
+                mRecords->resurrectBody(actor);
+        }
+        void resurrectProcess(FormId actor, bool has3D)
+        {
+            if (mRecords != nullptr)
+                mRecords->resurrectProcess(actor, has3D);
+        }
+        bool takesFatigueLoss(FormId actor) const { return mRecords == nullptr || mRecords->takesFatigueLoss(actor); }
 
     private:
         struct Entry

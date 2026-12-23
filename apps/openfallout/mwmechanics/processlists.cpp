@@ -14,6 +14,15 @@
 
 namespace OFMechanics
 {
+    namespace
+    {
+        void noteMagic(const OFWorld::Ptr& actor, bool on)
+        {
+            if (OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
+                scripts->noteMagic(actor, on);
+        }
+    }
+
     ProcessLists::ProcessLists() = default;
 
     ProcessLists::~ProcessLists() = default;
@@ -48,6 +57,10 @@ namespace OFMechanics
     {
         const ProcessLevel old = actor.getProcessLevel();
         actor.setProcessLevel(level);
+        // NV 0x8860D0, 0x882943 and 0x884084: the effects on it run at the levels 0 and 1 only
+        const bool runs = level == ProcessLevel::High || level == ProcessLevel::MiddleHigh;
+        if (runs != (old == ProcessLevel::High || old == ProcessLevel::MiddleHigh))
+            noteMagic(actor.getPtr(), runs);
         if (old == ProcessLevel::High && level != ProcessLevel::High)
             leaveHigh(actor.getPtr().getBase());
         if (level != ProcessLevel::High || old == ProcessLevel::High)
@@ -98,7 +111,8 @@ namespace OFMechanics
     {
         leaveHigh(ptr.getBase());
         std::erase(mToPlace, ptr.getBase());
-        mActors.erase(ptr.getBase());
+        if (mActors.erase(ptr.getBase()) != 0)
+            noteMagic(ptr, false);
     }
 
     void ProcessLists::updatePtr(const OFWorld::Ptr& old, const OFWorld::Ptr& ptr)
@@ -137,6 +151,7 @@ namespace OFMechanics
         {
             leaveHigh(key);
             std::erase(mToPlace, key);
+            noteMagic(mActors.at(key)->getPtr(), false);
             mActors.erase(key);
         }
     }

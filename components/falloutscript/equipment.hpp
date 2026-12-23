@@ -15,6 +15,7 @@
 
 namespace FalloutScript
 {
+    class ActorValues;
     class FormLists;
     class ActorState;
     class Interpreter;
@@ -50,7 +51,8 @@ namespace FalloutScript
         bool mNonPlayable = false;
         /// The record's quest item flag 0x400 (NV vfunc 0x94, 0x401190)
         bool mQuestItem = false;
-        /// Armor: the general flags byte of its record (BMDT, NV item+0x70 byte 8)
+        /// Armor: the general flags byte of its record (BMDT, NV item+0x70 byte 8; 0x80 heavy), which
+        /// GetArmorRatingUpperBody reads
         std::uint8_t mGeneralFlags = 0;
     };
 
@@ -165,26 +167,24 @@ namespace FalloutScript
         {
             mItemAdded = std::move(listener);
         }
-        /// What EquipItem and UnequipItem tell the player about the item ("... was equipped.", "... was unequipped.")
-        void setWornNoticeListener(std::function<void(FormId item, bool equipped)> listener)
-        {
-            mWornNotice = std::move(listener);
-        }
-        /// Tells the listener of the notices, when the actor is the player
-        void tellWorn(FormId actor, FormId item, bool equipped);
-
         /// Puts the item on. A weapon takes the place of the weapon held, armor the place of the armor that covers
         /// any of the same body parts, and ammunition the place of the ammunition chosen. `condition` says which copy of
         /// the item goes on (the condition it has, as ActorState counts it); a negative one is the best copy. A copy of
         /// the item that is on already is put in place of by the other copy (it is not a change of what is worn). A weapon
         /// with mods installed is another copy than one without them: `mods` is the mask of the copy that is asked for.
         Outcome equip(FormId actor, FormId item, int condition = -1, int mods = 0);
+        /// Puts on the best armor for each part of the body out of all the character has, as the executables do when a
+        /// script gives a character something (FalloutNV.exe 0x6047C0, 0x4C8220; Fallout3.exe 0x555DB0, 0x488040)
+        void wearBestArmor(FormId actor);
         /// Takes the item off; false when it was not on, or is locked where it is (0x88D80D)
         bool unequip(FormId actor, FormId item);
         bool isEquipped(FormId actor, FormId item);
         /// Locks what is on where it is, or no longer (extra 0x3E)
         void setLocked(FormId actor, FormId item, bool locked);
         bool isLocked(FormId actor, FormId item);
+        /// Whether scripts see the item as worn (extra 0x16 or 0x17 on it): a weapon or armor that is on, but not the
+        /// ammunition in use, which the character's process keeps (GetEquipped 0x59DA90, 0x88CDE4)
+        bool isWorn(FormId actor, FormId item);
         /// Whether that copy of the item (the one at that condition, with those mods) is the one on
         bool isEquipped(FormId actor, FormId item, int condition, int mods = 0);
         /// The condition of the copy that is on, -1 when the item is not on. Ammunition has none: it is full.
@@ -224,6 +224,13 @@ namespace FalloutScript
         void setWearSettings(WearSettings settings);
         /// Gives copies of an item with a share of its health (1 is whole); an item that does not wear out is whole
         void addWithHealth(FormId actor, FormId item, int count, double fraction);
+        ItemRecords& records() { return mRecords; }
+        /// What the host does with an item that EquipItem names and that is not worn: a character eats, drinks or takes
+        /// it, the player reads a book (0x88C830). Set before scripts run.
+        void setUseHandler(std::function<void(FormId actor, FormId item)> handler);
+        /// Uses an item that the actor carries
+        void useCarried(FormId actor, FormId item);
+        ActorState& state() { return mState; }
         /// The health of the weapon in the hands in percent, 100 for the hands
         double weaponPercent(FormId actor);
         /// What SetWeaponHealthPerc and ModWeaponHealthPerc do to the weapon in the hands (0xA20..: the executable lowers
@@ -251,10 +258,11 @@ namespace FalloutScript
         /// The rating and damage threshold of all that is worn, and of what covers the upper body. A piece that is worn
         /// below half its health gives less in New Vegas, below its whole in Fallout 3 (`Wear::armorFactor`).
         double armorRating(FormId actor);
+        /// GetArmorRating: the rating held to fMaxArmorRating when that is above 0 (FalloutNV.exe 0x8D243D-0x8D2492)
+        double cappedArmorRating(FormId actor);
         double damageThreshold(FormId actor);
-        double upperBodyRating(FormId actor);
-        /// GetArmorRatingUpperBody (NV 0x5A2CE0): 0 when no armor is worn on the upper body, 2 when it has the general
-        /// flag 0x80 or 0x08 (NV 0x514410; Fallout 3 0x4B4F80 only 0x80), else 1
+        /// GetArmorRatingUpperBody (FalloutNV.exe eval 0x5A2CE0, Fallout3.exe 0x5126F0): 0 when no armor covers the
+        /// upper body, 2 when its general flags have 0x80 or 0x08 (0x514410; Fallout 3 0x80 only, 0x4B4F80), else 1
         int upperBodyClass(FormId actor);
 
         /// Whether the weapon is out of its holster
@@ -319,6 +327,7 @@ namespace FalloutScript
         std::map<std::pair<FormId, FormId>, double> mWearRemainders;
         WearListener mWearListener;
         WearSettings mWearSettings;
+        std::function<void(FormId, FormId)> mUseHandler;
 
         ItemRecords& mRecords;
         ActorState& mState;
@@ -327,7 +336,6 @@ namespace FalloutScript
         std::function<void()> mPowerArmorRefused;
         std::function<void()> mLockRefused;
         std::function<void(FormId, int)> mItemAdded;
-        std::function<void(FormId, bool)> mWornNotice;
         std::function<FormId(FormId)> mStampOwnerOf;
         std::function<FormId()> mPlayerBase;
         std::function<std::vector<FormId>(FormId)> mBaseContainer;
@@ -341,8 +349,11 @@ namespace FalloutScript
 
     /// Gives the commands about what characters hold and wear to the interpreter: EquipItem, UnequipItem, GetEquipped,
     /// IsWeaponOut, GetWeaponAnimType, GetArmorRating and GetArmorRatingUpperBody. Those that the command table does
-    /// not have are left out. GetEquipped takes a form list when the lists are given.
-    void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr);
+    /// not have are left out.
+    /// `lists`: as for addActorCommands, so that a form list stands for its members (GetEquipped)
+    /// With values, GetArmorRating answers as the exe's DamageResist (see the handler); without, the worn armor alone
+    void addEquipmentCommands(
+        Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr, ActorValues* values = nullptr);
 }
 
 #endif

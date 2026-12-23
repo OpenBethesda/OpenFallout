@@ -153,6 +153,32 @@ namespace FalloutScript
                 for (const std::uint32_t number : change.mScripts)
                     out.u32(number);
             }
+            state.settleDeadCounts();
+            out.count(state.mDeadCounts.size());
+            for (const auto& [base, count] : state.mDeadCounts)
+            {
+                out.form(base);
+                out.i32(count);
+            }
+            // The dead whose base was not known yet are counted when it is
+            out.count(state.mDeadToCount.size());
+            for (const FormId actor : state.mDeadToCount)
+                out.form(actor);
+            // The characters whose factions a script changed, with the order of the changes (the exe's extra 0x5E is
+            // saved with the reference)
+            std::size_t changed = 0;
+            for (const auto& [id, holder] : state.mHolders)
+                changed += holder.mFactionsChanged ? 1 : 0;
+            out.count(changed);
+            for (const auto& [id, holder] : state.mHolders)
+            {
+                if (!holder.mFactionsChanged)
+                    continue;
+                out.form(id);
+                out.count(holder.mFactionOrder.size());
+                for (const FormId faction : holder.mFactionOrder)
+                    out.form(faction);
+            }
         }
 
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
@@ -251,25 +277,45 @@ namespace FalloutScript
                 if (holder && item)
                     changes.push_back({ *holder, *item, amount, std::move(scripts) });
             }
-            // (version 3 kept the owners of copies here, and one before it had none)
-            if (version == 3)
+            // (version 2 and older counted the dead that were dead at the time of the question)
+            std::map<FormId, std::int16_t> deadCounts;
+            std::vector<FormId> deadToCount;
+            if (version >= 3)
             {
-                const std::size_t owning = in.count(8);
-                for (std::size_t i = 0; i < owning; ++i)
+                const std::size_t countCount = in.count(8);
+                for (std::size_t i = 0; i < countCount; ++i)
                 {
-                    const std::optional<FormId> id = in.form();
-                    const std::size_t items = in.count(8);
-                    for (std::size_t j = 0; j < items; ++j)
+                    const std::optional<FormId> base = in.form();
+                    const std::int32_t value = in.i32();
+                    if (base)
+                        deadCounts[*base] = static_cast<std::int16_t>(value);
+                }
+                const std::size_t waiting = in.count(4);
+                for (std::size_t i = 0; i < waiting; ++i)
+                    if (const std::optional<FormId> actor = in.form())
+                        deadToCount.push_back(*actor);
+                // (an older save has no marks: its characters count as unchanged)
+                const std::size_t changed = in.count(8);
+                for (std::size_t i = 0; i < changed; ++i)
+                {
+                    const std::optional<FormId> actor = in.form();
+                    std::vector<FormId> order;
+                    const std::size_t factions = in.count(4);
+                    for (std::size_t j = 0; j < factions; ++j)
+                        if (const std::optional<FormId> faction = in.form())
+                            order.push_back(*faction);
+                    if (const auto found = actor ? holders.find(*actor) : holders.end(); found != holders.end())
                     {
-                        const std::optional<FormId> item = in.form();
-                        std::map<FormId, int> owners = readCounts(in);
-                        if (id && item && holders.contains(*id))
-                            if (ActorState::Entry* entry = ActorState::find(holders[*id], *item))
-                                for (const auto& [owner, owned] : owners)
-                                    if (owned > 0)
-                                        entry->mStacks.push_back({ ActorState::fullCondition, owner, owned, false });
+                        found->second.mFactionsChanged = true;
+                        found->second.mFactionOrder = std::move(order);
                     }
                 }
+            }
+            else
+            {
+                // An older save gets the count it answered then: its dead, by base form, counted when first asked
+                // for, since the objects made during play are not back before the references load
+                deadToCount.assign(dead.begin(), dead.end());
             }
 
             const std::lock_guard lock(state.mMutex);
@@ -291,6 +337,8 @@ namespace FalloutScript
             state.mKillingLimbs = std::move(limbs);
             state.mDeaths = std::move(deaths);
             state.mChanges = std::move(changes);
+            state.mDeadCounts = std::move(deadCounts);
+            state.mDeadToCount = std::move(deadToCount);
         }
     };
 
@@ -380,7 +428,7 @@ namespace FalloutScript
             }
         }
 
-        static void read(ActorValues& values, SaveReader& in, std::uint32_t)
+        static void read(ActorValues& values, SaveReader& in, std::uint32_t version)
         {
             std::map<std::pair<FormId, int>, ActorValues::Entry> entries;
             const std::size_t count = in.count(29);
@@ -400,6 +448,29 @@ namespace FalloutScript
             }
             const std::lock_guard lock(values.mMutex);
             values.mEntries = std::move(entries);
+            // Version 2 and older put the rads and needs that items and the hours gave into the base, and
+            // DamageActorValue lowered them with a positive damage. Now they rise with a damage that is never above
+            // nothing. The current value is kept: a positive damage goes into the base first, then what the base has
+            // over the record's goes to the damage, where food, water and RadAway take it from. Version 2 kept no mark
+            // of a base that a script set, so such a base above the record's is taken for rads or needs gained and read
+            // back as damage (GetBaseActorValue then gives the record's).
+            if (version < 3)
+                for (auto& [key, entry] : values.mEntries)
+                {
+                    if (!isLevelValue(key.second))
+                        continue;
+                    const double start = values.startOf(key.first, key.second);
+                    if (entry.mDamage > 0)
+                    {
+                        entry.mBase = entry.mBase.value_or(start) - entry.mDamage;
+                        entry.mDamage = 0;
+                    }
+                    const double excess = entry.mBase ? *entry.mBase - start : 0.0;
+                    if (excess <= 0)
+                        continue;
+                    entry.mBase.reset();
+                    entry.mDamage -= excess;
+                }
         }
     };
 
@@ -423,20 +494,34 @@ namespace FalloutScript
                 out.i32(stat);
                 out.i32(value);
             }
-            out.count(progress.mPerks.size());
+            // Version 3: the list from its head, the newest first, as the player's save writes it (0x9590F0); the
+            // order of the entries is not kept, a load builds it again from the list (0x95C0A0)
+            std::vector<std::pair<std::uint64_t, std::pair<FormId, FormId>>> listed;
             for (const auto& [key, rank] : progress.mPerks)
+            {
+                const auto place = progress.mPerkListed.find(key);
+                listed.push_back({ place != progress.mPerkListed.end() ? place->second : 0, key });
+            }
+            std::stable_sort(
+                listed.begin(), listed.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            out.count(listed.size());
+            for (const auto& [place, key] : listed)
             {
                 out.form(key.first);
                 out.form(key.second);
-                out.i32(rank);
-                const auto order = progress.mPerkOrder.find(key);
-                out.u64(order != progress.mPerkOrder.end() ? order->second : 0);
+                out.i32(progress.mPerks.at(key));
             }
-            out.u64(progress.mPerkCount);
             writeForms(out, progress.mNotes);
+            // Version 2: the team list (written always, as the player's save does at 0x95A205-0x95A297)
+            out.count(progress.mTeamPerks.size());
+            for (const auto& [perk, rank] : progress.mTeamPerks)
+            {
+                out.form(perk);
+                out.i32(rank);
+            }
         }
 
-        static void read(PlayerProgress& progress, SaveReader& in, std::uint32_t)
+        static void read(PlayerProgress& progress, SaveReader& in, std::uint32_t version)
         {
             const int experience = in.i32();
             const int karma = in.i32();
@@ -456,27 +541,44 @@ namespace FalloutScript
             }
             std::map<std::pair<FormId, FormId>, int> perks;
             std::map<std::pair<FormId, FormId>, std::uint64_t> order;
-            const std::size_t perkCount = in.count(20);
+            std::map<std::pair<FormId, FormId>, std::uint64_t> listed;
+            const std::size_t perkCount = in.count(version >= 3 ? 12 : 20);
             for (std::size_t i = 0; i < perkCount; ++i)
             {
                 const std::optional<FormId> owner = in.form();
                 const std::optional<FormId> perk = in.form();
                 const int rank = in.i32();
-                const std::uint64_t place = in.u64();
+                // Each record is pushed to the front (0x95A3B0, 0x95B08A), so the list comes back the other way round,
+                // and its entries go in from the new head (0x95C0A0 walks 0x95C49F-0x95C4EB)
+                const std::uint64_t place = version >= 3 ? perkCount - i : in.u64();
                 if (owner && perk)
                 {
                     perks[{ *owner, *perk }] = rank;
                     order[{ *owner, *perk }] = place;
+                    listed[{ *owner, *perk }] = version >= 3 ? i + 1 : place;
                 }
             }
-            const std::uint64_t counted = in.u64();
+            const std::uint64_t counted = version >= 3 ? perkCount : in.u64();
             std::set<FormId> notes = readForms(in);
+            // A perk that is no longer there is dropped (0x95BD2A-0x95BE2A)
+            std::vector<std::pair<FormId, int>> team;
+            if (version >= 2)
+            {
+                const std::size_t teamCount = in.count(8);
+                for (std::size_t i = 0; i < teamCount; ++i)
+                {
+                    const std::optional<FormId> perk = in.form();
+                    const int rank = in.i32();
+                    if (perk) // pushed to the front, as the own list
+                        team.emplace(team.begin(), *perk, rank);
+                }
+            }
 
             const std::lock_guard lock(progress.mMutex);
             progress.mExperience = experience;
             progress.mKarma = karma;
             progress.mAwardedLevel = awarded;
-            progress.mLevel = std::max(awarded, 1);
+            progress.mLevel = version >= 3 ? awarded : std::max(awarded, 1); // SetLevel has no limits (0x8D5300)
             progress.mSkillPoints = skillPoints;
             progress.mPerkPoints = perkPoints;
             progress.mPerkLevels = std::move(perkLevels);
@@ -484,7 +586,9 @@ namespace FalloutScript
             progress.mPerks = std::move(perks);
             progress.mPerkOrder = std::move(order);
             progress.mPerkCount = counted;
+            progress.mPerkListed = std::move(listed);
             progress.mNotes = std::move(notes);
+            progress.mTeamPerks = std::move(team);
         }
     };
 
@@ -1037,7 +1141,8 @@ namespace FalloutScript
                     }
                 }
             }
-            std::map<FormId, std::pair<int, std::map<FormId, int>>> conditions; // the weapon's condition with mods over it
+            std::map<FormId, std::pair<int, std::map<FormId, int>>>
+                conditions; // the weapon's condition with mods over it
             const std::size_t actors = in.count(8);
             for (std::size_t i = 0; i < actors; ++i)
             {

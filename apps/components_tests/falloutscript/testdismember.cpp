@@ -520,6 +520,8 @@ namespace
         state.markGone(0, leftArm, false);
         EXPECT_FALSE(state.isGone(raider, 15));
         EXPECT_FALSE(state.isGone(raider, -1));
+        // the shift takes the low five bits of the number (0x4303F6): 32 more is the same limb
+        EXPECT_TRUE(state.isGone(raider, leftArm + 32));
         EXPECT_EQ(state.mask(raider), (1 << leftArm) | (1 << head));
         EXPECT_THAT(state.actors(), ElementsAre(raider));
         state.forget(raider);
@@ -530,6 +532,27 @@ namespace
         state.markGone(raider, head, false);
         state.clear();
         EXPECT_TRUE(state.actors().empty());
+    }
+
+    TEST(FalloutScriptDismemberTest, a_resurrection_takes_the_limbs_the_cause_and_the_stage_but_not_the_killer_or_hour)
+    {
+        // FalloutNV.exe 0x89F7C9-0x89F7FB: the extra 0x5F goes (limbs, burst limbs, cause); [actor+0xC0] and the
+        // process's death hour stay; a stage that is not 0 goes to 0
+        FalloutScript::Dismemberment state;
+        EXPECT_FALSE(state.resurrect(raider));
+        state.markGone(raider, head, true);
+        state.recordDeath(raider, 3, 0x00000014);
+        state.setDeathHour(raider, 12);
+        state.setCriticalStage(raider, 2);
+        EXPECT_TRUE(state.resurrect(raider));
+        EXPECT_EQ(state.mask(raider), 0);
+        EXPECT_EQ(state.exploded(raider), 0);
+        EXPECT_EQ(state.cause(raider), FalloutScript::DeathCause::none);
+        EXPECT_EQ(state.criticalStage(raider), 0);
+        EXPECT_EQ(state.killer(raider), 0u);
+        EXPECT_EQ(state.deathHour(raider), 12);
+        // already at stage 0: the stage is not set again
+        EXPECT_FALSE(state.resurrect(raider));
     }
 
     TEST(FalloutScriptDismemberTest, the_state_keeps_what_killed_who_and_when)
@@ -630,7 +653,10 @@ namespace
         run.mState.markGone(raider, leftArm, false);
         EXPECT_EQ(run.call(OpIsLimbGone, raider, { double(leftArm) }), 1.0);
         EXPECT_EQ(run.call(OpIsLimbGone, raider, { double(rightArm) }), 0.0);
-        EXPECT_EQ(run.call(OpIsLimbGone, raider, { 99 }), 0.0);
+        // no range check: the shift takes the low five bits (0x4303F6), so 96 more is the same limb and the bits above
+        // the 15 limbs are clear
+        EXPECT_EQ(run.call(OpIsLimbGone, raider, { double(leftArm + 96) }), 1.0);
+        EXPECT_EQ(run.call(OpIsLimbGone, raider, { 31 }), 0.0);
         EXPECT_EQ(run.call(OpIsLimbGone, raider, { -3 }), 0.0);
         run.mState.markGone(crate, leftArm, false);
         EXPECT_EQ(run.call(OpIsLimbGone, crate, { double(leftArm) }), 0.0);

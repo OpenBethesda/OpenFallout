@@ -16,6 +16,7 @@
 #include "interpreter.hpp"
 #include "playerprogress.hpp"
 #include "savestate.hpp"
+#include "teammatebarks.hpp"
 #include "vanillacommands.hpp"
 
 namespace FalloutScript
@@ -117,7 +118,7 @@ namespace FalloutScript
         float mWalkSpeed = 0.f;
         /// What the bone of the spine ("Bip01 Spine") says about how the character lies: the entries [2][1] and [2][2]
         /// of its world rotation, the up part of its Y and of its Z axis (IsFacingUp and IsLeftUp ask whether they are
-        /// above 0). A character that has no such bone has NaN for both (NV 0x5A078B answers 1 for it).
+        /// above 0). A host that finds no such bone gives NaN, which the commands answer with 1.
         float mSpineYUp = 0.f;
         float mSpineZUp = 0.f;
         /// A group of isPowerActionGroup plays in its weapon slot (a power attack, Counter or stomp)
@@ -147,6 +148,9 @@ namespace FalloutScript
     public:
         /// Forgets everything, as for a new game
         void clear();
+
+        /// What the player's teammates call out
+        TeammateBarks& barks() { return mBarks; }
 
         /// The overrides of an actor (none: all off). Setting the last override off forgets the actor.
         ActorOverride overrideOf(FormId actor) const;
@@ -192,7 +196,13 @@ namespace FalloutScript
         std::vector<FormId> active() const;
         std::size_t activeCount() const;
 
+        /// DisableAllActors queues the actors (FalloutNV.exe 0x5AA500 into the list 0x11CACE8) and the frame disables
+        /// them later (0x5AA720, called every frame from 0x870617): what was queued, taken out of the queue
+        void queueDisable(FormId actor);
+        std::vector<FormId> takeDisableQueue();
+
     private:
+        TeammateBarks mBarks;
         /// Sets one flag of the overrides of the actor, holding the lock for all of it
         void editOverride(FormId actor, bool ActorOverride::*flag, bool on);
 
@@ -202,6 +212,7 @@ namespace FalloutScript
         std::map<FormId, FormId> mCannibal; // the actor and the one it is done to
         std::map<FormId, FormId> mSandman;
         bool mNoAvoidance = false;
+        std::vector<FormId> mDisableQueue;
     };
 
     /// The section of a saved game that holds the overrides

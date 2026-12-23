@@ -177,6 +177,11 @@ namespace FalloutScript
         /// of a line of dialogue or of a quest stage). Its one block then covers all the statements.
         bool isResult() const { return mIsResult; }
 
+        /// The script had an expression error and does not run again (FalloutNV.exe zeroes the size of its data,
+        /// 0x5E1A2B, and runs no script without one, 0x5AC1F9). For as long as the script is kept.
+        void disable() const { mDisabled = true; }
+        bool disabled() const { return mDisabled; }
+
     private:
         ESM4::ScriptCode::Program mProgram;
         std::vector<std::uint8_t> mCode;
@@ -190,6 +195,7 @@ namespace FalloutScript
         bool mIsResult = false;
         ScriptProblem mProblem = ScriptProblem::None;
         std::string mStructureProblem;
+        mutable bool mDisabled = false;
 
         bool matchStructure();
     };

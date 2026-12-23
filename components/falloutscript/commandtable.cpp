@@ -169,10 +169,12 @@ namespace FalloutScript
             std::uint32_t tableNumber = 0;
             std::uint32_t opcode = 0;
             std::uint32_t needsParent = 0;
+            std::uint32_t evaluate = 0;
             const bool readable = fields.size() >= 7 && parseNumber(fields[0], tableNumber)
                 && parseNumber(fields[1], opcode) && opcode <= 0xFFFF && !fields[2].empty()
                 && parseNumber(fields[4], needsParent) && parseParameterTypes(fields[5], info.mParameters)
-                && parseNumber(fields[6], info.mFlags) && (fields.size() == 7 || parseNumber(fields[7], info.mParse));
+                && parseNumber(fields[6], info.mFlags) && (fields.size() == 7 || parseNumber(fields[7], info.mParse))
+                && (fields.size() <= 8 || parseNumber(fields[8], evaluate));
             if (!readable)
             {
                 result.mProblems.push_back("line " + std::to_string(number) + " is not a command");
@@ -187,6 +189,9 @@ namespace FalloutScript
             info.mName = fields[2];
             info.mShortName = fields[3];
             info.mNeedsReference = needsParent != 0;
+            // A table without the eval column says nothing of conditions, so the command keeps the default
+            if (fields.size() > 8)
+                info.mCondition = evaluate != 0;
             table.add(std::move(info));
             ++result.mCommands;
         }

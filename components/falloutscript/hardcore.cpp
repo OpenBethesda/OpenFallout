@@ -126,8 +126,9 @@ namespace FalloutScript
                         points = 0;
                 }
             }
+            // 0x969C30: actor vfunc 0x3B0, the damage of the value (mode 1), never its base
             if (points > 0)
-                mValues.addBase(player, actorValueOf(need), points, 0.0);
+                mValues.damage(player, actorValueOf(need), points);
             chooseStage(player, need);
         }
     }
@@ -136,9 +137,10 @@ namespace FalloutScript
     {
         if (player == 0)
             return;
+        // 0x94E0FC-0x94E13A: -min(current, fHCSleepRestorationMod) on the modifier that stays (actor vfunc 0x3A4, the
+        // list of ModActorValue), with no guard: a level below none comes back up to it
         const double reduced = std::min(mValues.current(player, actorValueOf(Sleep)), amount);
-        if (reduced > 0)
-            mValues.addBase(player, actorValueOf(Sleep), -reduced, 0.0);
+        mValues.modify(player, actorValueOf(Sleep), -reduced);
         chooseStage(player, Sleep);
     }
 
@@ -149,9 +151,9 @@ namespace FalloutScript
             {
                 // The level is known before it goes, so that the stage it leaves is told
                 chooseStage(player, need);
+                // 0x969EE7-0x969F7E: -current on the modifier that stays (actor vfunc 0x3A4); the damage is kept
                 const double level = mValues.current(player, actorValueOf(need));
-                if (level != 0)
-                    mValues.addBase(player, actorValueOf(need), -level, 0.0);
+                mValues.modify(player, actorValueOf(need), -level);
                 chooseStage(player, need);
             }
         clear();

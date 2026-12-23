@@ -30,7 +30,10 @@ namespace FalloutScript
                 return;
             found = mLists.emplace(list, std::move(entries)).first;
         }
-        found->second.push_back(form);
+        // A form already there is left; a new one goes first (0x590010: 0x590035, then 0x5AE3D0 at the head)
+        std::vector<FormId>& entries = found->second;
+        if (std::find(entries.begin(), entries.end(), form) == entries.end())
+            entries.insert(entries.begin(), form);
     }
 
     bool FormLists::contains(FormId list, FormId form)

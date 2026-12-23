@@ -35,6 +35,7 @@ namespace OFMechanics
         PlayerCharacter* getPlayerCharacter() override;
         int countHighActors() const override;
         std::vector<OFWorld::Ptr> highActors() const override { return mProcessLists.highActors(); }
+        ProcessLevel renewProcess(const ESM::RefNum& actor, const OFWorld::Ptr& ptr) override;
 
         bool isRunning(const OFWorld::Ptr& ptr) override;
         bool isSneaking(const OFWorld::Ptr& ptr) override;

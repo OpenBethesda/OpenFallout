@@ -24,8 +24,8 @@ namespace FalloutScript
 
     /// The items and factions that scripts gave or took, who is dead and who killed them, and the deaths and item
     /// changes that the game has not raised the events of yet. Version 2 keeps the weapon of each death that is
-    /// waiting, version 3 the owners of copies (ActorState::stampOwner), version 4 the
-    /// list of changes to what the base container lists, with its stacks, in place of the counts and the owners.
+    /// waiting, version 3 the dead counts and the characters whose factions a script changed, version 4 the list
+    /// of changes to what the base container lists, with its stacks, in place of the counts.
     constexpr std::uint32_t actorsSectionVersion = 4;
     void writeActors(ActorState& state, SaveWriter& out);
     void readActors(ActorState& state, SaveReader& in, std::uint32_t version);
@@ -46,12 +46,14 @@ namespace FalloutScript
 
     /// The base, the modifier and the damage of every actor value that scripts or rules changed
     /// 2: the player's skills follow the SPECIAL (no base), the points of the level-ups are the permanent modifier
-    constexpr std::uint32_t actorValuesSectionVersion = 2;
+    /// 3: the rads and needs are damage, not base
+    constexpr std::uint32_t actorValuesSectionVersion = 3;
     void writeActorValues(ActorValues& values, SaveWriter& out);
     void readActorValues(ActorValues& values, SaveReader& in, std::uint32_t version);
 
     /// Experience, karma, level-up points, the perks and notes of the characters, and the statistics
-    constexpr std::uint32_t progressSectionVersion = 1;
+    /// 2: the player's team perk list; 3: the perk list in the game's order, newest first
+    constexpr std::uint32_t progressSectionVersion = 3;
     void writeProgress(PlayerProgress& progress, SaveWriter& out);
     void readProgress(PlayerProgress& progress, SaveReader& in, std::uint32_t version);
 
@@ -61,8 +63,8 @@ namespace FalloutScript
     void writePerks(PerkEngine& perks, ActorValues& values, SaveWriter& out);
     void readPerks(PerkEngine& perks, ActorValues& values, SaveReader& in, std::uint32_t version);
 
-    /// The effects of chems and food that are running, and the addictions. Version 2 holds the item or spell and the magic
-    /// effect that each running effect comes from.
+    /// The effects of chems and food that are running, and the addictions. Version 2 holds the item or spell and the
+    /// magic effect that each running effect comes from.
     constexpr std::uint32_t itemUseSectionVersion = 2;
     void writeItemUse(ItemUse& use, SaveWriter& out);
     void readItemUse(ItemUse& use, SaveReader& in, std::uint32_t version);

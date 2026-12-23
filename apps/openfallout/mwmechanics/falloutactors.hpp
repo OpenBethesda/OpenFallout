@@ -65,6 +65,8 @@ namespace OFMechanics
         /// the usual distance). Whatever the packages say, until stopFollowing.
         void follow(const OFWorld::Ptr& ptr, const OFWorld::Ptr& target, float distance);
         void stopFollowing(const OFWorld::Ptr& ptr);
+        /// Forgets the follow command that outlives the cell (ResurrectActor: it went with the old process)
+        void forgetCommand(const ESM::RefNum& actor) { mCommands.erase(actor); }
 
         /// StartConversation (NV 0x8B2170): the speaker walks up to the target (empty for the player) and talks of
         /// `topic` (0 for the greeting); a target that is a character waits for it, and faces the speaker when

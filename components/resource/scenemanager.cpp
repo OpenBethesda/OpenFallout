@@ -46,6 +46,7 @@
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/loddebug.hpp>
+#include <components/sceneutil/nifbound.hpp>
 #include <components/sceneutil/optimizer.hpp>
 #include <components/sceneutil/riggeometryosgaextension.hpp>
 #include <components/sceneutil/smoothnormals.hpp>
@@ -1101,7 +1102,10 @@ namespace Resource
                     options &= ~static_cast<unsigned int>(SceneUtil::Optimizer::MERGE_GEOMETRY
                         | SceneUtil::Optimizer::REMOVE_REDUNDANT_NODES
                         | SceneUtil::Optimizer::FLATTEN_STATIC_TRANSFORMS);
+                // The world bound of the exe merges the file's tree, which the optimizer changes
+                SceneUtil::NifBoundRecording bounds(*loaded);
                 optimizer.optimize(loaded, options);
+                bounds.store(*loaded);
             }
             else
                 shareState(loaded);

@@ -164,9 +164,19 @@ namespace FalloutScript
                 out.form(reference);
                 out.boolean(open);
             }
+            // Version 2: the parents flagged as waiting on delayed children (change flag 0x4000000); the sums are not
+            // saved (0x42DBB4 starts them over)
+            std::vector<FormId> flagged;
+            for (const auto& [reference, delay] : states.mDelays)
+                if (delay.mFlagged)
+                    flagged.push_back(reference);
+            std::sort(flagged.begin(), flagged.end());
+            out.count(flagged.size());
+            for (const FormId reference : flagged)
+                out.form(reference);
         }
 
-        static void read(OpenStates& states, SaveReader& in, std::uint32_t)
+        static void read(OpenStates& states, SaveReader& in, std::uint32_t version)
         {
             std::vector<std::pair<FormId, bool>> all;
             const std::size_t count = in.count(5);
@@ -177,10 +187,23 @@ namespace FalloutScript
                 if (reference)
                     all.emplace_back(*reference, open);
             }
+            std::vector<FormId> flagged;
+            if (version >= 2)
+            {
+                const std::size_t flaggedCount = in.count(4);
+                for (std::size_t i = 0; i < flaggedCount; ++i)
+                    if (const std::optional<FormId> reference = in.form())
+                        flagged.push_back(*reference);
+            }
             const std::lock_guard lock(states.mMutex);
             states.mOpen.clear();
             for (const auto& [reference, open] : all)
                 states.mOpen[reference] = open;
+            // The queues are the cells' runtime data: they are made again as the references are loaded
+            states.mDelays.clear();
+            states.mQueues.clear();
+            for (const FormId reference : flagged)
+                states.mDelays[reference].mFlagged = true;
         }
     };
 

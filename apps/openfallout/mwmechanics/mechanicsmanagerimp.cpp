@@ -39,6 +39,16 @@ namespace OFMechanics
         mFalloutActors.remove(ptr);
     }
 
+    ProcessLevel MechanicsManager::renewProcess(const ESM::RefNum& actor, const OFWorld::Ptr& ptr)
+    {
+        mFalloutActors.forgetCommand(actor);
+        if (ptr.isEmpty())
+            return ProcessLevel::None;
+        // Out of the lists and in again: a new actor, process, mind and body, and nothing of the old ones goes over
+        OFBase::Environment::get().getWorld()->rebuildObject(ptr);
+        return mProcessLists.levelOf(ptr);
+    }
+
     void MechanicsManager::updateCell(const OFWorld::Ptr& old, const OFWorld::Ptr& ptr)
     {
         mProcessLists.updatePtr(old, ptr);

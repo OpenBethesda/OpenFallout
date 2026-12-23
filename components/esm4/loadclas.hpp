@@ -56,7 +56,8 @@ namespace ESM4
         Data mData;
         /// The flags of DATA in Fallout 3 and New Vegas (1 playable, 2 guard); 0 when the record has none
         std::uint32_t mFo3Flags = 0;
-        /// The four tag skills of DATA in Fallout 3 and New Vegas (actor values, -1 for none)
+        /// The four tag skills of DATA (actor value numbers, -1 for none): FalloutNV.exe 0x5F6930 keeps them at
+        /// +0x44 of the class; the old 24-byte DATA has the first three only
         std::array<std::int32_t, 4> mTagSkills{ -1, -1, -1, -1 };
 
         void load(ESM4::Reader& reader);

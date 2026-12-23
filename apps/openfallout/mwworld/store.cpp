@@ -12,6 +12,7 @@
 #include <components/esm4/loadaloc.hpp>
 #include <components/esm4/loadaspc.hpp>
 #include <components/esm4/loadclas.hpp>
+#include <components/esm4/loadcobj.hpp>
 #include <components/esm4/loaddehy.hpp>
 #include <components/esm4/loadeczn.hpp>
 #include <components/esm4/loadhung.hpp>
@@ -1199,6 +1200,7 @@ template class OFWorld::TypedDynamicStore<ESM4::Cell>;
 template class OFWorld::TypedDynamicStore<ESM4::Climate>;
 template class OFWorld::TypedDynamicStore<ESM4::GlobalVariable>;
 template class OFWorld::TypedDynamicStore<ESM4::Clothing>;
+template class OFWorld::TypedDynamicStore<ESM4::ConstructibleObject>;
 template class OFWorld::TypedDynamicStore<ESM4::CombatStyle>;
 template class OFWorld::TypedDynamicStore<ESM4::Container>;
 template class OFWorld::TypedDynamicStore<ESM4::Creature>;

@@ -932,6 +932,8 @@ namespace OFWorld
 
         if (currCell != newCell)
         {
+            if (currCell != nullptr)
+                OFBase::Environment::get().getFalloutScripts()->leavesCell(ptr);
             if (isPlayer)
             {
                 if (!newCell->isExterior())

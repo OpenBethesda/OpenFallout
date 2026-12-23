@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <utility>
 
 #include "arguments.hpp"
 
@@ -113,8 +114,8 @@ namespace FalloutScript
 
     bool spineYAboveGround(float value)
     {
-        // NaN is a body with no spine bone, which NV 0x5A078B answers 1 for
-        return std::isnan(value) || value > 0.f;
+        // No spine bone (NaN) answers 1: the eval sets 1 when the node is not found (0x5A078B -> 0x5A07A2)
+        return !(value <= 0.f);
     }
 
     int procedureStageCount(int packageType)
@@ -134,12 +135,28 @@ namespace FalloutScript
 
     void ActorStatus::clear()
     {
+        mBarks.clear();
         const std::lock_guard lock(mMutex);
         mOverrides.clear();
         mActivity.clear();
         mCannibal.clear();
         mSandman.clear();
         mNoAvoidance = false;
+        mDisableQueue.clear();
+    }
+
+    void ActorStatus::queueDisable(FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        // 0x5AA6D0: one that is queued already is not added again
+        if (actor != 0 && std::find(mDisableQueue.begin(), mDisableQueue.end(), actor) == mDisableQueue.end())
+            mDisableQueue.push_back(actor);
+    }
+
+    std::vector<FormId> ActorStatus::takeDisableQueue()
+    {
+        const std::lock_guard lock(mMutex);
+        return std::exchange(mDisableQueue, {});
     }
 
     ActorOverride ActorStatus::overrideOf(FormId actor) const
@@ -495,19 +512,24 @@ namespace FalloutScript
 
         // The two flags that make the actor run or sneak whatever its AI would have it do (the bytes at +0x124 and
         // +0x125 of the actor, FalloutNV.exe 0x5CE7B0 and 0x5CE910; the getters read them back)
+        // Both answer 1 for an actor (0x5CE7E0, 0x5CE940)
         interpreter.setHandler("SetForceRun", [&status, &world](CallContext& call) {
-            if (const FormId actor = actorOf(call, world); actor != 0)
-                status.setForceRun(actor, intArgument(call, 0) != 0);
-            return 0.0;
+            const FormId actor = actorOf(call, world);
+            if (actor == 0)
+                return 0.0;
+            status.setForceRun(actor, intArgument(call, 0) != 0);
+            return 1.0;
         });
         interpreter.setHandler("GetForceRun", [&status, &world](CallContext& call) {
             const FormId actor = actorOf(call, world);
             return actor != 0 && status.overrideOf(actor).mForceRun ? 1.0 : 0.0;
         });
         interpreter.setHandler("SetForceSneak", [&status, &world](CallContext& call) {
-            if (const FormId actor = actorOf(call, world); actor != 0)
-                status.setForceSneak(actor, intArgument(call, 0) != 0);
-            return 0.0;
+            const FormId actor = actorOf(call, world);
+            if (actor == 0)
+                return 0.0;
+            status.setForceSneak(actor, intArgument(call, 0) != 0);
+            return 1.0;
         });
         interpreter.setHandler("GetForceSneak", [&status, &world](CallContext& call) {
             const FormId actor = actorOf(call, world);
@@ -597,17 +619,25 @@ namespace FalloutScript
                 : 0.0;
         });
 
-        // The player: AdvancePCLevel gives it the next level (FalloutNV.exe 0x5CE9F0 adds one to the level number of the
-        // player); ModPCAttribute changes one of its SPECIAL values, and only those (the check of 0x5D1260: the numbers 5
-        // to 11), by a whole number (0x5D11B0)
+        // The player: AdvancePCLevel gives it the next level (FalloutNV.exe 0x5CE9F0 adds one to the level number of
+        // the player and leaves the experience; 0x706270 then refreshes an open menu); ModPCAttribute changes one of
+        // its SPECIAL values, and only those (the check of 0x5D1260: the numbers 5 to 11), by a whole number (0x5D11B0)
         interpreter.setHandler("AdvancePCLevel", [&progress](CallContext&) {
-            progress.setLevel(progress.level() + 1);
+            progress.advanceLevel();
             return 0.0;
         });
+        // The new base is the whole part of the base plus the amount, as an integer and with no floor (0x880370 floors
+        // the base, 0x5D1234 adds, 0x93A7C0 stores it)
         interpreter.setHandler("ModPCAttribute", [&values](CallContext& call) {
             const int value = intArgument(call, 0);
+            const FormId player = call.mHost.player();
             if (value >= ActorValue::strength && value <= ActorValue::luck)
-                values.addBase(call.mHost.player(), value, intArgument(call, 1), 0.0);
+            {
+                // The exe's 32-bit add wraps
+                const auto base = static_cast<std::uint32_t>(static_cast<int>(std::floor(values.base(player, value))));
+                const auto sum = static_cast<std::int32_t>(base + static_cast<std::uint32_t>(intArgument(call, 1)));
+                values.setBase(player, value, static_cast<double>(sum));
+            }
             return 0.0;
         });
         // The race of the character is one that the player can be (the flag of its record, 0x59F610, for a character: a
