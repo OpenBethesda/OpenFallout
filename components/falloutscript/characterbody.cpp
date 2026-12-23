@@ -55,10 +55,12 @@ namespace FalloutScript::CharacterBody
             result.mHull.push_back({ cx, cy, 2 * hz });
             result.mHalfWidth = r0;
             result.mHalfLength = r0;
-            result.mStepHeight = low;
+            result.mFoot = foot;
+            result.mMaxEdge = foot * 4 / 3;
             return result;
         }
 
+        result.mFoot = footHeight * scale;
         const bool alongY = hx <= hy;
         const double side = alongY ? hx : hy;
         const double r = std::min(side, hz);
@@ -73,7 +75,7 @@ namespace FalloutScript::CharacterBody
             result.mKind = Kind::Lying;
             result.mCapsules.push_back({ shifted(a, 0, 0, r), shifted(b, 0, 0, r), r });
             result.mHeight = 2 * r;
-            result.mStepHeight = r;
+            result.mMaxEdge = std::max(result.mFoot, r) + result.mFoot / 3;
         }
         else
         {
@@ -85,8 +87,8 @@ namespace FalloutScript::CharacterBody
             result.mCapsules.push_back({ shifted(a, 0, -8, d + 1), shifted(a, 0, -8, d - 1), legs });
             result.mCapsules.push_back({ shifted(b, 0, 8, d + 1), shifted(b, 0, 8, d - 1), legs });
             result.mHeight = 2 * m;
-            // the legs touch the ground: the middle of their lower balls
-            result.mStepHeight = legs;
+            // (the upper end of a leg is the one nearest to a contact over its middle)
+            result.mMaxEdge = std::max(result.mFoot, d + 1) + result.mFoot / 3;
         }
         double halfWidth = 0;
         double halfLength = 0;

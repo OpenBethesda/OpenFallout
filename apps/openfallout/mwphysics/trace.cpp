@@ -94,6 +94,8 @@ namespace OFPhysics
             mEndPos = (end - start) * mFraction + start;
             mHitPoint = Misc::Convert::toOsg(traceCallback.m_hitPointWorld);
             mHitObject = traceCallback.m_hitCollisionObject;
+            mShapePart = traceCallback.mShapePart;
+            mTriangle = traceCallback.mTriangle;
         }
         else
         {
@@ -109,6 +111,8 @@ namespace OFPhysics
                     mEndPos = (end - start) * mFraction + start;
                     mHitPoint = Misc::Convert::toOsg(newTraceCallback.m_hitPointWorld);
                     mHitObject = newTraceCallback.m_hitCollisionObject;
+                    mShapePart = newTraceCallback.mShapePart;
+                    mTriangle = newTraceCallback.mTriangle;
                     return;
                 }
             }
@@ -131,12 +135,18 @@ namespace OFPhysics
             mFraction = static_cast<float>(traceCallback.m_closestHitFraction);
             mPlaneNormal = Misc::Convert::toOsg(traceCallback.m_hitNormalWorld);
             mEndPos = (end - start) * mFraction + start;
+            mHitPoint = Misc::Convert::toOsg(traceCallback.m_hitPointWorld);
+            mHitObject = traceCallback.m_hitCollisionObject;
+            mShapePart = traceCallback.mShapePart;
+            mTriangle = traceCallback.mTriangle;
         }
         else
         {
             mEndPos = end;
             mPlaneNormal = osg::Vec3f(0.0f, 0.0f, 1.0f);
             mFraction = 1.0f;
+            mHitPoint = end;
+            mHitObject = nullptr;
         }
     }
 

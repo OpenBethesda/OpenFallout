@@ -52,13 +52,12 @@ namespace FalloutScript::CharacterBody
         /// Half the width across (x) and along (y), from the middle of the shape
         double mHalfWidth = 0;
         double mHalfLength = 0;
-        /// How high an edge the body walks up: the height of the lowest point where its side is upright (the low ring
-        /// of the hull, the middle of the lowest ball of a capsule). Below it the shape slopes, and the character
-        /// proxy slides up whatever it touches there: FalloutNV.exe leaves the proxy's slope limit at its default of
-        /// 90 degrees (hkpCharacterProxyCinfo +0x64 = pi/2 at 0xC6CE69, not set again at 0xC6DA62), and its 47
-        /// degrees only decide whether a surface holds the character up (the support test 0xC739B8 against the
-        /// cosine at controller +0x430, set at 0xC742B1). The exe has no step setting.
-        double mStepHeight = 0;
+        /// The foot: 31 units, or three quarters of the radius of an upright body when that is more (controller +0x470,
+        /// 0xC73F2B and 0xC72410). An edge is judged at this height (isEdge in mwphysics/edge.hpp)
+        double mFoot = 0;
+        /// The highest contact that can be an edge to walk up: a third of the foot over the foot (0xC6EECF), or over
+        /// the middle of the lowest ball of a lying body when that is higher (0xC6EF05)
+        double mMaxEdge = 0;
     };
 
     /// The body from the bound of the skeleton and the scale of the character (the scale of the reference times the

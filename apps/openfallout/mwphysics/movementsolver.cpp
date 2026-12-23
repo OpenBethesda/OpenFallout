@@ -10,6 +10,7 @@
 #include "collisiontype.hpp"
 #include "constants.hpp"
 #include "contacttestwrapper.h"
+#include "edge.hpp"
 #include "object.hpp"
 #include "physicssystem.hpp"
 #include "projectile.hpp"
@@ -97,7 +98,7 @@ namespace OFPhysics
 
         // (OpenMW's second, thin ray for Morrowind's broken door destinations is gone: the body is put on what its
         // shape finds)
-        actor->setOnSlope(!isWalkableSlope(tracer.mPlaneNormal));
+        actor->setOnSlope(!holdsUp(tracer, actor->getFoot()));
 
         return tracer.mEndPos - offset + osg::Vec3f(0.f, 0.f, sGroundOffset);
     }
@@ -171,8 +172,7 @@ namespace OFPhysics
                 velocity = velocity + actor.mInertia;
         }
 
-        // Each body walks up the edges its own shape slides up (CharacterBody::Body::mStepHeight)
-        Stepper stepper(collisionWorld, actor.mCollisionObject, actor.mStepHeight);
+        Stepper stepper(collisionWorld, actor.mCollisionObject, actor.mFoot);
         osg::Vec3f origVelocity = velocity;
         osg::Vec3f newPosition = actor.mPosition;
         /*
@@ -229,13 +229,12 @@ namespace OFPhysics
                 && ((actor.mIsOnGround && !actor.mIsOnSlope) || isWalkableSlope(tracer.mPlaneNormal));
 
             // We hit something. Check if we can step up.
-            float hitHeight = tracer.mHitPoint.z() - tracer.mEndPos.z() + actor.mHalfExtentsZ;
             bool usedStepLogic = false;
             if (isActor(tracer.mHitObject))
                 actor.mTouchedActor = true;
             else
             {
-                if (hitHeight < actor.mStepHeight)
+                if (holdsUp(tracer, actor.mFoot))
                 {
                     // Try to step up onto it.
                     // NOTE: this modifies newPosition and velocity on its own if successful
@@ -377,7 +376,7 @@ namespace OFPhysics
                 if (!isActor(tracer.mHitObject))
                 {
                     isOnGround = true;
-                    isOnSlope = !isWalkableSlope(tracer.mPlaneNormal);
+                    isOnSlope = !holdsUp(tracer, actor.mFoot);
                     actor.mStandingOn = tracer.mHitObject;
 
                     if (actor.mStandingOn->getBroadphaseHandle()->m_collisionFilterGroup == CollisionType_Water)

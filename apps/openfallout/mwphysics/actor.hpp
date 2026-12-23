@@ -5,6 +5,7 @@
 #include <mutex>
 #include <vector>
 
+#include "edge.hpp"
 #include "ptrholder.hpp"
 
 #include <components/detournavigator/collisionshapetype.hpp>
@@ -97,8 +98,8 @@ namespace OFPhysics
          */
         osg::Vec3f getOriginalHalfExtents() const;
 
-        /// How high an edge the body walks up, in units (CharacterBody::Body::mStepHeight)
-        float getStepHeight() const { return mStepHeight; }
+        /// What an edge to walk up is judged by
+        const Foot& getFoot() const { return mFoot; }
 
         /**
          * Returns the position of the collision body
@@ -198,7 +199,7 @@ namespace OFPhysics
 
         CharacterShape mCharacterShape;
         float mBuiltScale = 0.f;
-        float mStepHeight = 0.f;
+        Foot mFoot;
         float mBodyRadius = 0.f;
         bool mLying = false;
         std::unique_ptr<btCollisionShape> mShape;

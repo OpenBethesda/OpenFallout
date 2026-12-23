@@ -3,29 +3,24 @@
 #include <BulletCollision/CollisionDispatch/btCollisionObject.h>
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 
-#include <components/misc/constants.hpp>
-
 #include "collisiontype.hpp"
 #include "constants.hpp"
 #include "movementsolver.hpp"
 
 namespace OFPhysics
 {
-    static bool canStepDown(const ActorTracer& stepper)
+    static bool canStepDown(const ActorTracer& stepper, const Foot& foot)
     {
-        if (!stepper.mHitObject)
-            return false;
-        static const float sMaxSlopeCos = std::cos(osg::DegreesToRadians(Constants::sMaxSlope));
-        if (stepper.mPlaneNormal.z() <= sMaxSlopeCos)
+        if (!stepper.mHitObject || !holdsUp(stepper, foot))
             return false;
 
         return stepper.mHitObject->getBroadphaseHandle()->m_collisionFilterGroup != CollisionType_Actor;
     }
 
-    Stepper::Stepper(const btCollisionWorld* colWorld, const btCollisionObject* colObj, float stepHeight)
+    Stepper::Stepper(const btCollisionWorld* colWorld, const btCollisionObject* colObj, const Foot& foot)
         : mColWorld(colWorld)
         , mColObj(colObj)
-        , mStepHeight(stepHeight)
+        , mFoot(foot)
     {
     }
 
@@ -39,13 +34,13 @@ namespace OFPhysics
         // ground. This algorithm has a couple of minor problems, but they don't cause problems for sane geometry, and
         // just prevent stepping on insane geometry.
 
-        mUpStepper.doTrace(mColObj, position, position + osg::Vec3f(0.0f, 0.0f, mStepHeight), mColWorld, onGround);
+        mUpStepper.doTrace(mColObj, position, position + osg::Vec3f(0.0f, 0.0f, mFoot.mMaxEdge), mColWorld, onGround);
 
         float upDistance = 0;
         if (!mUpStepper.mHitObject)
-            upDistance = mStepHeight;
-        else if (mUpStepper.mFraction * mStepHeight > sCollisionMargin)
-            upDistance = mUpStepper.mFraction * mStepHeight - sCollisionMargin;
+            upDistance = mFoot.mMaxEdge;
+        else if (mUpStepper.mFraction * mFoot.mMaxEdge > sCollisionMargin)
+            upDistance = mUpStepper.mFraction * mFoot.mMaxEdge - sCollisionMargin;
         else
         {
             return false;
@@ -90,8 +85,8 @@ namespace OFPhysics
         mDownStepper.doTrace(
             mColObj, tracerDest, tracerDest + osg::Vec3f(0.0f, 0.0f, -downStepSize), mColWorld, onGround);
 
-        // can't step down onto air, non-walkable-slopes, or actors
-        if (!canStepDown(mDownStepper))
+        // can't step down onto air, what does not hold the body up, or actors
+        if (!canStepDown(mDownStepper, mFoot))
             return false;
 
         // note: can't downstep onto actors so no need to pick safety margin

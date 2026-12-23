@@ -120,7 +120,8 @@ namespace OFPhysics
         mShape = std::move(shape);
         mParts = std::move(parts);
         mBuiltScale = referenceScale;
-        mStepHeight = static_cast<float>(body.mStepHeight);
+        mFoot = Foot{ static_cast<float>(body.mFoot), static_cast<float>(body.mMaxEdge), mBodyRadius,
+            static_cast<float>(middle) };
     }
 
     bool Actor::getDoorProbe(osg::Vec3f& halfExtents) const

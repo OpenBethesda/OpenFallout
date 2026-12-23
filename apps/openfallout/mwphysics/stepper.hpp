@@ -1,6 +1,7 @@
 #ifndef OPENFALLOUT_MWPHYSICS_STEPPER_H
 #define OPENFALLOUT_MWPHYSICS_STEPPER_H
 
+#include "edge.hpp"
 #include "trace.h"
 
 class btCollisionObject;
@@ -18,12 +19,12 @@ namespace OFPhysics
     private:
         const btCollisionWorld* mColWorld;
         const btCollisionObject* mColObj;
-        const float mStepHeight;
+        const Foot mFoot;
 
         ActorTracer mTracer, mUpStepper, mDownStepper;
 
     public:
-        Stepper(const btCollisionWorld* colWorld, const btCollisionObject* colObj, float stepHeight);
+        Stepper(const btCollisionWorld* colWorld, const btCollisionObject* colObj, const Foot& foot);
 
         bool step(osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime, const bool& onGround,
             bool firstIteration);

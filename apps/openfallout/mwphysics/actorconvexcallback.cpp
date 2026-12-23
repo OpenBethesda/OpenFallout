@@ -96,6 +96,9 @@ namespace OFPhysics
         if (dotCollision <= mMinCollisionDot)
             return 1;
 
+        const btCollisionWorld::LocalShapeInfo* part = convexResult.m_localShapeInfo;
+        mShapePart = part != nullptr ? part->m_shapePart : -1;
+        mTriangle = part != nullptr ? part->m_triangleIndex : -1;
         return ClosestConvexResultCallback::addSingleResult(convexResult, normalInWorldSpace);
     }
 }

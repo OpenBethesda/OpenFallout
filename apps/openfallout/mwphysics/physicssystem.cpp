@@ -1478,7 +1478,7 @@ namespace OFPhysics
         , mMovement(actor.velocity())
         , mWaterlevel(waterlevel)
         , mHalfExtentsZ(actor.getHalfExtents().z())
-        , mStepHeight(actor.getStepHeight())
+        , mFoot(actor.getFoot())
         , mOldHeight(0)
         , mStuckFrames(0)
         , mFlying(OFBase::Environment::get().getWorld()->isFlying(actor.getPtr()))

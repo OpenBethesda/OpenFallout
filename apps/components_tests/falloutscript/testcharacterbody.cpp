@@ -66,7 +66,7 @@ namespace
         ASSERT_EQ(tiny.mKind, Kind::LyingWithLegs);
         for (const Capsule& capsule : tiny.mCapsules)
             EXPECT_GT(capsule.mRadius, 0);
-        EXPECT_GT(tiny.mStepHeight, 0);
+        EXPECT_GT(tiny.mMaxEdge, 0);
     }
 
     TEST(FalloutScriptCharacterBodyTest, a_body_longer_across_lies_along_x_with_the_legs_still_off_y)
@@ -88,13 +88,16 @@ namespace
         EXPECT_DOUBLE_EQ(meleeDistance(-50, 0, 10), 0);
     }
 
-    TEST(FalloutScriptCharacterBodyTest, a_body_walks_up_an_edge_below_the_lowest_upright_part_of_its_side)
+    TEST(FalloutScriptCharacterBodyTest, an_edge_is_judged_at_the_foot_and_reaches_a_third_of_it_higher)
     {
-        // a person: the low ring at the foot (31) and 0.1 Havok units, not 34
-        EXPECT_NEAR(body(human, 1).mStepHeight, 31 + 0.6999041, 1e-6);
-        // the dog: the middle of its capsule; the deathclaw: the middle of the lower balls of its legs
-        EXPECT_NEAR(body(dog, 1).mStepHeight, 29.563, 1e-9);
-        EXPECT_NEAR(body(deathclaw, 1).mStepHeight, 76.1823 - 50 - 1, 1e-9);
+        EXPECT_NEAR(body(human, 1).mFoot, 31, 1e-9);
+        EXPECT_NEAR(body(human, 1).mMaxEdge, 31 * 4 / 3.0, 1e-9);
+        // the middle of the dog's capsule is lower than the foot
+        EXPECT_NEAR(body(dog, 1).mMaxEdge, 31 * 4 / 3.0, 1e-9);
+        EXPECT_NEAR(body(deathclaw, 1).mFoot, 31, 1e-9);
+        // a leg whose middle is over the foot: 70.561 - 30.206 and the unit to its upper end
+        EXPECT_NEAR(body(Bound{ { 0, 0, 30.206 }, { 70.561, 125.838, 30.206 } }, 1).mMaxEdge,
+            70.561 - 30.206 + 1 + 31 / 3.0, 1e-9);
     }
 
     TEST(FalloutScriptCharacterBodyTest, a_radscorpion_wider_than_tall_stands_its_width_high)

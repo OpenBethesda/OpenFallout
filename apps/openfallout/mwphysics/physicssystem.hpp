@@ -27,6 +27,7 @@
 #include "../mwworld/ptr.hpp"
 
 #include "collisiontype.hpp"
+#include "edge.hpp"
 #include "raycasting.hpp"
 
 namespace osg
@@ -119,7 +120,7 @@ namespace OFPhysics
         osg::Vec3f mLastStuckPosition;
         const float mWaterlevel;
         const float mHalfExtentsZ;
-        const float mStepHeight;
+        const Foot mFoot;
         float mOldHeight;
         unsigned int mStuckFrames;
         /// It ran into another actor in its last step (as the character proxy's characterInteraction of FalloutNV.exe,
