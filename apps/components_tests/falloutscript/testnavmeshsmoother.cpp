@@ -73,6 +73,52 @@ namespace
         EXPECT_TRUE(tangents({ 0, 0, 0 }, 0.f, { 0, 0, 0 }, 0.f, 0).empty());
     }
 
+    TEST(FalloutScriptNavMeshSmootherTest, an_arc_that_turns_back_over_the_edge_it_came_in_by_stays_on_the_mesh)
+    {
+        // The strip behind the bar of a barracks in New Vegas (mesh 0x169CE8, triangles 97, 96 and 95) and a goal
+        // on the other side of the bar. The way starts out along the strip and an arc over the first edge and back
+        // looked like a way to anywhere.
+        World world;
+        Mesh& mesh = world.mMeshes[1];
+        mesh.mId = 1;
+        mesh.mVertices = { { 2020, 2100, 0 }, { 1881, 2098, 0 }, { 1958, 2188, 0 }, { 1954, 2245, 0 },
+            { 1880, 2279, 0 }, { 1950, 2600, 0 }, { 1880, 2520, 0 }, { 1700, 2600, 0 }, { 1793, 2516, 0 },
+            { 1700, 1200, 0 }, { 1793, 1307, 0 }, { 2400, 1200, 0 }, { 2400, 1307, 0 } };
+        const auto add = [&](std::array<std::uint16_t, 3> v, std::array<std::uint16_t, 3> e) {
+            Triangle t;
+            t.mVertices = v;
+            t.mEdges = e;
+            mesh.mTriangles.push_back(t);
+        };
+        constexpr std::uint16_t none = 0xffff;
+        add({ 2, 1, 0 }, { 1, none, none });
+        add({ 1, 2, 3 }, { 0, none, 2 });
+        add({ 3, 4, 1 }, { 3, none, 1 });
+        add({ 4, 3, 5 }, { 2, none, 4 });
+        add({ 4, 5, 6 }, { 3, 5, none });
+        add({ 6, 5, 7 }, { 4, none, 6 });
+        add({ 6, 7, 8 }, { 5, 7, none });
+        add({ 8, 7, 9 }, { 6, none, 8 });
+        add({ 8, 9, 10 }, { 7, 9, none });
+        add({ 10, 9, 11 }, { 8, none, 10 });
+        add({ 10, 11, 12 }, { 9, none, none });
+        for (float x = 1904; x <= 2000; x += 5)
+            for (const float radius : { 16.f, 19.f, 21.4f, 24.4f })
+            {
+                Request request;
+                request.mRadius = radius;
+                const auto corridor
+                    = search(world.meshes(), { 1, 0 }, { 1, 10 }, request, [](std::uint32_t) { return Door::Open; });
+                ASSERT_TRUE(corridor);
+                const Smoothed way
+                    = smooth(world.meshes(), request, *corridor, { x, 2115, 0 }, { 2230, 1250, 0 }, interior);
+                for (const WayPoint& point : way.mPoints)
+                    EXPECT_TRUE(heightOn(mesh, point.mLocation.mPlace.mTriangle, point.mLocation.mPoint, 10, 10))
+                        << "from " << x << " radius " << radius << " at " << point.mLocation.mPoint[0] << ","
+                        << point.mLocation.mPoint[1];
+            }
+    }
+
     TEST(FalloutScriptNavMeshSmootherTest, a_straight_line_is_walked_on_the_mesh)
     {
         World world;

@@ -210,6 +210,7 @@ namespace FalloutScript::NavMeshSearch
             int steps = 0;
             while (within(arc, q) && steps < 24)
             {
+                at.mEntered = -1; // 0x6B1F18: an arc may turn back over the edge it came in by
                 const Walk w = walk(meshes, request, at, onCircle(centre, radius, q));
                 if (!w.mArrived)
                     return std::nullopt;
@@ -221,6 +222,7 @@ namespace FalloutScript::NavMeshSearch
             }
             if (steps == 24)
                 return std::nullopt;
+            at.mEntered = -1;
             const Walk w = walk(meshes, request, at, onCircle(centre, radius, arc.mTo));
             if (!w.mArrived)
                 return std::nullopt;
@@ -764,13 +766,16 @@ namespace FalloutScript::NavMeshSearch
                     }
                 }
                 const Point target = onCircle(pb.mPoint, pb.mRadius, entry.mB);
+                departure.mEntered = -1; // 0x6B15C4
                 const Walk leg = walkLeg(mMeshes, mRequest, mSimple, departure, target, pa.mType == 2, pb.mType == 3);
                 if (!leg.mArrived)
                 {
                     ++failures;
                     continue;
                 }
-                if (!mSimple && hasParent && !walkWideArc(mMeshes, mRequest, a.mArrival, pa.mPoint, pa.mRadius, arc))
+                Location onto = a.mArrival;
+                onto.mEntered = -1; // 0x6B163A
+                if (!mSimple && hasParent && !walkWideArc(mMeshes, mRequest, onto, pa.mPoint, pa.mRadius, arc))
                 {
                     ++failures;
                     continue;
@@ -973,9 +978,10 @@ namespace FalloutScript::NavMeshSearch
                 return;
             const Tangent& entry = entries.front();
             const Arc arc{ { last.mB[0], last.mB[1] }, { entry.mA[0], entry.mA[1] }, entry.mSide };
-            const auto departure = walkArc(mMeshes, mRequest, last.mArrival, pov.mPoint, pov.mRadius, arc);
+            auto departure = walkArc(mMeshes, mRequest, last.mArrival, pov.mPoint, pov.mRadius, arc);
             if (!departure || !walkWideArc(mMeshes, mRequest, last.mArrival, pov.mPoint, pov.mRadius, arc))
                 return;
+            departure->mEntered = -1; // 0x6B1B26
             const Point target = onCircle(end.mPoint, end.mRadius, entry.mB);
             // NV 0x6B1A9D: an actor of a radius of 100 or more walks the full leg (0x1017A40)
             const Walk leg = mRequest.mRadius >= 100.f
