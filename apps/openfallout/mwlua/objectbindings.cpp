@@ -17,6 +17,7 @@
 #include "../mwworld/worldmodel.hpp"
 
 #include "../mwrender/renderingmanager.hpp"
+#include "../mwscript/charactertype.hpp"
 #include "../mwscript/falloutscripts.hpp"
 
 #include "../mwbase/environment.hpp"
@@ -104,6 +105,7 @@ namespace OFLua
             world->rotateObject(newPtr, rot);
             if (placeOnGround)
                 world->adjustPosition(newPtr, true);
+            OFBase::Environment::get().getMechanicsManager()->playerMoved();
             OFBase::Environment::get().getLuaManager()->objectTeleported(newPtr);
         }
 
@@ -129,6 +131,10 @@ namespace OFLua
             }
             if (placeOnGround)
                 world->adjustPosition(newPtr, true);
+            // A body that is put somewhere does not fall from where it was (as a script's MoveTo, 0x573881)
+            if (OFScript::isCharacterOrCreature(newPtr))
+                if (OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
+                    scripts->notePlaced(newPtr);
             if (cls.isDoor())
             { // Change "original position and rotation" because without it teleported animated doors don't work
               // properly.

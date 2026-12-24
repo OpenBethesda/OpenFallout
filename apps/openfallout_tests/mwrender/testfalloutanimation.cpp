@@ -43,12 +43,22 @@ namespace
         EXPECT_EQ(falloutAnimationFolder(sFirstPersonSkeleton), "meshes/characters/_1stperson/");
     }
 
-    TEST(OpenFalloutRenderFalloutFirstPersonPart, isAHandOrThePipBoyGlove)
+    TEST(OpenFalloutRenderFalloutFirstPersonPart, isTheBodyTheHandsTheWeaponOrThePipBoy)
     {
-        EXPECT_TRUE(falloutIsFirstPersonPart(true, "characters\\_Male\\RightHand.nif"));
-        EXPECT_TRUE(falloutIsFirstPersonPart(false, "Characters\\_Male\\LeftHandPipboyGlove.NIF"));
-        EXPECT_FALSE(falloutIsFirstPersonPart(false, "Armor\\VaultSuit\\M\\Outfit.NIF"));
-        EXPECT_FALSE(falloutIsFirstPersonPart(false, "characters\\_Male\\UpperBody.nif"));
+        for (int slot = -1; slot < 20; ++slot)
+            EXPECT_EQ(falloutIsFirstPersonPart(slot), slot >= 2 && slot <= 6) << slot;
+    }
+
+    TEST(OpenFalloutRenderFalloutKeepsShape, leavesTheArmsInTheFirstPersonAndOneKindOfPipBoySleeve)
+    {
+        EXPECT_FALSE(falloutKeepsShape("UpperBody:0", true, true));
+        EXPECT_TRUE(falloutKeepsShape("UpperBody:0", false, true));
+        EXPECT_TRUE(falloutKeepsShape("Arms:0", true, true));
+        EXPECT_TRUE(falloutKeepsShape("Arms_PipboyOn", true, true));
+        EXPECT_FALSE(falloutKeepsShape("Arms_PipboyOff", true, true));
+        EXPECT_FALSE(falloutKeepsShape("Arms_PipboyOn", false, false));
+        EXPECT_TRUE(falloutKeepsShape("Arms_PipboyOff", false, false));
+        EXPECT_TRUE(falloutKeepsShape("", true, false));
     }
 
     struct OpenFalloutRenderChooseFalloutIdle : Test
@@ -163,11 +173,32 @@ namespace
     TEST_F(OpenFalloutRenderChooseFalloutLocomotion, ignoresOtherFoldersAndFiles)
     {
         const std::vector<std::string> files = { "meshes/characters/_female/locomotion/mtforward.kf",
-            "meshes/characters/_male/mtforward.kf", "meshes/characters/_male/locomotion/mtforward.nif",
-            "meshes/characters/_male/locomotion/a/b/mtforward.kf", "meshes/characters/_male/locomotion/mtbackward.kf" };
+            "meshes/characters/_male/locomotion/mtforward.nif", "meshes/characters/_male/locomotion/a/b/mtforward.kf",
+            "meshes/characters/_male/locomotion/mtbackward.kf" };
         const FalloutLocomotion locomotion = chooseFalloutLocomotion(mFolder, files, false);
         EXPECT_EQ(locomotion.mWalk, "");
         EXPECT_EQ(locomotion.mRun, "");
+    }
+
+    TEST_F(OpenFalloutRenderChooseFalloutLocomotion, takesTheUsualFilesBesideTheSkeleton)
+    {
+        // Mister Gutsy has no folder locomotion
+        FalloutLocomotion locomotion = chooseFalloutLocomotion("meshes/creatures/mistergutsy/",
+            { "meshes/creatures/mistergutsy/mtfastforward.kf", "meshes/creatures/mistergutsy/mtforward.kf",
+                "meshes/creatures/mistergutsy/specialanims/1hpaim.kf" },
+            false);
+        EXPECT_EQ(locomotion.mWalk, "meshes/creatures/mistergutsy/mtforward.kf");
+        EXPECT_EQ(locomotion.mRun, "meshes/creatures/mistergutsy/mtfastforward.kf");
+
+        // the brahmin has only its run there, and an attack or a swim there is no walk
+        locomotion = chooseFalloutLocomotion("meshes/creatures/brahmin/",
+            { "meshes/creatures/brahmin/mtfastforward.kf", "meshes/creatures/brahmin/locomotion/mtforward.kf" }, false);
+        EXPECT_EQ(locomotion.mWalk, "meshes/creatures/brahmin/locomotion/mtforward.kf");
+        EXPECT_EQ(locomotion.mRun, "meshes/creatures/brahmin/mtfastforward.kf");
+        EXPECT_EQ(chooseFalloutLocomotion("meshes/creatures/x/",
+                      { "meshes/creatures/x/h2hattackforwardpower.kf", "meshes/creatures/x/swimmtforward.kf" }, false)
+                      .mWalk,
+            "");
     }
 
     TEST_F(OpenFalloutRenderChooseFalloutLocomotion, takesTheUsualFilesBeforeTheOtherNamesOfACreature)

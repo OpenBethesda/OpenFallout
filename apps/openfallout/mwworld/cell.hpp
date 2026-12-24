@@ -105,7 +105,7 @@ namespace OFWorld
         /// play in it. Zero when it names none.
         ESM::FormId getAcousticSpace() const { return mAcousticSpace; }
         const ESM::RefId& getId() const { return mId; }
-        ESM::RefId getWorldSpace() const { return mIsExterior ? mParent : mId; }
+        const ESM::RefId& getWorldSpace() const { return mIsExterior ? mParent : mId; }
 
         ESM::ExteriorCellLocation getExteriorCellLocation() const
         {

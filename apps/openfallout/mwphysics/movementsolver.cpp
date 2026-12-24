@@ -10,6 +10,7 @@
 #include "collisiontype.hpp"
 #include "constants.hpp"
 #include "contacttestwrapper.h"
+#include "edge.hpp"
 #include "object.hpp"
 #include "physicssystem.hpp"
 #include "projectile.hpp"
@@ -95,27 +96,9 @@ namespace OFPhysics
 
         actor->setOnGround(true);
 
-        // Check if we actually found a valid spawn point (use an infinitely thin ray this time).
-        // Required for some broken door destinations in Morrowind.esm, where the spawn point
-        // intersects with other geometry if the actor's base is taken into account
-        btVector3 from = Misc::Convert::toBullet(position);
-        btVector3 to = from - btVector3(0, 0, maxHeight);
-
-        btCollisionWorld::ClosestRayResultCallback resultCallback1(from, to);
-        resultCallback1.m_collisionFilterGroup = CollisionType_AnyPhysical;
-        resultCallback1.m_collisionFilterMask = CollisionType_World | CollisionType_HeightMap;
-
-        collisionWorld->rayTest(from, to, resultCallback1);
-
-        if (resultCallback1.hasHit()
-            && ((Misc::Convert::toOsg(resultCallback1.m_hitPointWorld) - tracer.mEndPos + offset).length2() > 35 * 35
-                || !isWalkableSlope(tracer.mPlaneNormal)))
-        {
-            actor->setOnSlope(!isWalkableSlope(resultCallback1.m_hitNormalWorld));
-            return Misc::Convert::toOsg(resultCallback1.m_hitPointWorld) + osg::Vec3f(0.f, 0.f, sGroundOffset);
-        }
-
-        actor->setOnSlope(!isWalkableSlope(tracer.mPlaneNormal));
+        // (OpenMW's second, thin ray for Morrowind's broken door destinations is gone: the body is put on what its
+        // shape finds)
+        actor->setOnSlope(!holdsUp(tracer, actor->getFoot()));
 
         return tracer.mEndPos - offset + osg::Vec3f(0.f, 0.f, sGroundOffset);
     }
@@ -124,6 +107,7 @@ namespace OFPhysics
     {
         // Reset per-frame data
         actor.mWalkingOnWater = false;
+        actor.mTouchedActor = false;
         // Anything to collide with?
         if (actor.mSkipCollisionDetection)
         {
@@ -188,7 +172,7 @@ namespace OFPhysics
                 velocity = velocity + actor.mInertia;
         }
 
-        Stepper stepper(collisionWorld, actor.mCollisionObject);
+        Stepper stepper(collisionWorld, actor.mCollisionObject, actor.mFoot);
         osg::Vec3f origVelocity = velocity;
         osg::Vec3f newPosition = actor.mPosition;
         /*
@@ -245,15 +229,18 @@ namespace OFPhysics
                 && ((actor.mIsOnGround && !actor.mIsOnSlope) || isWalkableSlope(tracer.mPlaneNormal));
 
             // We hit something. Check if we can step up.
-            float hitHeight = tracer.mHitPoint.z() - tracer.mEndPos.z() + actor.mHalfExtentsZ;
             bool usedStepLogic = false;
-            if (!isActor(tracer.mHitObject))
+            if (isActor(tracer.mHitObject))
+                actor.mTouchedActor = true;
+            else
             {
-                if (hitHeight < Constants::sStepSizeUp)
+                if (holdsUp(tracer, actor.mFoot)
+                    && !meetsWall(*actor.mCollisionObject, *collisionWorld, tracer, velocity, actor.mFoot))
                 {
                     // Try to step up onto it.
                     // NOTE: this modifies newPosition and velocity on its own if successful
-                    usedStepLogic = stepper.step(newPosition, velocity, remainingTime, seenGround, iterations == 0);
+                    usedStepLogic
+                        = stepper.step(tracer, newPosition, velocity, remainingTime, seenGround, iterations == 0);
                 }
                 auto* ptrHolder = static_cast<PtrHolder*>(tracer.mHitObject->getUserPointer());
                 if (Object* hitObject = dynamic_cast<Object*>(ptrHolder))
@@ -381,7 +368,9 @@ namespace OFPhysics
         if (forceGroundTest || (actor.mInertia.z() <= 0.f && newPosition.z() >= swimlevel))
         {
             osg::Vec3f from = newPosition;
-            auto dropDistance = 2 * sGroundOffset + (actor.mIsOnGround ? sStepSizeDown : 0);
+            // A surface within the keep contact tolerance under the gap holds the body up; there is no step down
+            // (FalloutNV.exe 0xCD4855: the body goes in the air at once)
+            auto dropDistance = 2 * sGroundOffset + sKeepContactTolerance;
             osg::Vec3f to = newPosition - osg::Vec3f(0, 0, dropDistance);
             tracer.doTrace(actor.mCollisionObject, from, to, collisionWorld, actor.mIsOnGround);
             if (tracer.mFraction < 1.0f)
@@ -389,7 +378,7 @@ namespace OFPhysics
                 if (!isActor(tracer.mHitObject))
                 {
                     isOnGround = true;
-                    isOnSlope = !isWalkableSlope(tracer.mPlaneNormal);
+                    isOnSlope = !holdsUp(tracer, actor.mFoot);
                     actor.mStandingOn = tracer.mHitObject;
 
                     if (actor.mStandingOn->getBroadphaseHandle()->m_collisionFilterGroup == CollisionType_Water)
@@ -459,7 +448,8 @@ namespace OFPhysics
 
         ProjectileConvexCallback resultCallback(
             projectile.mCaster, projectile.mCollisionObject, btFrom, btTo, *projectile.mProjectile);
-        resultCallback.m_collisionFilterMask = CollisionType_AnyPhysical;
+        resultCallback.m_collisionFilterMask
+            = CollisionType_AnyPhysical | CollisionType_Ragdoll; // corpses stop shots too
         resultCallback.m_collisionFilterGroup = CollisionType_Projectile;
 
         const btQuaternion btrot = btQuaternion::getIdentity();

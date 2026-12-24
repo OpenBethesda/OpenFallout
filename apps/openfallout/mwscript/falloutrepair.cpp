@@ -3,9 +3,21 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
+#include <components/esm4/loadalch.hpp>
+#include <components/esm4/loadammo.hpp>
 #include <components/esm4/loadarmo.hpp>
+#include <components/esm4/loadbook.hpp>
+#include <components/esm4/loadccrd.hpp>
+#include <components/esm4/loadcmny.hpp>
 #include <components/esm4/loadflst.hpp>
+#include <components/esm4/loadimod.hpp>
+#include <components/esm4/loadingr.hpp>
+#include <components/esm4/loadkeym.hpp>
+#include <components/esm4/loadligh.hpp>
+#include <components/esm4/loadmisc.hpp>
+#include <components/esm4/loadnote.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/falloutscript/perks.hpp>
 #include <components/falloutscript/wear.hpp>
@@ -40,6 +52,12 @@ namespace OFScript
         {
             return (condition + 9) / 10 >= 100;
         }
+
+        /// What a repair leaves is the copy's own health, the whole of it too (NV 0x7B5F5A, 0x7B813E)
+        int keptCondition(int condition)
+        {
+            return condition >= FalloutScript::ActorState::fullCondition ? FalloutScript::mendedCondition : condition;
+        }
     }
 
     const FalloutScript::Repair::Settings& FalloutScripts::repairSettings()
@@ -72,7 +90,7 @@ namespace OFScript
             // The executable works the whole number of the threshold and of the rating with the factor of the condition,
             // and shows the whole number of that (0x646360)
             const FalloutScript::Wear::Settings& wear = wearSettings();
-            const double fraction = static_cast<double>(condition) / FalloutScript::ActorState::fullCondition;
+            const double fraction = FalloutScript::conditionShare(condition);
             stat.mThreshold = static_cast<int>(FalloutScript::Wear::armorShown(wear, std::trunc(info.mThreshold), fraction));
             stat.mRating = static_cast<int>(FalloutScript::Wear::armorShown(wear, info.mRating, fraction));
         }
@@ -95,12 +113,41 @@ namespace OFScript
 
     bool FalloutScripts::isQuestItem(FalloutScript::FormId item)
     {
+        return hasQuestItemFlag(item);
+    }
+
+    bool FalloutScripts::hasQuestItemFlag(FalloutScript::FormId item)
+    {
+        // The form flag 0x400 of any item (form vfunc 0x94 = 0x401190)
         const ESM::RefId record = refId(item);
-        if (const ESM4::Weapon* weapon = mStore.get<ESM4::Weapon>().search(record))
-            return (weapon->mFlags & questItemFlag) != 0;
-        if (const ESM4::Armor* armor = mStore.get<ESM4::Armor>().search(record))
-            return (armor->mFlags & questItemFlag) != 0;
-        return false;
+        std::optional<std::uint32_t> flags;
+        const auto look = [&]<typename T>() {
+            if (!flags)
+                if (const T* found = mStore.get<T>().search(record))
+                    flags = found->mFlags;
+        };
+        look.template operator()<ESM4::Weapon>();
+        look.template operator()<ESM4::Armor>();
+        look.template operator()<ESM4::Ammunition>();
+        look.template operator()<ESM4::Potion>();
+        look.template operator()<ESM4::MiscItem>();
+        look.template operator()<ESM4::Book>();
+        look.template operator()<ESM4::Ingredient>();
+        look.template operator()<ESM4::Key>();
+        look.template operator()<ESM4::Note>();
+        look.template operator()<ESM4::ItemMod>();
+        look.template operator()<ESM4::Light>();
+        look.template operator()<ESM4::CaravanCard>();
+        look.template operator()<ESM4::CaravanMoney>();
+        return flags && (*flags & questItemFlag) != 0;
+    }
+
+    bool FalloutScripts::isNonPlayable(FalloutScript::FormId item)
+    {
+        // The biped flag 0x40 of an armor (0x480D90 for form types 0x18, 0x1A and 0x60: ARMO, and CLOT and ARMA, which
+        // are never items in the files of these games)
+        const ESM4::Armor* armor = mStore.get<ESM4::Armor>().search(refId(item));
+        return armor != nullptr && (armor->mGeneralFlags & ESM4::Armor::FO3_NonPlayable) != 0;
     }
 
     bool FalloutScripts::repairsWith(FalloutScript::FormId item, FalloutScript::FormId other)
@@ -260,7 +307,7 @@ namespace OFScript
         });
         if (donor == view->mDonors.end())
             return -1;
-        const int result = donor->mResult;
+        const int result = keptCondition(donor->mResult);
         // The donor is used up, one copy of it; the copy of another kind that is on comes off with its last copy
         // (only the copies that are alike count: another copy of the donor with its own condition stays in the pack)
         if (donorItem != item && mEquipment.isEquippedCopy(mPlayer, donorItem, donorCondition))
@@ -270,7 +317,10 @@ namespace OFScript
                 if (held.copy() == donorCondition)
                     alike = held.mCount;
             if (alike <= 1)
+            {
+                mEquipment.setLocked(mPlayer, donorItem, false); // used up, locked or not
                 mEquipment.unequip(mPlayer, donorItem);
+            }
         }
         if (mActors.removeCopy(mPlayer, donorItem, 1, donorCondition) <= 0)
             return -1;
@@ -392,7 +442,7 @@ namespace OFScript
                 listed.mWorn = row.mEquipped && unit == 0;
                 listed.mCost = cost;
                 listed.mCanPay = cost > 0 && cost <= view.mCaps;
-                listed.mHealth = info.mHealth * row.mCondition / FalloutScript::ActorState::fullCondition;
+                listed.mHealth = info.mHealth * FalloutScript::conditionShare(row.mCondition);
                 listed.mStat = stat;
                 listed.mCapStat = capStat;
                 view.mTotal += cost;
@@ -452,9 +502,9 @@ namespace OFScript
         {
             // The copy goes to the condition the vendor leaves things in, and stays on if it was on
             if (row->mWorn && mEquipment.isEquipped(mPlayer, row->mItem, row->mCondition, row->mMods))
-                mEquipment.setEquippedCondition(mPlayer, row->mItem, view->mCap);
+                mEquipment.setEquippedCondition(mPlayer, row->mItem, keptCondition(view->mCap));
             else
-                mActors.setCondition(mPlayer, row->mItem, row->mCondition, view->mCap, 1, row->mMods);
+                mActors.setCondition(mPlayer, row->mItem, row->mCondition, keptCondition(view->mCap), 1, row->mMods);
             ++done;
         }
         // One payment: the caps go from the player to the vendor

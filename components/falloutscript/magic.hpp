@@ -67,6 +67,14 @@ namespace FalloutScript
         /// list at +0x7C), shared by every reference of that base and saved with it (change flag 0x10, 0x48DA20). The
         /// default gives each reference a list of its own.
         virtual FormId spellListOf(FormId reference) { return reference; }
+        /// The spells that the record behind the list has, for a reference or a list of spellListOf: what the list is
+        /// until a script changes it
+        virtual std::vector<FormId> recordSpells(FormId /*holder*/) { return {}; }
+        /// The spells that the race of the character gives it (actor vfunc 0x37C), none for a creature. They are on no
+        /// list
+        virtual std::vector<FormId> raceSpells(FormId /*actor*/) { return {}; }
+        /// The ability of the default object 0x13, which every actor has (0x58DB10), 0 for none
+        virtual FormId everyActorAbility() { return 0; }
     };
 
     /// The spells that characters have and the magic effects that are running on them, which HasMagicEffect asks
@@ -135,6 +143,13 @@ namespace FalloutScript
         bool addSpell(FormId actor, FormId spell);
         /// Takes the spell away and ends the effects it put on. False when the character did not have it.
         bool removeSpell(FormId actor, FormId spell);
+        /// Starts what the character has by its record: the abilities and diseases of its list and those of its
+        /// race, and the one every actor has unless it runs already. One of the lists that runs is ended and starts
+        /// again (0x823210 -> 0x824400) (FalloutNV.exe 0x8C26E0 with 0: an actor that goes up
+        /// from process level 2 or 3 to 1 or 0, 0x882943 and 0x884084, and the player of a loaded game, 0x86D3AF)
+        void startListed(FormId actor);
+        /// The list is what its record gives again (an actor whose own base is made anew)
+        void resetList(FormId list);
         bool hasSpell(FormId actor, FormId spell);
         std::vector<FormId> spells(FormId actor);
 
@@ -226,6 +241,10 @@ namespace FalloutScript
         void askAgain(const std::vector<EffectId>& ids);
         /// Whether the effect still runs
         bool still(EffectId id);
+        /// Puts the effects that a spell keeps on the character. False when they run already, unless `again`
+        bool start(FormId actor, FormId spell, const SpellInfo& info, bool again);
+        /// The list as a script changes it, from the record's when none did before (with the lock held)
+        std::set<FormId>& changedList(FormId list, const std::vector<FormId>& records);
 
         MagicRecords& mRecords;
         std::mutex mMutex;
@@ -244,9 +263,9 @@ namespace FalloutScript
 
     /// The section of a saved game that holds the spells and the effects that run (version 2 holds the number of each
     /// effect that runs, version 3 its magnitude, whether it is on the character and the spell chosen with
-    /// SelectPlayerSpell)
+    /// SelectPlayerSpell; from version 5 a list that scripts changed is whole, with the spells of the record)
     /// Version 4 keeps the spell lists by the base that holds them (before, by the reference)
-    constexpr std::uint32_t magicSectionVersion = 4;
+    constexpr std::uint32_t magicSectionVersion = 5;
     void writeMagic(Magic& magic, SaveWriter& out);
     void readMagic(Magic& magic, SaveReader& in, std::uint32_t version);
 

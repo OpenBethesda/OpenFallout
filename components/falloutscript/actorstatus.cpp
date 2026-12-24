@@ -225,14 +225,21 @@ namespace FalloutScript
         return mNoAvoidance;
     }
 
-    void ActorStatus::setFeeding(Feeding kind, FormId actor, bool on)
+    FormId ActorStatus::finishFeeding(Feeding kind, FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        const auto ended = (kind == Feeding::Cannibal ? mCannibal : mSandman).extract(actor);
+        return ended.empty() ? 0 : ended.mapped();
+    }
+
+    void ActorStatus::setFeeding(Feeding kind, FormId actor, bool on, FormId victim)
     {
         if (actor == 0)
             return;
         const std::lock_guard lock(mMutex);
-        std::set<FormId>& who = kind == Feeding::Cannibal ? mCannibal : mSandman;
+        std::map<FormId, FormId>& who = kind == Feeding::Cannibal ? mCannibal : mSandman;
         if (on)
-            who.insert(actor);
+            who[actor] = victim;
         else
             who.erase(actor);
     }
@@ -587,15 +594,15 @@ namespace FalloutScript
 
         // Feeding on a corpse, and putting someone to sleep: the command is called on the one that is fed on and names
         // the actor that does it (the player, in every plugin line), which GetCannibal and GetSandman tell for the
-        // player (FalloutNV.exe 0x5CFEF0, 0x5CFDF0, 0x5A2890, 0x5A2810) A character that is not the player has an empty
-        // StartCannibal (its vfunc 0x378 is the stub 0x4534F0); the player's is 0x9694D0
+        // player (FalloutNV.exe 0x5CFEF0, 0x5CFDF0, 0x5A2890, 0x5A2810). Only the player's StartCannibal does something
+        // (0x9694D0; the one of a character is the stub 0x4534F0)
         const auto startFeeding = [&status, &world](ActorStatus::Feeding kind) {
             return [&status, &world, kind](CallContext& call) {
                 const FormId feeder = formArgument(call, 0);
                 if (kind == ActorStatus::Feeding::Cannibal && feeder != call.mHost.player())
                     return 0.0;
                 if (call.mReference != 0 && world.isActor(call.mReference) && feeder != 0 && world.isActor(feeder))
-                    status.setFeeding(kind, feeder, true);
+                    status.setFeeding(kind, feeder, true, call.mReference);
                 return 0.0;
             };
         };

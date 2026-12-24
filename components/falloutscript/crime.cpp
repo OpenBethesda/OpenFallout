@@ -344,13 +344,29 @@ namespace FalloutScript
         return forget([actor](const Crime& crime) { return crime.mVictim == actor || contains(crime.mWitnesses, actor); });
     }
 
+    bool Law::listedBy(const Crime& crime, FormId actor)
+    {
+        return (crime.mVictim == actor && crime.mVictimLists) || contains(crime.mWitnesses, actor);
+    }
+
+    void Law::dropCrimeList(FormId actor)
+    {
+        const std::lock_guard lock(mMutex);
+        for (Crime& crime : mCrimes)
+        {
+            std::erase(crime.mWitnesses, actor);
+            if (crime.mVictim == actor)
+                crime.mVictimLists = false;
+        }
+    }
+
     bool Law::crimeListed(FormId actor)
     {
         if (actor == 0)
             return false;
         const std::lock_guard lock(mMutex);
-        return std::any_of(mCrimes.begin(), mCrimes.end(),
-            [actor](const Crime& crime) { return crime.mVictim == actor || contains(crime.mWitnesses, actor); });
+        return std::any_of(
+            mCrimes.begin(), mCrimes.end(), [actor](const Crime& crime) { return listedBy(crime, actor); });
     }
 
     std::vector<FormId> Law::crimeFactions(FormId actor)
@@ -360,7 +376,7 @@ namespace FalloutScript
             return factions;
         const std::lock_guard lock(mMutex);
         for (const Crime& crime : mCrimes)
-            if (crime.mVictim == actor || contains(crime.mWitnesses, actor))
+            if (listedBy(crime, actor))
                 for (const FormId faction : crime.mFactions)
                     if (!contains(factions, faction))
                         factions.push_back(faction);
@@ -859,6 +875,7 @@ namespace FalloutScript
                 out.i64(crime.mValue);
                 writeForms(out, crime.mWitnesses);
                 writeForms(out, crime.mFactions);
+                out.boolean(crime.mVictimLists);
             }
             out.count(law.mTrespass.size());
             for (const auto& [watcher, state] : law.mTrespass)
@@ -917,6 +934,7 @@ namespace FalloutScript
                 crime.mValue = in.i64();
                 crime.mWitnesses = readForms(in);
                 crime.mFactions = readForms(in);
+                crime.mVictimLists = version < 3 || in.boolean();
                 // A crime against, or by, a form of a plugin that is gone is dropped
                 if (kind > static_cast<std::uint8_t>(CrimeKind::Murder) || !victim || !criminal)
                     continue;
@@ -1052,8 +1070,7 @@ namespace FalloutScript
         // character answers by fighting
         // 0x5DA2E0: a caller that is no character does nothing (0x5DA2FC). The victim is the caller when neither an
         // actor nor a faction is named (0x5DA30E), the actor when it is not the player and is in the world (0x5DA36E),
-        // and else the nearest member of the faction that sees the player (0x970B30), which is not done here: nothing
-        // then
+        // and else the nearest member of the faction that sees the player (0x970B30)
         interpreter.setHandler("SendAssaultAlarm", [&law, &world, &records](CallContext& call) {
             if (!world.isActor(call.mReference))
                 return 0.0;
@@ -1064,6 +1081,8 @@ namespace FalloutScript
                 victim = call.mReference;
             else if (named != 0 && named != records.player() && world.isActor(named))
                 victim = named;
+            else if (faction != 0)
+                victim = world.memberThatSeesThePlayer(faction);
             if (victim == 0)
                 return 0.0;
             const Outcome outcome = law.assaultAlarm(victim, world.factionsOf(victim), world.watchers(victim));
@@ -1097,9 +1116,15 @@ namespace FalloutScript
         interpreter.setHandler("GetActorCrimePlayerEnemy", [&law](CallContext& call) {
             return call.mReference != 0 && law.crimeListed(call.mReference) ? 1.0 : 0.0;
         });
-        // 0x5A1770: -1 first, and for a reference that is no character (vfunc 0x100, 0x5A1788-0x5A17AB)
+        // 0x5A1770: -1 first, and for a reference that is no character (vfunc 0x100, 0x5A1788-0x5A17AB). Then by the
+        // type of the current package: the trespass package (0x17) gives its warnings, a Guard package (0xE) the
+        // Guard's (none before its first warning), anything else -1
         interpreter.setHandler("GetTrespassWarningLevel", [&law, &world](CallContext& call) {
-            return world.isActor(call.mReference) ? static_cast<double>(law.trespassLevel(call.mReference)) : -1.0;
+            if (!world.isActor(call.mReference))
+                return -1.0;
+            if (law.trespassing(call.mReference))
+                return static_cast<double>(law.trespassLevel(call.mReference));
+            return world.onGuardPackage(call.mReference) ? 0.0 : -1.0;
         });
         // The rank that 0x47D680 finds for the owning faction: that of the base record's list, where the player skips a
         // faction that expelled it (flag 0x8, 0x47D6BC-0x47D6D1)

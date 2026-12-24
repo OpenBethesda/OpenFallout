@@ -6,6 +6,9 @@ local GAME = 'FalloutNV.esm'
 local DOOR_OUT = { GAME, 0x103e61 }
 local ARENA = { x = -69660, y = 1900, z = 8352 }
 local SITE_X = { x = -21860, y = -38900, z = 8100, gun1 = 0x1629a4, gun2 = 0x1629a3 }
+-- Open, nearly flat ground in the loaded cells around it (FalloutNV.esm: the nearest placed object, a tree, is 470 units away and the land
+-- rises 144 over 1280 units): the sight check has g1 here, 300 units north of the player, and restrained
+local CLEAR = { x = -24192, y = -38634, z = 7600 }
 -- the frag mine (a weapon of both games, the animation type of a land mine)
 local MINE = { GAME, 0x433c }
 -- A placed turret of Camp Searchlight: its base has destruction data (a stage with an explosion, the V.A.T.S. flag set)
@@ -73,10 +76,17 @@ return { limit = 900, delay = 4, run = function(r)
         r.log(string.format('Q GetVATS%sAreaFree = %s', side, tostring(free)))
         check('Q the free area of the ' .. side .. ' is a number of 0 or more', type(free) == 'number' and free >= 0)
     end
+    r.putAt(g1, { pos = { CLEAR.x, CLEAR.y, CLEAR.z }, yaw = math.pi, label = 'g1 on open ground' })
+    cmd('SetRestrained', r.form(g1), 1)
+    r.wait(1)
     near(g1, 300, 'the player 300 units from g1')
+    r.settle(3, 30)
+    local gap = g1.position - player.position
+    check('Q g1 stands still on the open ground, 300 units in front', math.abs(gap.x) < 5 and math.abs(gap.y - 300) < 5,
+        string.format('%.1f %.1f %.1f', gap.x, gap.y, gap.z))
     -- 0x8BDBD0: each step along the side that sees the middle of g1's world bound (the merge 0xA7F3F0 of its file spheres) counts;
     -- with nothing between, every step does, and the answer is fVATSSmartCameraCheckStepCount steps of
-    -- fVATSSmartCameraCheckStepDistance. The Front steps go toward g1 on open ground, so they all see it.
+    -- fVATSSmartCameraCheckStepDistance. The Front steps go toward g1 over CLEAR, where nothing stands between, so they all see it.
     local visible = {}
     for _, side in ipairs({ 'Front', 'Back', 'Left', 'Right' }) do
         visible[side] = cmd('GetVATS' .. side .. 'TargetVisible', pid, r.form(g1))
@@ -85,6 +95,7 @@ return { limit = 900, delay = 4, run = function(r)
     local full = (r.core.getGMST('fVATSSmartCameraCheckStepCount') or 0) * (r.core.getGMST('fVATSSmartCameraCheckStepDistance') or 0)
     check('Q g1 is seen from every Front step (the full distance, within 0.01)',
         type(visible.Front) == 'number' and full > 0 and math.abs(visible.Front - full) <= 0.01, tostring(visible.Front) .. ' of ' .. tostring(full))
+    cmd('SetRestrained', r.form(g1), 0)
     local ratio = cmd('GetThreatRatio', pid, r.form(g1))
     r.log('Q GetThreatRatio(player, g1) = ' .. tostring(ratio))
     check('Q the threat ratio is a number above 0', type(ratio) == 'number' and ratio > 0)

@@ -1,6 +1,7 @@
 #include "interpreter.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <limits>
@@ -137,6 +138,15 @@ namespace FalloutScript
         // The first code of a script extender (xNVSE, FOSE); the commands of the games stop below it
         constexpr std::uint16_t firstExtenderOpcode = 0x1400;
 
+        // The commands whose table entry has the byte +0x25 (NV 0x1190910, FO3 0xF54B78 the same without the last):
+        // Activate, MoveToMarker, ForceFlee, ForceTakeCover, ExitGame and MoveToMarkerWithFade (and two of the console,
+        // DeleteReference and ToggleMultiboundCheck, which our table has not)
+        bool stirs(std::uint16_t opcode)
+        {
+            constexpr std::array<std::uint16_t, 6> codes{ 0x100D, 0x109E, 0x10F5, 0x1105, 0x11B5, 0x124F };
+            return std::find(codes.begin(), codes.end(), opcode) != codes.end();
+        }
+
         std::string hex(std::uint32_t value)
         {
             std::ostringstream stream;
@@ -186,6 +196,7 @@ namespace FalloutScript
         Instance& mInstance;
         const Script& mScript;
         std::vector<double> mStack;
+        bool& mStirred;
         /// An expression error (FalloutNV.exe 0x5934D0): the statement that holds it stops the run and the script
         /// never runs again
         bool mError = false;
@@ -280,6 +291,7 @@ namespace FalloutScript
                 continue;
             const Result result = runBlock(instance, block);
             total.mStatements += result.mStatements;
+            total.mStirred |= result.mStirred;
             // A Return ends the script, not only its block
             if (result.mStatus != Status::Done)
             {
@@ -339,7 +351,7 @@ namespace FalloutScript
             return true;
         };
 
-        Frame frame{ instance, script, {} };
+        Frame frame{ instance, script, {}, result.mStirred };
         // An expression error stops the run and the script never runs again (FalloutNV.exe: the Set 0x5E1A2B and
         // the If 0x5E1F0E zero the size of the script's data, and 0x5AC1F9 runs no script that has none); a statement
         // that fails stops the run alone
@@ -635,6 +647,7 @@ namespace FalloutScript
                 "A script calls " + prepared.mCommand->mName + " with arguments that do not fit it");
             return 0;
         }
+        frame.mStirred |= stirs(call.mOpcode);
         const auto handler = mHandlers.find(call.mOpcode);
         if (handler == mHandlers.end())
         {

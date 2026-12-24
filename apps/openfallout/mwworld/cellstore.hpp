@@ -74,6 +74,7 @@ namespace ESM4
     struct ItemMod;
     struct MiscItem;
     struct MovableStatic;
+    struct Projectile;
     struct StaticCollection;
     struct TalkingActivator;
     struct Terminal;
@@ -101,7 +102,7 @@ namespace OFWorld
         CellRefList<ESM4::ItemMod>, CellRefList<ESM4::TalkingActivator>, CellRefList<ESM4::Terminal>,
         CellRefList<ESM4::Tree>, CellRefList<ESM4::MiscItem>, CellRefList<ESM4::MovableStatic>,
         CellRefList<ESM4::Weapon>, CellRefList<ESM4::Furniture>, CellRefList<ESM4::Creature>, CellRefList<ESM4::Npc>,
-        CellRefList<ESM4::StaticCollection>>;
+        CellRefList<ESM4::StaticCollection>, CellRefList<ESM4::Projectile>>;
 
     /// \brief Mutable state of a cell
     class CellStore

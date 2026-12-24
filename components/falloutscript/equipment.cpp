@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <set>
 
 #include "actors.hpp"
 #include "actorvalues.hpp"
 #include "arguments.hpp"
+#include "formlists.hpp"
 #include "wear.hpp"
 
 namespace FalloutScript
@@ -22,6 +24,7 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         mWorn.clear();
         mChanges.clear();
+        mPowerArmorTraining = false;
         ++mRevision;
     }
 
@@ -39,7 +42,7 @@ namespace FalloutScript
             ++mArmorRevisions[actor];
         constexpr std::size_t mostChanges = 1024;
         if (mChanges.size() < mostChanges)
-            mChanges.push_back({ actor, item, worn });
+            mChanges.push_back({ actor, item, worn, mState.scriptOn(actor, item) });
     }
 
     std::uint32_t Equipment::revision(FormId actor) const
@@ -92,6 +95,7 @@ namespace FalloutScript
             starting.push_back(item);
         }
         worn.mArmor.insert(worn.mArmor.begin(), starting.begin(), starting.end());
+        worn.mMarked = false;
         return worn;
     }
 
@@ -99,62 +103,46 @@ namespace FalloutScript
     {
         // What a script took away (RemoveItem, RemoveAllItems) or gave away is off the character, which its item
         // hears as it does when the character takes it off
-        if (worn.mWeapon != 0 && mState.itemCount(actor, worn.mWeapon) <= 0)
-        {
-            noteChange(actor, worn.mWeapon, false);
-            worn.mWeapon = 0;
-            worn.mWeaponMods = 0;
-            worn.mDrawn = false;
-        }
         if (worn.mAmmo != 0 && mState.itemCount(actor, worn.mAmmo) <= 0)
         {
             noteChange(actor, worn.mAmmo, false);
             worn.mAmmo = 0;
         }
-        worn.mArmor.erase(std::remove_if(worn.mArmor.begin(), worn.mArmor.end(),
-                              [&](FormId item) {
-                                  if (mState.itemCount(actor, item) > 0)
-                                      return false;
-                                  noteChange(actor, item, false);
-                                  worn.mArmorConditions.erase(item);
-                                  return true;
-                              }),
-            worn.mArmor.end());
-        // The copy that is on is gone when the character has no copy like it (a script took it away and left others):
-        // another copy of the item is on then
+        // What is on is a stack of its own in the list of changes. One that has none yet (what a character starts in,
+        // what a save from before the list had) is put on now
+        if (!worn.mMarked)
+        {
+            const auto mark = [&](FormId item, int copy) {
+                if (mState.putOn(actor, item, copy) < 0)
+                    mState.putOn(actor, item);
+            };
+            if (worn.mWeapon != 0)
+                mark(worn.mWeapon, copyOf(worn.mWeaponCondition, worn.mWeaponMods));
+            for (const FormId item : worn.mArmor)
+                mark(item, conditionOn(worn, item));
+            worn.mMarked = true;
+        }
         if (worn.mWeapon != 0)
-            worn.mWeaponCondition
-                = chooseCopy(actor, worn.mWeapon, worn.mWeaponCondition, worn.mWeaponMods, worn.mWeaponMods);
-        for (const FormId item : worn.mArmor)
         {
-            const auto set = worn.mArmorConditions.find(item);
-            int noMods = 0;
-            const int condition = chooseCopy(
-                actor, item, set == worn.mArmorConditions.end() ? ActorState::fullCondition : set->second, 0, noMods);
-            if (condition >= ActorState::fullCondition)
-                worn.mArmorConditions.erase(item);
-            else
-                worn.mArmorConditions[item] = condition;
+            const int copy = mState.copyOn(actor, worn.mWeapon);
+            if (copy < 0)
+            {
+                noteChange(actor, worn.mWeapon, false);
+                worn.mWeapon = 0;
+                worn.mDrawn = false;
+            }
+            worn.mWeaponCondition = copy < 0 ? int(ActorState::fullCondition) : copyCondition(copy);
+            worn.mWeaponMods = copy < 0 ? 0 : copyMods(copy);
         }
-    }
-
-    int Equipment::chooseCopy(FormId actor, FormId item, int asked, int askedMods, int& mods)
-    {
-        const std::vector<ActorState::ConditionStack> stacks = mState.conditions(actor, item);
-        if (stacks.empty())
-        {
-            mods = 0;
-            return ActorState::fullCondition;
-        }
-        if (asked >= 0)
-            for (const ActorState::ConditionStack& stack : stacks)
-                if (stack.mCondition == asked && stack.mMods == askedMods)
-                {
-                    mods = askedMods;
-                    return asked;
-                }
-        mods = stacks.front().mMods;
-        return stacks.front().mCondition;
+        std::erase_if(worn.mArmor, [&](FormId item) {
+            const int copy = mState.copyOn(actor, item);
+            worn.mArmorConditions.erase(item);
+            if (copy < 0)
+                noteChange(actor, item, false);
+            else if (copyCondition(copy) != ActorState::fullCondition)
+                worn.mArmorConditions[item] = copyCondition(copy);
+            return copy < 0;
+        });
     }
 
     int Equipment::conditionOn(const Worn& worn, FormId item) const
@@ -178,10 +166,13 @@ namespace FalloutScript
                     noteChange(actor, other, false);
         for (const FormId other : worn.mArmor)
             if (covers(other))
+            {
+                mState.takeOff(actor, other);
                 worn.mArmorConditions.erase(other);
+            }
         worn.mArmor.erase(std::remove_if(worn.mArmor.begin(), worn.mArmor.end(), covers), worn.mArmor.end());
         worn.mArmor.push_back(item);
-        if (condition < ActorState::fullCondition)
+        if (condition != ActorState::fullCondition)
             worn.mArmorConditions[item] = condition;
         else
             worn.mArmorConditions.erase(item);
@@ -194,6 +185,13 @@ namespace FalloutScript
             return Outcome::NotEquippable;
         if (info.mKind != ItemKind::Weapon && info.mKind != ItemKind::Armor && info.mKind != ItemKind::Ammo)
             return Outcome::NotEquippable;
+        // NV 0x88C8CC to 0x88C939: the player without the training does not put power armor on
+        if (actor == mPlayer && info.mKind == ItemKind::Armor && info.mPowerArmor && !powerArmorTraining())
+        {
+            if (mPowerArmorRefused)
+                mPowerArmorRefused();
+            return Outcome::NeedsPowerArmorTraining;
+        }
         if (mState.itemCount(actor, item) <= 0)
             return Outcome::NotCarried;
 
@@ -204,16 +202,54 @@ namespace FalloutScript
         const bool on = (info.mKind == ItemKind::Weapon && worn.mWeapon == item)
             || (info.mKind == ItemKind::Armor
                 && std::find(worn.mArmor.begin(), worn.mArmor.end(), item) != worn.mArmor.end());
-        const bool weaponOn = info.mKind == ItemKind::Weapon && worn.mWeapon == item;
-        int copyMods = 0;
-        const int copy = chooseCopy(actor, item, condition >= 0 ? condition : (on ? conditionOn(worn, item) : -1),
-            condition >= 0 ? mods : (weaponOn ? worn.mWeaponMods : 0), copyMods);
-        if (condition >= 0 && (copy != condition || copyMods != mods))
+        // Which copy: the one that was asked for, else the one that is on, else a plain one or the front stack's
+        // (0x4C01E4 to 0x4C0527)
+        const int asked = condition >= 0 ? copyOf(condition, mods) : -1;
+        const bool wears = info.mKind != ItemKind::Ammo;
+        const int before = wears ? mState.copyOn(actor, item) : -1;
+        const bool swaps = on && asked >= 0 && asked != before; // another copy of what is on
+        // 0x88DCAF: armor over a locked piece is not put on, without a word; 0x88DE30: a weapon asks for the hands,
+        // which the player is told are not free
+        if (info.mKind == ItemKind::Weapon && worn.mWeapon != 0 && (worn.mWeapon != item || swaps)
+            && mState.lockedOn(actor, worn.mWeapon))
+        {
+            if (actor == mPlayer && mLockRefused)
+                mLockRefused();
+            return Outcome::Locked;
+        }
+        if (info.mKind == ItemKind::Armor && std::any_of(worn.mArmor.begin(), worn.mArmor.end(), [&](FormId other) {
+                ItemInfo otherInfo;
+                return (other != item || swaps) && mState.lockedOn(actor, other)
+                    && (!mRecords.itemInfo(other, otherInfo) || (otherInfo.mSlots & info.mSlots) != 0);
+            }))
+            return Outcome::Locked;
+        int copyNumber = ActorState::fullCondition;
+        if (wears && !(on && asked < 0))
+        {
+            mState.takeOff(actor, item);
+            copyNumber = mState.putOn(actor, item, asked);
+        }
+        else if (wears)
+            copyNumber = before;
+        const auto putBack = [&] {
+            mState.takeOff(actor, item);
+            if (on)
+                mState.putOn(actor, item, before);
+        };
+        if (copyNumber < 0)
+        {
+            putBack();
             return Outcome::NotCarried;
+        }
+        const int copy = copyCondition(copyNumber);
+        const int copyMods = FalloutScript::copyMods(copyNumber);
         // A weapon or a piece of armor with no health left does not go on (one that is on and breaks stays on)
         if ((info.mKind == ItemKind::Weapon || info.mKind == ItemKind::Armor) && copy <= 0
             && !(on && conditionOn(worn, item) == copy))
+        {
+            putBack();
             return Outcome::Broken;
+        }
         switch (info.mKind)
         {
             case ItemKind::Weapon:
@@ -227,7 +263,10 @@ namespace FalloutScript
                     return Outcome::Equipped;
                 }
                 if (worn.mWeapon != 0)
+                {
+                    mState.takeOff(actor, worn.mWeapon);
                     noteChange(actor, worn.mWeapon, false);
+                }
                 worn.mWeapon = item;
                 worn.mWeaponCondition = copy;
                 worn.mWeaponMods = copyMods;
@@ -244,7 +283,7 @@ namespace FalloutScript
                 {
                     if (copy == conditionOn(worn, item))
                         return Outcome::AlreadyEquipped;
-                    if (copy < ActorState::fullCondition)
+                    if (copy != ActorState::fullCondition)
                         worn.mArmorConditions[item] = copy;
                     else
                         worn.mArmorConditions.erase(item);
@@ -257,6 +296,16 @@ namespace FalloutScript
         }
         noteChange(actor, item, true);
         return Outcome::Equipped;
+    }
+
+    void Equipment::setLocked(FormId actor, FormId item, bool locked)
+    {
+        mState.setLockedOn(actor, item, locked);
+    }
+
+    bool Equipment::isLocked(FormId actor, FormId item)
+    {
+        return mState.lockedOn(actor, item);
     }
 
     void Equipment::wearBestArmor(FormId actor)
@@ -302,8 +351,16 @@ namespace FalloutScript
         // that is on stays on when another is only as good
         std::vector<const Piece*> chosen;
         std::uint32_t covered = 0; // by what is put on the upper body
+        // A locked piece (extra 0x3E) stays on and is the pick of its parts (0x4C8220 at its start, 0x418B10); being
+        // on, it is not put on again (0x575400), and nothing goes on over it (0x88DCAF)
+        std::uint32_t locked = 0;
+        for (const FormId worn : armor(actor))
+            if (ItemInfo info; isLocked(actor, worn) && mRecords.itemInfo(worn, info))
+                locked |= info.mSlots;
         for (std::uint32_t slot = 1; slot < (1u << 20); slot <<= 1)
         {
+            if ((locked & slot) != 0)
+                continue;
             const Piece* best = nullptr;
             for (const Piece& piece : pieces)
                 if ((piece.mSlots & slot) != 0
@@ -318,11 +375,14 @@ namespace FalloutScript
                 covered = best->mSlots;
             else if ((best->mSlots & BipedSlot::upperBody) != 0)
                 continue; // what covers the upper body too is put on for that part only (0x60498A-0x6049AE)
+            if ((best->mSlots & locked) != 0)
+                continue;
             std::erase_if(chosen, [&](const Piece* on) { return (on->mSlots & best->mSlots) != 0; });
             chosen.push_back(best);
         }
         for (const FormId worn : armor(actor))
-            if (std::none_of(chosen.begin(), chosen.end(), [&](const Piece* on) { return on->mItem == worn; }))
+            if (!isLocked(actor, worn)
+                && std::none_of(chosen.begin(), chosen.end(), [&](const Piece* on) { return on->mItem == worn; }))
                 unequip(actor, worn);
         for (const Piece* piece : chosen)
             equip(actor, piece->mItem, piece->mCondition);
@@ -352,8 +412,15 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Worn& worn = wornOf(actor);
         tidy(actor, worn);
+        if (mState.lockedOn(actor, item))
+        {
+            if (actor == mPlayer && mLockRefused)
+                mLockRefused();
+            return false;
+        }
         if (worn.mWeapon == item)
         {
+            mState.takeOff(actor, item);
             worn.mWeapon = 0;
             worn.mWeaponMods = 0;
             worn.mDrawn = false;
@@ -370,6 +437,7 @@ namespace FalloutScript
         const auto armor = std::find(worn.mArmor.begin(), worn.mArmor.end(), item);
         if (armor == worn.mArmor.end())
             return false;
+        mState.takeOff(actor, item);
         worn.mArmor.erase(armor);
         worn.mArmorConditions.erase(item);
         noteChange(actor, item, false);
@@ -378,8 +446,7 @@ namespace FalloutScript
 
     bool Equipment::isEquipped(FormId actor, FormId item, int condition, int mods)
     {
-        return equippedCondition(actor, item) == std::clamp(condition, 0, int(ActorState::fullCondition))
-            && equippedMods(actor, item) == mods;
+        return equippedCopy(actor, item) == copyOf(condition, mods);
     }
 
     int Equipment::equippedMods(FormId actor, FormId item)
@@ -393,6 +460,11 @@ namespace FalloutScript
     }
 
     int Equipment::equippedCondition(FormId actor, FormId item)
+    {
+        return std::min(ownCondition(actor, item), int(ActorState::fullCondition));
+    }
+
+    int Equipment::ownCondition(FormId actor, FormId item)
     {
         if (item == 0 || actor == 0)
             return -1;
@@ -410,7 +482,8 @@ namespace FalloutScript
     {
         if (item == 0 || actor == 0)
             return false;
-        condition = std::clamp(condition, 0, int(ActorState::fullCondition));
+        if (condition != mendedCondition)
+            condition = std::clamp(condition, 0, int(ActorState::fullCondition));
         const std::lock_guard lock(mMutex);
         Worn& worn = wornOf(actor);
         tidy(actor, worn);
@@ -421,11 +494,11 @@ namespace FalloutScript
         if (before == condition)
             return true;
         // The copy that is on is the one that changes
-        if (mState.setCondition(actor, item, before, condition, 1, weapon ? worn.mWeaponMods : 0) < 1)
+        if (!mState.setConditionOn(actor, item, condition))
             return false;
         if (weapon)
             worn.mWeaponCondition = condition;
-        else if (condition < ActorState::fullCondition)
+        else if (condition != ActorState::fullCondition)
             worn.mArmorConditions[item] = condition;
         else
             worn.mArmorConditions.erase(item);
@@ -609,8 +682,8 @@ namespace FalloutScript
         {
             ItemInfo info;
             if (mRecords.itemInfo(piece.mItem, info))
-                total += Wear::armorValue(provider ? provider() : newVegas, pick(info),
-                    static_cast<double>(piece.mCondition) / ActorState::fullCondition);
+                total
+                    += Wear::armorValue(provider ? provider() : newVegas, pick(info), conditionShare(piece.mCondition));
         }
         return total;
     }
@@ -690,16 +763,180 @@ namespace FalloutScript
         mWorn[actor].mDrawn = drawn;
     }
 
+    int Equipment::inventoryRows(FormId holder)
+    {
+        std::vector<std::pair<FormId, int>> held;
+        if (!mState.holdsItems(holder))
+            return -2; // 0x5755A4, 0x5755F9
+        if (!mState.items(holder, held))
+            return 0;
+        std::vector<FormId> base;
+        if (mBaseContainer)
+            base = mBaseContainer(holder);
+        int rows = 0;
+        for (const auto& [item, count] : held)
+        {
+            const std::vector<ActorState::Stack> stacks = mState.stacks(holder, item);
+            const bool ofBase = std::find(base.begin(), base.end(), item) != base.end();
+            bool worn = false;
+            bool owned = false;
+            int own = 0;
+            for (const ActorState::Stack& stack : stacks)
+            {
+                worn = worn || stack.mWorn;
+                // 0x41D120: an owner and a count alone make no row of the stack's own; 0x41D030: one row for all such
+                if (!stack.mWorn && stack.mKey == ActorState::fullCondition)
+                {
+                    owned = owned || stack.mOwner != 0;
+                    continue;
+                }
+                if (stack.mCount > 0)
+                    ++rows;
+                if (!stack.mWorn) // 0x4BC8F0
+                    own += stack.mCount;
+            }
+            if (owned)
+                ++rows;
+            // 0x4C91B7-0x4C9201: an item of the base container has no row for the rest while a copy is worn; one that
+            // came later has (0x4C9248-0x4C94BB)
+            if (own < count && !(ofBase && worn))
+                ++rows;
+        }
+        return rows;
+    }
+
+    void Equipment::removeAllItems(
+        FormId source, FormId target, bool retain, bool quiet, const std::function<bool(FormId)>& leaves)
+    {
+        std::vector<std::pair<FormId, int>> held;
+        if (source == 0 || !mState.items(source, held))
+            return;
+        const bool moves = target != 0 && target != source;
+        const bool tell = target != 0 && target == mPlayer && !quiet && mItemAdded;
+        const FormId stamp = moves && retain && mStampOwnerOf ? mStampOwnerOf(source) : 0;
+        // 0x4CEA24 to 0x4CEA41: the plain copies of the first loop get the source's base form (an actor's extra 0x2E),
+        // whatever the source is
+        FormId base = 0;
+        if (!(moves && retain && mState.baseOf(source, base)))
+            base = 0;
+        const FormId playerBase = moves && target == mPlayer && mPlayerBase ? mPlayerBase() : 0;
+        // 0x892590: the player takes no stamp of its own base
+        const auto owned = [&](FormId owner) { return owner != 0 && !(target == mPlayer && owner == playerBase); };
+        constexpr FormId caps = 0xF;
+
+        // 0x4CE3E9: the items of the base container first, in its order; then the rest (0x4CEC92)
+        std::vector<std::pair<FormId, bool>> order;
+        std::set<FormId> first;
+        const auto holds = [&held](FormId item) {
+            return std::any_of(held.begin(), held.end(), [item](const auto& entry) { return entry.first == item; });
+        };
+        if (mBaseContainer)
+            for (const FormId item : mBaseContainer(source))
+                if (holds(item) && first.insert(item).second)
+                    order.emplace_back(item, true);
+        for (const auto& entry : held)
+            if (!first.contains(entry.first))
+                order.emplace_back(entry.first, false);
+
+        for (const auto& [item, firstLoop] : order)
+        {
+            if (leaves && leaves(item))
+                continue;
+            ItemInfo info;
+            // 0x4CE4A8 to 0x4CE4C1, 0x4CEDC9: the player's quest items never move; a worn one is only taken off
+            if (mRecords.itemInfo(item, info) && info.mQuestItem && source == mPlayer)
+            {
+                unequip(source, item);
+                continue;
+            }
+            // 0x4CE580, 0x4CED23 to 0x4CED5D
+            if (mState.keptByRemoveAll(source, item))
+                continue;
+            // Each stack goes with its own count, then the plain copies (0x4CEF82 to 0x4CF6A7); a worn copy is taken
+            // off as it goes (0x4CE913)
+            std::vector<ActorState::Stack> stacks;
+            const int leftover = mState.takeAll(source, item, stacks);
+            int total = leftover;
+            for (const ActorState::Stack& stack : stacks)
+                total += stack.mCount;
+            if (moves)
+            {
+                for (const ActorState::Stack& stack : stacks)
+                {
+                    FormId owner = stack.mOwner != 0 ? stack.mOwner : (item != caps ? stamp : 0);
+                    if (!owned(owner))
+                        owner = 0;
+                    mState.addOwned(target, item, stack.mCount, stack.mKey, owner);
+                }
+                const FormId owner = firstLoop ? base : (stacks.empty() && item != caps ? stamp : 0);
+                mState.addOwned(target, item, leftover, ActorState::fullCondition, owned(owner) ? owner : 0);
+            }
+            if (!tell)
+                continue;
+            if (firstLoop)
+            {
+                if (leftover > 0)
+                    mItemAdded(item, leftover);
+            }
+            else if (stacks.empty())
+                mItemAdded(item, total);
+            else
+            {
+                int left = total;
+                for (const ActorState::Stack& stack : stacks)
+                {
+                    left -= stack.mCount;
+                    mItemAdded(item, left > 1 ? stack.mCount : 1);
+                }
+                if (leftover > 0)
+                    mItemAdded(item, leftover);
+            }
+        }
+    }
+
+    void Equipment::setPowerArmorTraining(bool can)
+    {
+        const std::lock_guard lock(mMutex);
+        mPowerArmorTraining = can;
+    }
+
+    bool Equipment::powerArmorTraining() const
+    {
+        const std::lock_guard lock(mMutex);
+        return mPowerArmorTraining;
+    }
+
     void addEquipmentCommands(Interpreter& interpreter, Equipment& equipment, FormLists* lists, ActorValues* values)
     {
+        // RemoveAllItems target, retain ownership, hide the notice (NV 0x5B5690); no result
+        interpreter.setHandler("RemoveAllItems", [&equipment](CallContext& call) {
+            if (call.mReference != 0)
+                equipment.removeAllItems(
+                    call.mReference, formArgument(call, 0), intArgument(call, 1) != 0, intArgument(call, 2) != 0);
+            return 0.0;
+        });
+        // NV 0x5DC6A0: any value but 0 lets the player wear power armor; no result
+        interpreter.setHandler("SetPCCanUsePowerArmor", [&equipment](CallContext& call) {
+            equipment.setPowerArmorTraining(intArgument(call, 0) != 0);
+            return 0.0;
+        });
         interpreter.setHandler("EquipItem", [&equipment](CallContext& call) {
             const FormId actor = call.mReference;
             const FormId item = formArgument(call, 0);
-            // One that is worn already stays as it is, with no line (0x5D01B2)
-            if (actor == 0 || item == 0 || equipment.isWorn(actor, item))
+            if (actor == 0 || item == 0)
                 return 0.0;
+            // The second argument locks it on (0x4C06D5), or no longer
+            const bool locks = intArgument(call, 1) > 0;
+            // One that is worn already stays as it is, with no line (0x5D01B2), but for its lock (0x5D01AD)
+            if (equipment.isWorn(actor, item))
+            {
+                equipment.setLocked(actor, item, locks);
+                return 0.0;
+            }
             using Notice = ActorState::ItemNotice;
             const Equipment::Outcome outcome = equipment.equip(actor, item);
+            if (locks)
+                equipment.setLocked(actor, item, true);
             if (outcome == Equipment::Outcome::Broken)
                 equipment.state().noticeItem(actor, item, 1, Notice::Broken); // 0x88CB1D, 0x88CC03
             if (outcome == Equipment::Outcome::Broken || outcome == Equipment::Outcome::Equipped
@@ -712,12 +949,15 @@ namespace FalloutScript
                 equipment.state().noticeItem(actor, item, 1, Notice::Equipped);
             return 0.0;
         });
+        // NV 0x5D0300: only an item that is worn is taken off (0x5D03EA), and only then is the player told "<name> was
+        // unequipped.", unless the third argument is not 0 (0x5D0422 to 0x5D046D)
         interpreter.setHandler("UnequipItem", [&equipment](CallContext& call) {
             const FormId actor = call.mReference;
             const FormId item = formArgument(call, 0);
             // Only what is worn comes off (0x5D03EA-0x5D03F6), which ammunition is not
             if (actor == 0 || !equipment.isWorn(actor, item))
                 return 0.0;
+            equipment.setLocked(actor, item, false); // 0x5D0401
             using Notice = ActorState::ItemNotice;
             if (equipment.unequip(actor, item))
                 equipment.state().noticeItem(actor, item, 1, Notice::TakenOffSound); // 0x88D93B, 0x88DAED
@@ -742,28 +982,6 @@ namespace FalloutScript
                     return 0.0;
                 }
                 return adding(call);
-            });
-        // RemoveItem takes the worn mark off the item before it takes any away, even when some copies stay (0x5B50F2 to
-        // 0x5B5122: when the count left after the clamp to what is held is above 0). What 0x5B50E8 drops before the
-        // test of the count is the extra 0x3E (0x41AB70 with 0 removes it, 0x41AC0E), not the worn mark: 0x575400 still
-        // finds the item worn after it (0x5B5103).
-        // A form list runs the whole path for each member in turn (0x5B4FAC)
-        if (Handler removing = interpreter.handlerOf("RemoveItem"))
-            interpreter.setHandler("RemoveItem", [&equipment, removing, lists](CallContext& call) {
-                const FormId argument = formArgument(call, 0);
-                if (call.mReference == 0 || argument == 0)
-                    return removing(call);
-                for (const FormId item : itemsOfArgument(equipment.state(), lists, argument))
-                {
-                    if (intArgument(call, 1) > 0 && equipment.state().itemCount(call.mReference, item) > 0
-                        && equipment.isWorn(call.mReference, item))
-                        equipment.unequip(call.mReference, item);
-                    CallContext each = call;
-                    each.mArguments[0].mNumber = static_cast<double>(item);
-                    removing(each);
-                    call.mFailed = call.mFailed || each.mFailed;
-                }
-                return 0.0;
             });
         // The health that a command gives an item is a fraction of the most it has (the name says percent; the executable
         // reads 0 to 1, Mac round 12AW S12). A copy that is not whole is a copy of its own.
@@ -798,8 +1016,18 @@ namespace FalloutScript
                 equipment.modWeaponPercent(call.mReference, percent);
             return 0.0;
         });
-        interpreter.setHandler("GetEquipped", [&equipment](CallContext& call) {
-            return call.mReference != 0 && equipment.isWorn(call.mReference, formArgument(call, 0)) ? 1.0 : 0.0;
+        // NV 0x59DA90: a form list (type 0x55) is worn when any of its forms is, one level down (0x59DB13 to 0x59DB93)
+        interpreter.setHandler("GetEquipped", [&equipment, lists](CallContext& call) {
+            const FormId form = formArgument(call, 0);
+            if (call.mReference == 0 || form == 0)
+                return 0.0;
+            std::vector<FormId> members;
+            if (lists == nullptr || !lists->members(form, members))
+                members.assign(1, form);
+            for (const FormId member : members)
+                if (equipment.isWorn(call.mReference, member))
+                    return 1.0;
+            return 0.0;
         });
         interpreter.setHandler("IsWeaponOut", [&equipment](CallContext& call) {
             return call.mReference != 0 && equipment.weaponDrawn(call.mReference) ? 1.0 : 0.0;
@@ -830,7 +1058,7 @@ namespace FalloutScript
                 + modifiers;
         });
         interpreter.setHandler("GetArmorRatingUpperBody", [&equipment](CallContext& call) {
-            return call.mReference != 0 ? equipment.upperBodyClass(call.mReference) : 0.0;
+            return call.mReference != 0 ? static_cast<double>(equipment.upperBodyClass(call.mReference)) : 0.0;
         });
     }
 }

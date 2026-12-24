@@ -41,6 +41,12 @@ void ESM4::Armor::load(ESM4::Reader& reader)
         const ESM4::SubRecordHeader& subHdr = reader.subRecordHeader();
         switch (subHdr.typeId)
         {
+            case ESM::fourCC("OBND"):
+                if (subHdr.dataSize == sizeof(mBounds))
+                    reader.get(mBounds);
+                else
+                    reader.skipSubRecordData();
+                break;
             case ESM::fourCC("EDID"):
                 reader.getZString(mEditorId);
                 break;
@@ -119,6 +125,13 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             }
             case ESM::fourCC("MOD2"):
                 reader.getZString(mModelMaleWorld);
+                break;
+            case ESM::fourCC("MODD"): // FO3
+            case ESM::fourCC("MOSD"): // FO3
+                if (subHdr.dataSize == 1)
+                    reader.get(subHdr.typeId == ESM::fourCC("MODD") ? mModelFlagsMale : mModelFlagsFemale);
+                else
+                    reader.skipSubRecordData();
                 break;
             case ESM::fourCC("MOD3"):
                 reader.getZString(mModelFemale);
@@ -207,6 +220,9 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("REPL"): // the list of the things that mend it
                 reader.getFormId(mRepairList);
                 break;
+            case ESM::fourCC("BIPL"): // FO3, FONV
+                reader.getFormId(mBipedModels);
+                break;
             case ESM::fourCC("ETYP"):
                 if (subHdr.dataSize == sizeof(mEquipmentType))
                     reader.get(mEquipmentType);
@@ -234,6 +250,14 @@ void ESM4::Armor::load(ESM4::Reader& reader)
                 else
                     reader.skipSubRecordData();
                 break;
+            case ESM::fourCC("DEST"):
+            case ESM::fourCC("DSTD"):
+            case ESM::fourCC("DMDL"):
+            case ESM::fourCC("DMDT"):
+            case ESM::fourCC("DMDS"):
+            case ESM::fourCC("DSTF"): // Destructible: health, stages and their models
+                readDestructionSubRecord(reader, mDestruction);
+                break;
             case ESM::fourCC("MODT"):
             case ESM::fourCC("MO2B"):
             case ESM::fourCC("MO3B"):
@@ -243,7 +267,6 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("MO3T"):
             case ESM::fourCC("MO4T"):
             case ESM::fourCC("MO4S"):
-            case ESM::fourCC("OBND"):
             case ESM::fourCC("RNAM"): // race formid
             case ESM::fourCC("KSIZ"):
             case ESM::fourCC("KWDA"):
@@ -253,21 +276,12 @@ void ESM4::Armor::load(ESM4::Reader& reader)
             case ESM::fourCC("EAMT"):
             case ESM::fourCC("EITM"):
             case ESM::fourCC("VMAD"):
-            case ESM::fourCC("BIPL"): // FO3
-            case ESM::fourCC("MODD"): // FO3
-            case ESM::fourCC("MOSD"): // FO3
             case ESM::fourCC("MODS"): // FO3
             case ESM::fourCC("MO3S"): // FO3
             case ESM::fourCC("BNAM"): // FONV
             case ESM::fourCC("DAMC"): // Destructible
-            case ESM::fourCC("DEST"):
             case ESM::fourCC("DMDC"):
-            case ESM::fourCC("DMDL"):
-            case ESM::fourCC("DMDT"):
-            case ESM::fourCC("DMDS"):
             case ESM::fourCC("DSTA"):
-            case ESM::fourCC("DSTD"):
-            case ESM::fourCC("DSTF"): // Destructible end
             case ESM::fourCC("APPR"): // FO4
             case ESM::fourCC("DAMA"): // FO4
             case ESM::fourCC("FNAM"): // FO4

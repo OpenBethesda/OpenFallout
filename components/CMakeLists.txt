@@ -362,7 +362,18 @@ add_component_dir (falloutscript
     worldcommands worldmath worldrules
     crime standing
     actorstatus
+    changesmap
     restrictions
+    characterbody
+    ragdollrules
+    grabrules
+    navmeshsearch
+    navmeshdoors
+    navmeshroute
+    navmeshsmoother
+    navmeshpather
+    pathfollower
+    placedwater
     )
 
 add_component_dir (misc

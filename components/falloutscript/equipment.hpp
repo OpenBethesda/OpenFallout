@@ -17,10 +17,6 @@ namespace FalloutScript
 {
     class ActorValues;
     class FormLists;
-}
-
-namespace FalloutScript
-{
     class ActorState;
     class Interpreter;
 
@@ -49,7 +45,14 @@ namespace FalloutScript
         double mWeight = 0;
         /// Weapons and armor: the most health a copy has (the record's health; 0 for an item that does not wear out)
         double mHealth = 0;
-        /// Armor: the general flags byte of BMDT (0x80 heavy); GetArmorRatingUpperBody reads it
+        /// Armor: power armor (the general flag 0x20 of its record, FalloutNV.exe 0x480D10 on item+0x70)
+        bool mPowerArmor = false;
+        /// Armor: the general flag 0x40 of its record (NV 0x480D90 on item+0x70), which RemoveAllItems leaves behind
+        bool mNonPlayable = false;
+        /// The record's quest item flag 0x400 (NV vfunc 0x94, 0x401190)
+        bool mQuestItem = false;
+        /// Armor: the general flags byte of its record (BMDT, NV item+0x70 byte 8; 0x80 heavy), which
+        /// GetArmorRatingUpperBody reads
         std::uint8_t mGeneralFlags = 0;
     };
 
@@ -112,8 +115,58 @@ namespace FalloutScript
             NotCarried, // the character does not have the item
             NotEquippable, // no weapon, armor or ammunition
             Broken, // the copy has no health left (the executable's EquipItem refuses it: sCantEquipBrokenItem)
+            NeedsPowerArmorTraining, // the player may not wear power armor yet (sCantEquipPowerArmor)
+            Locked, // what is on in its place is locked there (EquipItem's second argument)
         };
 
+        /// The player, whom SetPCCanUsePowerArmor is about
+        void setPlayer(FormId player) { mPlayer = player; }
+        /// SetPCCanUsePowerArmor (NV 0x5DC6A0: [player+0x7C7]); false for a new game (0x938FC8, 0x95CB63), and the
+        /// save keeps it (written 0x959798, read back 0x95AA52)
+        void setPowerArmorTraining(bool can);
+        bool powerArmorTraining() const;
+        /// What the host does when EquipItem refuses power armor to the player: the exe shows sCantEquipPowerArmor
+        /// for 2 seconds with the sad face (0x88C911 to 0x88C931)
+        void setPowerArmorRefusedListener(std::function<void()> listener) { mPowerArmorRefused = std::move(listener); }
+        /// What the host does when a locked item of the player does not come off: the exe shows sCantUnequipGeneric
+        /// (0x88D83D)
+        void setLockRefusedListener(std::function<void()> listener) { mLockRefused = std::move(listener); }
+
+        /// RemoveAllItems (NV 0x5B5690, mover 0x4CE380; Fallout 3 0x51E520, 0x489D70): what the source holds goes to
+        /// the target, or out of the game with none. The player's quest items stay and a worn one is only taken off
+        /// (0x4CE4C1); a non-playable item stays whoever holds it (ActorState::keptByRemoveAll, 0x4CE580). The first
+        /// loop takes the items of the base container (`setBaseContainer`), the second the rest (0x4CEC92). Copies
+        /// with a list of extra data (wear, mods, an owner) are stacks; the rest are plain. Owned copies keep their
+        /// owner, but the player's own (0x892590). With `retain` (the second argument, 0x5B56E6) copies with no owner
+        /// get one: stacks the source's owner (`setStampOwner`, 0x4CE783) unless they are caps, form 0xF (0x4CE7EB,
+        /// 0x4CF353); the plain copies of the first loop the source's base form (0x4CEA24), caps too; those of the
+        /// second loop the source's owner unless they are caps when the item has no stack (0x4CF930), and none when it
+        /// has (0x4CF690). The listener is told what the player gets unless `quiet`: in the first loop the plain
+        /// copies (0x4CEAD7), in the second each stack and then the plain copies (0x4CF460, 0x4CF6E5), a stack as one
+        /// copy when no more than one is left after it (0x4CF494), or all of an item with no stack (0x4CFA18).
+        /// RemoveAllTypedItems (NV 0x5B55A0) is the same mover with items to leave (0x4CE454-0x4CE491, before all
+        /// else).
+        void removeAllItems(
+            FormId source, FormId target, bool retain, bool quiet, const std::function<bool(FormId item)>& leaves = {});
+        /// How many rows a list of what the holder has would show (NV 0x575590, 0x4C8FD0): for each item its stacks,
+        /// one for the copies that only have an owner, and one for plain copies; -2 for a thing that can hold nothing
+        int inventoryRows(FormId holder);
+        /// The items the base of a holder lists, in its order, but for those a levelled list gave as well (they have a
+        /// stack with ExtraLeveledItem, 0x2F, which the first loop leaves to the second: 0x4CE5A5, 0x4CED66)
+        void setBaseContainer(std::function<std::vector<FormId>(FormId holder)> items)
+        {
+            mBaseContainer = std::move(items);
+        }
+        /// The host's owner for the stamp of RemoveAllItems (NV 0x4CE783 to 0x4CE7D4), and the player's base
+        void setStampOwner(std::function<FormId(FormId source)> ownerOf, std::function<FormId()> playerBase)
+        {
+            mStampOwnerOf = std::move(ownerOf);
+            mPlayerBase = std::move(playerBase);
+        }
+        void setItemAddedListener(std::function<void(FormId item, int count)> listener)
+        {
+            mItemAdded = std::move(listener);
+        }
         /// Puts the item on. A weapon takes the place of the weapon held, armor the place of the armor that covers
         /// any of the same body parts, and ammunition the place of the ammunition chosen. `condition` says which copy of
         /// the item goes on (the condition it has, as ActorState counts it); a negative one is the best copy. A copy of
@@ -123,9 +176,12 @@ namespace FalloutScript
         /// Puts on the best armor for each part of the body out of all the character has, as the executables do when a
         /// script gives a character something (FalloutNV.exe 0x6047C0, 0x4C8220; Fallout3.exe 0x555DB0, 0x488040)
         void wearBestArmor(FormId actor);
-        /// Takes the item off; false when it was not on
+        /// Takes the item off; false when it was not on, or is locked where it is (0x88D80D)
         bool unequip(FormId actor, FormId item);
         bool isEquipped(FormId actor, FormId item);
+        /// Locks what is on where it is, or no longer (extra 0x3E)
+        void setLocked(FormId actor, FormId item, bool locked);
+        bool isLocked(FormId actor, FormId item);
         /// Whether scripts see the item as worn (extra 0x16 or 0x17 on it): a weapon or armor that is on, but not the
         /// ammunition in use, which the character's process keeps (GetEquipped 0x59DA90, 0x88CDE4)
         bool isWorn(FormId actor, FormId item);
@@ -133,12 +189,14 @@ namespace FalloutScript
         bool isEquipped(FormId actor, FormId item, int condition, int mods = 0);
         /// The condition of the copy that is on, -1 when the item is not on. Ammunition has none: it is full.
         int equippedCondition(FormId actor, FormId item);
+        /// The same, with `mendedCondition` for a copy that a repair made whole
+        int ownCondition(FormId actor, FormId item);
         /// The mods installed in the weapon that is on (a mask of its slots); 0 when the item is not on or has none
         int equippedMods(FormId actor, FormId item);
         /// The same copies as the numbers a list names them by (see copyOf); -1 for the copy that is on when none is
         int equippedCopy(FormId actor, FormId item)
         {
-            const int condition = equippedCondition(actor, item);
+            const int condition = ownCondition(actor, item);
             return condition < 0 ? -1 : copyOf(condition, equippedMods(actor, item));
         }
         bool isEquippedCopy(FormId actor, FormId item, int copy)
@@ -220,6 +278,7 @@ namespace FalloutScript
             FormId mActor = 0;
             FormId mItem = 0;
             bool mWorn = false;
+            std::uint32_t mScript = 0; // the number of the copy (ActorState::Stack)
         };
         /// The changes since this was last called (at most 1024 are kept), for the events of the items (OnEquip,
         /// OnUnequip), which the game raises when it is ready for scripts to run
@@ -242,6 +301,7 @@ namespace FalloutScript
             std::map<FormId, int> mArmorConditions;
             bool mDrawn = false;
             bool mSeeded = false; // what the character wears at the start is in mArmor
+            bool mMarked = false; // what is on is a stack of its own in the holder's list (ActorState::putOn)
         };
 
         /// What the actor holds and wears; a character that is looked at for the first time wears what its record says
@@ -256,9 +316,6 @@ namespace FalloutScript
         /// The condition that the copy of the item that is on has, in the copies that the actor holds. The caller holds
         /// the lock.
         int conditionOn(const Worn& worn, FormId item) const;
-        /// Which copy: the condition and mods asked for if the actor has a copy like that, else the best (-1 for no copy).
-        /// `mods` is the mods of the copy that is chosen.
-        int chooseCopy(FormId actor, FormId item, int asked, int askedMods, int& mods);
 
         void noteChange(FormId actor, FormId item, bool worn);
 
@@ -274,6 +331,14 @@ namespace FalloutScript
 
         ItemRecords& mRecords;
         ActorState& mState;
+        FormId mPlayer = 0;
+        bool mPowerArmorTraining = false;
+        std::function<void()> mPowerArmorRefused;
+        std::function<void()> mLockRefused;
+        std::function<void(FormId, int)> mItemAdded;
+        std::function<FormId(FormId)> mStampOwnerOf;
+        std::function<FormId()> mPlayerBase;
+        std::function<std::vector<FormId>(FormId)> mBaseContainer;
         mutable std::mutex mMutex;
         std::map<FormId, Worn> mWorn;
         std::vector<WornChange> mChanges;
@@ -285,7 +350,7 @@ namespace FalloutScript
     /// Gives the commands about what characters hold and wear to the interpreter: EquipItem, UnequipItem, GetEquipped,
     /// IsWeaponOut, GetWeaponAnimType, GetArmorRating and GetArmorRatingUpperBody. Those that the command table does
     /// not have are left out.
-    /// `lists`: as for addActorCommands, so that RemoveItem of a form list takes each member off first
+    /// `lists`: as for addActorCommands, so that a form list stands for its members (GetEquipped)
     /// With values, GetArmorRating answers as the exe's DamageResist (see the handler); without, the worn armor alone
     void addEquipmentCommands(
         Interpreter& interpreter, Equipment& equipment, FormLists* lists = nullptr, ActorValues* values = nullptr);

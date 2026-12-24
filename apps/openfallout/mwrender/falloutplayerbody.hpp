@@ -38,6 +38,8 @@ namespace Resource
 
 namespace OFRender
 {
+    class Animation;
+
     class ESM4NpcAnimation;
     class RenderingManager;
 
@@ -65,10 +67,11 @@ namespace OFRender
         FalloutPlayerBody& operator=(const FalloutPlayerBody&) = delete;
 
         /// Makes the body again from `record` (copied; the character that the skeleton and body come from is
-        /// `templateId`), wearing `armor` (which must outlive it), moved by the speed of `player`. `revision` is the
-        /// number the caller gave to this look (see `revision`). False when it cannot be made, and then nothing shows.
+        /// `templateId`), wearing `armor` (which must outlive it) and the parts `weaponParts` of its weapon, moved by
+        /// the speed of `player`. `revision` is the number the caller gave to this look (see `revision`). False when it
+        /// cannot be made, and then nothing shows.
         bool set(const ESM::RefId& templateId, const ESM4::Npc& record, const std::vector<const ESM4::Armor*>& armor,
-            const OFWorld::Ptr& player, std::uint64_t revision);
+            ESM::FormId weaponParts, const OFWorld::Ptr& player, std::uint64_t revision);
 
         /// The number of the look that the body was made from
         std::uint64_t revision() const { return mRevision; }
@@ -106,6 +109,8 @@ namespace OFRender
 
         /// The player has died: the body falls as a character of the world does, and lies there until it is made again
         void die();
+        /// The animation of the body, whose bones a ragdoll moves when it is down
+        const Animation* animation() const;
         /// Whether the body has fallen
         bool isDown() const;
 

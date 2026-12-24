@@ -10,6 +10,7 @@
 
 #include "../mwbase/environment.hpp"
 #include "../mwgui/falloutmenuresources.hpp"
+#include "../mwscript/falloutscripts.hpp"
 
 #include "context.hpp"
 
@@ -17,9 +18,31 @@ namespace OFLua
 {
     namespace
     {
+        // The scripts are told which menus are on the screen, by the class of their root tile (MenuMode)
+        void tellShown(FalloutMenu::OpenMenu& menu, bool shown)
+        {
+            if (!OFBase::Environment::get().hasFalloutScripts())
+                return;
+            FalloutMenu::Menu& tiles = menu.menu();
+            OFBase::Environment::get().getFalloutScripts()->noteMenu(
+                &menu, shown ? static_cast<int>(tiles.number(tiles.root(), "class")) : 0);
+        }
+
         struct LuaMenu
         {
             std::unique_ptr<FalloutMenu::OpenMenu> mMenu;
+
+            explicit LuaMenu(std::unique_ptr<FalloutMenu::OpenMenu> menu)
+                : mMenu(std::move(menu))
+            {
+            }
+            LuaMenu(LuaMenu&&) = default;
+            // A script that stopped did not close its menu
+            ~LuaMenu()
+            {
+                if (mMenu)
+                    tellShown(*mMenu, false);
+            }
         };
 
         // A tile is named by its name in the menu file or by the number `find` gave
@@ -108,6 +131,9 @@ namespace OFLua
             }
             return rows;
         };
+
+        // The menu is on the screen from now on, or no longer: a script's MenuMode asks for it
+        menuT["setShown"] = [](LuaMenu& self, bool shown) { tellShown(*self.mMenu, shown); };
 
         // A number that goes up whenever something that the picture depends on may have changed
         menuT["version"] = [](LuaMenu& self) { return self.mMenu->menu().generation(); };
@@ -327,7 +353,7 @@ namespace OFLua
                 *resources, std::string(file), float(width), float(height), pad.value_or(false), &error);
             if (!menu)
                 return { sol::nil, sol::make_object<std::string>(state, error) };
-            return { sol::make_object<LuaMenu>(state, LuaMenu{ std::move(menu) }), sol::nil };
+            return { sol::make_object<LuaMenu>(state, LuaMenu(std::move(menu))), sol::nil };
         };
 
         // The textures that menus asked for and the data does not have, so far

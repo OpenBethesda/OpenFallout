@@ -60,10 +60,14 @@ namespace
     constexpr std::uint16_t OpAddToFaction = 0x117F;
     constexpr std::uint16_t OpRemoveFromFaction = 0x1180;
 
-    class FakeRecords : public FalloutScript::ActorRecords
+    class FakeRecords : public FalloutScript::ActorRecords, public FalloutScript::ItemRecords
     {
     public:
+        // (no item is anything that can be worn: RemoveAllItems moves them all)
+        bool itemInfo(FormId, FalloutScript::ItemInfo&) override { return false; }
+
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
+        std::map<FormId, std::vector<std::pair<FormId, int>>> mGiven; // by levelled lists
         std::map<FormId, std::vector<std::pair<FormId, int>>> mFactions;
         std::set<FormId> mUnknown;
         std::set<FormId> mStartDead;
@@ -72,8 +76,10 @@ namespace
         std::set<FormId> mQuestItems;
         std::set<FormId> mNonPlayable;
         std::set<FormId> mNotBound;
+        std::set<FormId> mScripted;
         int mItemQuestions = 0;
 
+        bool hasScript(FormId item) override { return mScripted.count(item) != 0; }
         bool holdsItems(FormId holder) override { return mNonHolders.count(holder) == 0; }
         bool hasQuestItemFlag(FormId item) override { return mQuestItems.count(item) != 0; }
         bool isNonPlayable(FormId item) override { return mNonPlayable.count(item) != 0; }
@@ -106,6 +112,13 @@ namespace
             return true;
         }
 
+        bool containerItems(FormId holder, std::vector<std::pair<FormId, int>>& items,
+            std::vector<std::pair<FormId, int>>& given) override
+        {
+            given = mGiven[holder];
+            return initialItems(holder, items);
+        }
+
         bool initialFactions(FormId actor, std::vector<std::pair<FormId, int>>& factions) override
         {
             if (mUnknown.count(actor) != 0)
@@ -127,12 +140,14 @@ namespace
                                } };
         FakeRecords mRecords;
         ActorState mState{ mRecords };
+        FalloutScript::Equipment mEquipment{ mRecords, mState };
         FalloutScript::ActorValues mValues;
         FalloutScript::PlayerProgress mProgress;
 
         Runner()
         {
             FalloutScript::addActorCommands(mInterpreter, mState);
+            FalloutScript::addEquipmentCommands(mInterpreter, mEquipment);
             // The commands about the health of a character
             FalloutScript::addActorValueCommands(mInterpreter, mValues, mState, mProgress);
         }
@@ -362,6 +377,22 @@ namespace
         EXPECT_EQ(stacks[0].mCount, 1);
         EXPECT_EQ(stacks[1].mCondition, 200);
         EXPECT_EQ(stacks[1].mCount, 2);
+    }
+
+    // NV 0x482A90, 0x4C94F0: the base container's items keep their place, what the levelled lists gave comes after
+    TEST(FalloutScriptActorStateTest, the_items_of_the_base_container_come_first_and_keep_their_place)
+    {
+        FakeRecords records;
+        records.mItems[crate] = { { stimpak, 2 }, { caps, 5 }, { stimpak, 1 } };
+        records.mGiven[crate] = { { ncr, 1 }, { caps, 1 } };
+        ActorState state(records);
+        std::vector<std::pair<FormId, int>> items;
+        ASSERT_TRUE(state.items(crate, items));
+        EXPECT_EQ(items, (std::vector<std::pair<FormId, int>>{ { stimpak, 3 }, { caps, 6 }, { ncr, 1 } }));
+        EXPECT_EQ(state.removeItem(crate, stimpak, 3), 3);
+        state.addItem(crate, stimpak, 1);
+        ASSERT_TRUE(state.items(crate, items));
+        EXPECT_EQ(items, (std::vector<std::pair<FormId, int>>{ { stimpak, 1 }, { caps, 6 }, { ncr, 1 } }));
     }
 
     TEST(FalloutScriptActorStateTest, taking_items_takes_all_of_them_or_none)
@@ -642,6 +673,24 @@ namespace
         EXPECT_FALSE(state.falls(0));
     }
 
+    TEST(FalloutScriptActorStateTest, kill_leaves_an_actor_that_the_guard_keeps_and_asks_nothing_else)
+    {
+        FakeRecords records;
+        ActorState state(records);
+        bool asked = false;
+        state.setFallHandler([&](FormId) {
+            asked = true;
+            return false;
+        });
+        // 0x8BD700: invulnerable, a ghost or a child
+        state.setKillGuard([](FormId actor) { return actor == guard; });
+        EXPECT_FALSE(state.kill(guard));
+        EXPECT_FALSE(state.isDead(guard));
+        EXPECT_FALSE(asked);
+        EXPECT_TRUE(state.kill(guard + 1));
+        EXPECT_TRUE(state.isDead(guard + 1));
+    }
+
     TEST(FalloutScriptActorStateTest, a_new_game_forgets_the_killing_blows_of_the_old_one)
     {
         FakeRecords records;
@@ -713,6 +762,48 @@ namespace
         EXPECT_EQ(changes[0].mHolder, guard);
         EXPECT_EQ(changes[0].mItem, stimpak);
         EXPECT_EQ(changes[0].mCount, -7);
+    }
+
+    TEST(FalloutScriptActorStateTest, each_copy_of_an_item_with_a_script_has_a_number_that_goes_with_it)
+    {
+        FakeRecords records;
+        records.mScripted = { stimpak };
+        records.mItems[guard] = { { caps, 40 }, { stimpak, 2 } };
+        records.mItems[crate] = {};
+        ActorState state(records);
+
+        // What the record gives gets its numbers when they are asked for, and no event
+        const std::vector<ActorState::ScriptCopy> first = state.scriptCopies(guard);
+        ASSERT_EQ(first.size(), 2u);
+        EXPECT_NE(first[0].mScript, first[1].mScript);
+        EXPECT_THAT(state.scriptHolders(), ElementsAre(guard));
+        EXPECT_THAT(state.takeChanges(), IsEmpty());
+
+        state.addItem(guard, stimpak, 2);
+        const std::vector<ActorState::ItemChange> added = state.takeChanges();
+        ASSERT_EQ(added.size(), 1u);
+        ASSERT_EQ(added[0].mScripts.size(), 2u);
+        EXPECT_EQ(state.itemCount(guard, stimpak), 4);
+        EXPECT_EQ(state.scriptCopies(guard).size(), 4u);
+
+        // One that is taken and given to another keeps its number
+        ActorState::Stack taken;
+        const std::uint32_t before = state.removals(guard);
+        ASSERT_TRUE(state.takeScriptCopy(guard, stimpak, added[0].mScripts[1], taken));
+        EXPECT_FALSE(state.takeScriptCopy(guard, stimpak, added[0].mScripts[1], taken));
+        EXPECT_NE(state.removals(guard), before);
+        state.addItem(crate, stimpak, 1);
+        ASSERT_EQ(state.scriptCopies(crate).size(), 1u);
+        EXPECT_EQ(state.scriptCopies(crate)[0].mScript, added[0].mScripts[1]);
+        EXPECT_THAT(state.scriptHolders(), ElementsAre(guard, crate));
+        state.takeChanges();
+        EXPECT_THAT(state.takeGone(), IsEmpty());
+
+        // One that nobody is given is gone
+        EXPECT_EQ(state.removeItem(crate, stimpak, 1), 1);
+        EXPECT_THAT(state.scriptHolders(), ElementsAre(guard));
+        state.takeChanges();
+        EXPECT_THAT(state.takeGone(), ElementsAre(added[0].mScripts[1]));
     }
 
     TEST(FalloutScriptActorStateTest, a_holder_lists_what_it_has_and_the_changes_are_told_once)
@@ -904,6 +995,48 @@ namespace
         std::vector<std::pair<FormId, int>> again;
         ASSERT_TRUE(loaded.orderedFactions(guard, again));
         EXPECT_EQ(again, walk);
+    }
+
+    TEST(FalloutScriptActorCommandsTest, a_save_of_version_3_keeps_its_items_dead_counts_and_faction_order)
+    {
+        // Version 3 has the counts of the items in the place of the list of changes
+        constexpr FormId raider = 0x01004020;
+        FalloutScript::SaveWriter out;
+        const auto counts = [&](std::initializer_list<std::pair<FormId, int>> entries) {
+            out.count(entries.size());
+            for (const auto& [form, value] : entries)
+            {
+                out.form(form);
+                out.i32(value);
+            }
+        };
+        out.count(1);
+        out.form(guard);
+        out.boolean(true); // the items are known
+        out.boolean(true); // the factions are known
+        counts({ { caps, 7 } });
+        out.count(0); // edits of the items
+        counts({ { ncr, 2 }, { legion, 1 } });
+        counts({}); // edits of the factions
+        for (int section = 0; section < 6; ++section)
+            out.count(0); // the dead, the start of the dead, the killers, the limbs, the deaths and the changes
+        counts({ { raider, 4 } });
+        out.count(0); // the dead that wait to be counted
+        out.count(1);
+        out.form(guard);
+        out.count(1);
+        out.form(legion);
+        const std::string bytes = out.take();
+        Runner setup;
+        setup.mRecords.mFactions[guard] = { { ncr, 2 } };
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readActors(setup.mState, in, 3);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(setup.mState.itemCount(guard, caps), 7);
+        EXPECT_EQ(setup.mState.deadCount(raider), 4);
+        std::vector<std::pair<FormId, int>> walk;
+        ASSERT_TRUE(setup.mState.orderedFactions(guard, walk));
+        EXPECT_THAT(walk, ElementsAre(Pair(ncr, 2), Pair(legion, 1)));
     }
 
     TEST(FalloutScriptActorCommandsTest, faction_edits_made_before_the_record_is_read_wait_for_it)

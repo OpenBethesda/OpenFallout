@@ -79,6 +79,7 @@ namespace
         std::map<FormId, std::vector<FormId>> mFactions{ { doc, { town } }, { sheriff, { town, rangers } },
             { trudy, { town } }, { raider, { gang } } };
         std::set<FormId> mGuards{ sheriff };
+        std::set<FormId> mOnGuardPackage;
         std::set<FormId> mAlarmed;
         /// The ranks that the records give, where they are not 0 (a faction listed in mFactions is rank 0)
         std::map<std::pair<FormId, FormId>, int> mRanks;
@@ -113,6 +114,7 @@ namespace
         int detectionLevel(FormId watcher, FormId target) override { return watcher == doc && target == player ? 3 : 0; }
         bool alarmed(FormId actor) override { return mAlarmed.count(actor) != 0; }
         bool detected(FormId actor) override { return mDetected.count(actor) != 0; }
+        bool onGuardPackage(FormId actor) override { return mOnGuardPackage.count(actor) != 0; }
         int recordFactionRank(FormId actor, FormId faction) override
         {
             if (const auto found = mRanks.find({ actor, faction }); found != mRanks.end())
@@ -130,6 +132,7 @@ namespace
         bool loaded(FormId actor) override { return mUnloaded.count(actor) == 0; }
         std::vector<Witness> responders(FormId, FormId) override { return mResponders; }
         std::vector<Witness> watchers(FormId) override { return mWatchers; }
+        FormId memberThatSeesThePlayer(FormId faction) override { return faction == town ? sheriff : 0; }
         void carryOut(const Outcome& outcome, FormId victim) override
         {
             mApplied.push_back(outcome);
@@ -721,6 +724,35 @@ namespace
         EXPECT_THAT(f.mLaw.stopAlarm(doc), IsEmpty());
     }
 
+    TEST(FalloutScriptCrimeTest, one_that_is_resurrected_drops_its_list_and_the_crime_stays)
+    {
+        Fixture f;
+        Law::Blow blow;
+        blow.mVictim = doc;
+        blow.mVictimFactions = { town };
+        f.mLaw.attack(blow, { watcher(trudy, { town }) });
+        ASSERT_TRUE(f.mLaw.crimeListed(doc));
+        f.mLaw.dropCrimeList(doc);
+        EXPECT_FALSE(f.mLaw.crimeListed(doc));
+        EXPECT_THAT(f.mLaw.crimeFactions(doc), IsEmpty());
+        EXPECT_TRUE(f.mLaw.crimeListed(trudy));
+        f.mLaw.dropCrimeList(trudy);
+        EXPECT_FALSE(f.mLaw.crimeListed(trudy));
+        EXPECT_TRUE(f.mLaw.hasCrime(doc, player, -1));
+        EXPECT_FALSE(f.mLaw.hasCrime(doc, player, -1, trudy));
+        EXPECT_TRUE(f.mObjects.enemyOfFaction(town));
+
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeLaw(f.mLaw, out);
+        const std::string bytes = out.take();
+        Fixture g;
+        FalloutScript::SaveReader in(bytes);
+        FalloutScript::readLaw(g.mLaw, in, FalloutScript::lawSectionVersion);
+        EXPECT_EQ(in.remaining(), 0u);
+        EXPECT_TRUE(g.mLaw.hasCrime(doc, player, -1));
+        EXPECT_FALSE(g.mLaw.crimeListed(doc));
+    }
+
     TEST(FalloutScriptCrimeTest, the_yield_forgets_the_crimes_of_the_last_seconds_and_what_they_held)
     {
         Fixture f;
@@ -1151,12 +1183,16 @@ namespace
         run.call(OpSendAssaultAlarm, doc, { trudy });
         EXPECT_EQ(run.mFixture.mWorld.mAppliedVictim, trudy);
         EXPECT_EQ(run.mFixture.mLaw.playerMajorCrimes(), 2);
-        // nothing without a character to call it (FalloutNV.exe 0x5DA2FC), for the player named, or for a faction alone
-        // (the nearest member that sees the player, 0x970B30, is not looked for)
+        // nothing without a character to call it (FalloutNV.exe 0x5DA2FC), or for the player named
         run.call(OpSendAssaultAlarm, 0);
+        // The player is no victim: with a faction it is about a member that sees the player, if there is one
         run.call(OpSendAssaultAlarm, doc, { player });
-        run.call(OpSendAssaultAlarm, doc, { 0, town });
+        run.call(OpSendAssaultAlarm, doc, { player, gang });
         EXPECT_EQ(run.mFixture.mWorld.mApplied.size(), 2u);
+        run.call(OpSendAssaultAlarm, doc, { player, town });
+        ASSERT_EQ(run.mFixture.mWorld.mApplied.size(), 3u);
+        EXPECT_EQ(run.mFixture.mWorld.mAppliedVictim, sheriff);
+        run.mFixture.mWorld.mApplied.pop_back();
 
         run.mFixture.mWorld.mResponders = { watcher(sheriff, { town, rangers }) };
         run.call(OpSendTrespassAlarm, doc, { player });
@@ -1244,6 +1280,13 @@ namespace
         run.mFixture.mLaw.trespass(doc, 0.0, false);
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, doc), 1.0);
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, 0), -1.0);
+        // A guard on its Guard package gives the Guard's warnings, none before the first (0x5A1770); the trespass
+        // package, when it is the current one, gives its own
+        EXPECT_EQ(run.call(OpGetTrespassWarningLevel, sheriff), -1.0);
+        run.mFixture.mWorld.mOnGuardPackage.insert(sheriff);
+        EXPECT_EQ(run.call(OpGetTrespassWarningLevel, sheriff), 0.0);
+        run.mFixture.mLaw.trespass(sheriff, 0.0, false);
+        EXPECT_EQ(run.call(OpGetTrespassWarningLevel, sheriff), 1.0);
         run.mFixture.mWorld.mNotActors.insert(doc);
         EXPECT_EQ(run.call(OpGetTrespassWarningLevel, doc), -1.0);
         run.mFixture.mWorld.mNotActors.clear();

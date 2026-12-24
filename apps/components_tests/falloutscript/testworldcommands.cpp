@@ -58,8 +58,7 @@ namespace
         World::SightFacts mFacts;
         bool mRayClear = true;
         std::vector<std::pair<World::Vec3, World::Vec3>> mRays;
-        std::map<FormId, std::string> mCellOfReference;
-        std::map<FormId, std::string> mCellNames;
+        std::set<std::pair<FormId, FormId>> mInCell;
         std::map<FormId, std::uint32_t> mTypes;
         std::map<FormId, FormId> mBases;
         std::map<FormId, FormId> mParents;
@@ -69,7 +68,7 @@ namespace
         int mPersistent = 0;
         std::set<FormId> mActors;
         std::set<FormId> mDead;
-        std::set<FormId> mWaterActivators;
+        double mHeight = 1.0;
         std::set<FormId> mRecordedOpen;
         std::vector<std::pair<FormId, bool>> mDoors;
         std::vector<std::pair<FormId, double>> mSizes;
@@ -81,7 +80,6 @@ namespace
         bool mPad = false;
         bool mPadOff = false;
         bool mGore = false;
-        int mDlc = 0;
         std::uint8_t mControls = 0;
         bool mFirst = true;
         int mExits = 0;
@@ -120,16 +118,8 @@ namespace
             mRays.emplace_back(from, to);
             return mRayClear;
         }
-        std::optional<std::string> cellNameOfReference(FormId reference) override
-        {
-            const auto found = mCellOfReference.find(reference);
-            return found == mCellOfReference.end() ? std::nullopt : std::optional<std::string>(found->second);
-        }
-        std::optional<std::string> cellNameOfCell(FormId cell) override
-        {
-            const auto found = mCellNames.find(cell);
-            return found == mCellNames.end() ? std::nullopt : std::optional<std::string>(found->second);
-        }
+        bool inCell(FormId reference, FormId cell) override { return mInCell.count({ reference, cell }) != 0; }
+        double heightFactor(FormId) override { return mHeight; }
         std::optional<std::uint32_t> baseRecordType(FormId reference) override
         {
             const auto found = mTypes.find(reference);
@@ -159,7 +149,6 @@ namespace
         int persistentReferenceCount() override { return mPersistent; }
         bool isActor(FormId reference) override { return mActors.count(reference) != 0; }
         bool isDeadActor(FormId reference) override { return mDead.count(reference) != 0; }
-        bool isWaterActivator(FormId reference) override { return mWaterActivators.count(reference) != 0; }
         bool recordedDefaultOpen(FormId reference) override { return mRecordedOpen.count(reference) != 0; }
         void setDoorOpen(FormId reference, bool open) override { mDoors.emplace_back(reference, open); }
         void setActorSize(FormId actor, double size) override { mSizes.emplace_back(actor, size); }
@@ -167,11 +156,10 @@ namespace
         World::SkyView sky() override { return mSky; }
         void setWeather(FormId weather, bool hold) override { mWeathers.emplace_back(weather, hold); }
         bool timePasses() override { return mTimePasses; }
-        void setTimeMultiplier(double multiplier) override { mMultipliers.push_back(multiplier); }
+        void setTimeMultiplier(double multiplier, bool) override { mMultipliers.push_back(multiplier); }
         bool padConnected() override { return mPad; }
         bool padDisabled() override { return mPadOff; }
         bool goreDisabled() override { return mGore; }
-        int dlcCount() override { return mDlc; }
         std::uint8_t playerControlsDisabled() override { return mControls; }
         bool playerFirstPerson() override { return mFirst; }
         void exitGame() override { ++mExits; }
@@ -296,15 +284,13 @@ namespace
 
     // ---- Cells and forms
 
-    TEST(FalloutScriptWorldCommandsTest, the_cell_of_a_reference_is_matched_by_the_start_of_its_name)
+    TEST(FalloutScriptWorldCommandsTest, the_cell_is_asked_of_the_second_argument_or_the_reference_called_on)
     {
         Runner runner;
-        runner.mWorld.mCellNames[cellA] = "Goodsprings";
-        runner.mWorld.mCellOfReference[guard] = "goodsprings saloon";
-        EXPECT_EQ(runner.call("GetInCellParam", guard, { number(cellA), number(guard) }), 1.0);
+        runner.mWorld.mInCell = { { guard, cellA } };
+        EXPECT_EQ(runner.call("GetInCellParam", door, { number(cellA), number(guard) }), 1.0);
         EXPECT_EQ(runner.call("GetInCellParam", guard, { number(cellA) }), 1.0);
-        runner.mWorld.mCellOfReference[guard] = "Novac";
-        EXPECT_EQ(runner.call("GetInCellParam", guard, { number(cellA) }), 0.0);
+        EXPECT_EQ(runner.call("GetInCellParam", door, { number(cellA) }), 0.0);
         EXPECT_EQ(runner.call("GetInCellParam", guard, { number(0) }), 0.0);
         EXPECT_EQ(runner.call("GetInCellParam", { number(cellA) }), 0.0);
     }
@@ -316,7 +302,7 @@ namespace
         EXPECT_EQ(runner.call("GetIsObjectType", door, { number(0x1C) }), 1.0);
         EXPECT_EQ(runner.call("GetIsObjectType", door, { number(0x2A) }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("DOOR") }), 1.0);
-        EXPECT_EQ(runner.call("GetIsFormType", door, { text("door") }), 1.0);
+        EXPECT_EQ(runner.call("GetIsFormType", door, { text("door") }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("NPC_") }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("XXXX") }), 0.0);
         EXPECT_EQ(runner.call("GetIsFormType", door, { text("") }), 0.0);
@@ -361,12 +347,35 @@ namespace
         now.mPosition = { 7, 8, 9 };
         runner.mWorld.mRecorded[door] = old;
         runner.mWorld.mNow[door] = now;
-        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 1.0);
-        runner.call("SetAtStart", door);
+        // The first question makes the start from where the door is (0x572B30)
         EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 7.0);
+        now.mPosition = { 3, 3, 3 };
+        runner.mWorld.mNow[door] = now;
+        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 7.0);
+        runner.call("SetAtStart", door);
+        EXPECT_EQ(runner.call("GetStartingPos", door, { number('X') }), 3.0);
         // A reference that is nowhere keeps no start
         runner.call("SetAtStart", guard);
         EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+    }
+
+    // An actor's start is in its own fields (0x87D600, 0x8A8290): asking makes none, and SetAtStart writes an extra
+    // they never read
+    TEST(FalloutScriptWorldCommandsTest, an_actor_has_no_start_until_the_world_gives_it_one)
+    {
+        Runner runner;
+        World::Pose pose;
+        pose.mPosition = { 4, 5, 6 };
+        runner.mWorld.mActors.insert(guard);
+        runner.mWorld.mRecorded[guard] = pose;
+        runner.mWorld.mNow[guard] = pose;
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+        runner.call("SetAtStart", guard);
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('X') }), 0.0);
+        World::Pose start;
+        start.mPosition = { 1, 2, 3 };
+        runner.mState.starts().setToNow(guard, start);
+        EXPECT_EQ(runner.call("GetStartingPos", guard, { number('Z') }), 3.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, a_door_is_open_by_default_as_its_record_or_a_script_says)
@@ -408,6 +417,10 @@ namespace
         EXPECT_DOUBLE_EQ(runner.mPlacements.mScales[0].second, 2.0);
         runner.call("ModScale", guard, { number(0.5) });
         EXPECT_EQ(runner.mPlacements.mScales.size(), 1u);
+        // The sum starts at the size with the height of the record (NV 0x567400)
+        runner.mWorld.mHeight = 0.5;
+        runner.call("ModScale", door, { number(0.25) });
+        EXPECT_DOUBLE_EQ(runner.mPlacements.mScales.back().second, 1.2);
     }
 
     TEST(FalloutScriptWorldCommandsTest, a_reference_turns_by_the_degrees_a_second_for_the_seconds_of_the_frame)
@@ -465,11 +478,10 @@ namespace
         EXPECT_EQ(runner.call("IsInDangerousWater", door), 0.0);
     }
 
-    TEST(FalloutScriptWorldCommandsTest, a_water_object_is_an_activator_with_a_water_type)
+    TEST(FalloutScriptWorldCommandsTest, no_script_runs_while_a_water_object_is_activated)
     {
         Runner runner;
-        runner.mWorld.mWaterActivators.insert(door);
-        EXPECT_EQ(runner.call("IsWaterObject", door), 1.0);
+        EXPECT_EQ(runner.call("IsWaterObject", door), 0.0);
         EXPECT_EQ(runner.call("IsWaterObject", guard), 0.0);
         EXPECT_EQ(runner.call("IsWaterObject"), 0.0);
     }
@@ -494,7 +506,6 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_sky_with_no_weather_answers_with_zero)
     {
         Runner runner;
-        EXPECT_EQ(runner.call("GetCurrentWeatherPercent"), 0.0);
         EXPECT_EQ(runner.call("IsCloudy"), 0.0);
         EXPECT_EQ(runner.call("GetWindSpeed"), 0.0);
         EXPECT_EQ(runner.call("GetIsCurrentWeather", { number(weatherA) }), 0.0);
@@ -552,19 +563,22 @@ namespace
     {
         Runner runner;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
         runner.mWorld.mPad = true;
         EXPECT_EQ(runner.call("IsWin32"), 0.0);
+        EXPECT_EQ(runner.call("IsXBox"), 1.0);
         runner.mWorld.mPadOff = true;
         EXPECT_EQ(runner.call("IsWin32"), 1.0);
+        EXPECT_EQ(runner.call("IsXBox"), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_small_answers_come_from_the_host)
     {
         Runner runner;
-        runner.mWorld.mDlc = 3;
         runner.mWorld.mGore = true;
         runner.mWorld.mFirst = false;
-        EXPECT_EQ(runner.call("GetDLCCount"), 3.0);
+        // No parameter list: the parser fails and the exec gives 0 (0x5DF970)
+        EXPECT_EQ(runner.call("GetDLCCount"), 0.0);
         EXPECT_EQ(runner.call("IsGoreDisabled"), 1.0);
         EXPECT_EQ(runner.call("IsPC1stPerson"), 0.0);
         EXPECT_EQ(runner.call("IsNoHumanGoreExe"), 0.0);
@@ -724,7 +738,11 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_securitron_shows_the_picture_its_two_words_name)
     {
         Runner runner;
+        // The reference is the argument alone, and both words must be there (NV 0x5CF680)
         runner.call("SetSecuritronExpression", door, { number(0), text("Happy"), text("Eyes") });
+        runner.call("SetSecuritronExpression", guard, { number(door), text("Happy"), text("") });
+        EXPECT_TRUE(runner.mWorld.mTextures.empty());
+        runner.call("SetSecuritronExpression", guard, { number(door), text("Happy"), text("Eyes") });
         ASSERT_EQ(runner.mWorld.mTextures.size(), 1u);
         EXPECT_EQ(runner.mWorld.mTextures[0].mReference, door);
         EXPECT_EQ(runner.mWorld.mTextures[0].mShape, "Screen01:0");
@@ -763,14 +781,17 @@ namespace
         runner.mWorld.mTypes[door] = signature("DOOR");
         runner.mWorld.mBases[door] = doorBase;
         runner.call("SetMinimalUse", door, { number(1) });
-        EXPECT_TRUE(runner.mState.minimalUse(doorBase));
+        EXPECT_TRUE(runner.mState.minimalUse(doorBase, false));
         runner.call("SetMinimalUse", door, { number(0) });
-        EXPECT_FALSE(runner.mState.minimalUse(doorBase));
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, false));
+        // 0 clears the flag of the record too (the record itself is changed, 0x5DC5E0)
+        EXPECT_FALSE(runner.mState.minimalUse(doorBase, true));
+        EXPECT_TRUE(runner.mState.minimalUse(0x77, true));
         // Not for anything that is no door
         runner.mWorld.mTypes[guard] = signature("NPC_");
         runner.mWorld.mBases[guard] = 0x55;
         runner.call("SetMinimalUse", guard, { number(1) });
-        EXPECT_FALSE(runner.mState.minimalUse(0x55));
+        EXPECT_FALSE(runner.mState.minimalUse(0x55, false));
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_demigod_mode_toggles_the_state_and_the_world)
@@ -797,13 +818,15 @@ namespace
     TEST(FalloutScriptWorldCommandsTest, a_code_is_redeemed_checked_and_revoked_without_regard_to_case)
     {
         Runner runner;
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("ABC-1") }), 0.0);
-        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("other") }), 0.0);
-        EXPECT_EQ(runner.call("RevokeCode", { text("Abc-1") }), 1.0);
-        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("abc-1") }), 0.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("CLASSIC") }), 0.0);
+        EXPECT_EQ(runner.call("RedeemCode", { text("CLASSIC") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 1.0);
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("tribal") }), 0.0);
+        EXPECT_EQ(runner.call("RevokeCode", { text("Classic") }), 0.0); // no result (0x5DDA00)
+        EXPECT_EQ(runner.call("IsCodeRedeemed", { text("classic") }), 0.0);
         EXPECT_EQ(runner.call("RedeemCode", { text("") }), 0.0);
+        // Only the four codes of the game (0xA261A0)
+        EXPECT_EQ(runner.call("RedeemCode", { text("ABC-1") }), 0.0);
     }
 
     TEST(FalloutScriptWorldCommandsTest, the_dummy_commands_do_nothing_and_give_zero)

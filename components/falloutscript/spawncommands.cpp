@@ -212,7 +212,16 @@ namespace FalloutScript
             const FormId holder = item != 0 ? world.holderOfItem(item) : 0;
             if (holder == 0)
                 return 0.0;
-            moveItem(actors, holder, formArgument(call, 0), item, 1);
+            const FormId to = formArgument(call, 0);
+            ActorState::Stack copy;
+            if (const std::uint32_t script = world.runningCopy();
+                script != 0 && actors.takeScriptCopy(holder, item, script, copy))
+            {
+                if (to != 0)
+                    actors.addOwned(to, item, 1, copy.mKey, copy.mOwner);
+            }
+            else if (script == 0)
+                moveItem(actors, holder, to, item, 1);
             call.mFailed = true;
             return 0.0;
         });
@@ -222,7 +231,13 @@ namespace FalloutScript
             if (holder == 0)
                 return 0.0;
             std::vector<ActorState::ConditionStack> stacks;
-            if (moveItem(actors, holder, 0, item, 1, &stacks) > 0)
+            ActorState::Stack copy;
+            if (const std::uint32_t script = world.runningCopy(); script != 0)
+            {
+                if (actors.takeScriptCopy(holder, item, script, copy))
+                    dropStacks(actors, world, holder, item, { { copyCondition(copy.mKey), 1, copyMods(copy.mKey) } });
+            }
+            else if (moveItem(actors, holder, 0, item, 1, &stacks) > 0)
                 dropStacks(actors, world, holder, item, stacks);
             call.mFailed = true;
             return 0.0;
@@ -240,30 +255,20 @@ namespace FalloutScript
             return 0.0;
         });
 
-        // RemoveAllTypedItems destination, retainOwnership, suppressMessage, formType, exceptions: every item of the
-        // reference that is of that kind of form (any kind when the type is below 0 or left out) and not in the form
-        // list of the exceptions goes to the destination, or out of the game when there is none (0x5B55A0, 0x4CE380).
-        // Ownership and the message of the items added to the player are not kept here.
-        interpreter.setHandler("RemoveAllTypedItems", [&actors, &formLists, &world](CallContext& call) {
-            const FormId holder = call.mReference;
-            if (holder == 0)
+        // RemoveAllTypedItems destination, retainOwnership, suppressMessage, formType, exceptions: RemoveAllItems for
+        // the items of that kind of form (any kind when the type is below 0 or left out) that are not in the form list
+        // of the exceptions (0x5B55A0, 0x4CE380)
+        interpreter.setHandler("RemoveAllTypedItems", [&equipment, &formLists, &world](CallContext& call) {
+            if (call.mReference == 0)
                 return 0.0;
-            const FormId destination = formArgument(call, 0);
             const int type = call.mArguments.size() > 3 ? intArgument(call, 3) : -1;
             const FormId exceptions = formArgument(call, 4);
-            std::vector<std::pair<FormId, int>> items;
-            if (!actors.items(holder, items))
-                return 0.0;
-            double moved = 0;
-            for (const auto& [item, count] : items)
-            {
-                if (type >= 0 && world.formTypeOf(item) != type)
-                    continue;
-                if (exceptions != 0 && formLists.contains(exceptions, item))
-                    continue;
-                moved += moveItem(actors, holder, destination == holder ? 0 : destination, item, count);
-            }
-            return 0.0 * moved;
+            equipment.removeAllItems(call.mReference, formArgument(call, 0), intArgument(call, 1) != 0,
+                intArgument(call, 2) != 0, [&](FormId item) {
+                    return (exceptions != 0 && formLists.contains(exceptions, item))
+                        || (type >= 0 && world.formTypeOf(item) != type);
+                });
+            return 0.0;
         });
 
         // The inventory of the reference is made new from its record: what it held is forgotten, and the levelled lists
@@ -310,15 +315,9 @@ namespace FalloutScript
             return call.mReference != 0 ? static_cast<double>(world.parentOf(call.mReference)) : 0.0;
         });
 
-        // The number of items that the reference holds (0x5E0100)
-        interpreter.setHandler("GetContainerInventoryCount", [&actors](CallContext& call) {
-            std::vector<std::pair<FormId, int>> items;
-            if (call.mReference == 0 || !actors.items(call.mReference, items))
-                return 0.0;
-            double total = 0;
-            for (const auto& [item, count] : items)
-                total += count;
-            return total;
+        // The rows of the reference's inventory, not its items (0x5E0100)
+        interpreter.setHandler("GetContainerInventoryCount", [&equipment](CallContext& call) {
+            return call.mReference != 0 ? static_cast<double>(equipment.inventoryRows(call.mReference)) : 0.0;
         });
 
         // SetItemValue value: the item the reference stands for is worth that from now on

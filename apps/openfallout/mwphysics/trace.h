@@ -16,6 +16,9 @@ namespace OFPhysics
         osg::Vec3f mPlaneNormal;
         osg::Vec3f mHitPoint;
         const btCollisionObject* mHitObject;
+        /// The triangle of a mesh that was hit; a part of -1 is a convex shape
+        int mShapePart = -1;
+        int mTriangle = -1;
 
         float mFraction;
 

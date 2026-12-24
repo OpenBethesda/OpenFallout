@@ -23,6 +23,12 @@ namespace FalloutScript
     public:
         virtual ~WorldWorld() = default;
 
+        // ---- The codes of the pre-order packs
+        /// The mask of the codes that were redeemed, which FalloutNV.exe keeps in uiRedeemedContent:GamePlay of its INI
+        /// file and not in the save (0xA26020, 0xA26090, 0xA26120); here as long as the engine runs
+        virtual std::uint32_t redeemedContent() const { return mRedeemedContent; }
+        virtual void setRedeemedContent(std::uint32_t mask) { mRedeemedContent = mask; }
+
         // ---- Seeing
         /// What GetLineOfSight needs to know of the viewer and the target; false when either is not in the world now (or
         /// the host may not look at it on this thread)
@@ -31,10 +37,8 @@ namespace FalloutScript
         virtual bool rayReaches(const World::Vec3& /*from*/, const World::Vec3& /*to*/) { return false; }
 
         // ---- Cells and forms
-        /// The name of the cell the reference stands in; none for a reference that is nowhere
-        virtual std::optional<std::string> cellNameOfReference(FormId /*reference*/) { return std::nullopt; }
-        /// The name of the cell record (what GetInCellParam compares with)
-        virtual std::optional<std::string> cellNameOfCell(FormId /*cell*/) { return std::nullopt; }
+        /// Whether the name of the reference's cell begins with the name of the cell (GetInCell's rule)
+        virtual bool inCell(FormId /*reference*/, FormId /*cell*/) { return false; }
         /// The record type of the base form of the reference (its four letters as a number), none when unknown
         virtual std::optional<std::uint32_t> baseRecordType(FormId /*reference*/) { return std::nullopt; }
         /// The base form of the reference, 0 when unknown
@@ -50,8 +54,9 @@ namespace FalloutScript
         virtual int persistentReferenceCount() { return 0; }
         virtual bool isActor(FormId /*reference*/) { return false; }
         virtual bool isDeadActor(FormId /*reference*/) { return false; }
-        /// Whether the base of the reference is an activator that has a water type (a sink, a toilet, a fountain)
-        virtual bool isWaterActivator(FormId /*reference*/) { return false; }
+        /// The height of the record of a character or creature, by which its size is more or less than the scale of the
+        /// reference (NV 0x567400); 1 for anything else
+        virtual double heightFactor(FormId /*reference*/) { return 1.0; }
 
         // ---- Objects
         /// Whether the reference's record has it open by default
@@ -70,14 +75,13 @@ namespace FalloutScript
         virtual void setWeather(FormId /*weather*/, bool /*override*/) {}
         /// A rest or a wait has hours left
         virtual bool timePasses() { return false; }
-        virtual void setTimeMultiplier(double /*multiplier*/) {}
+        virtual void setTimeMultiplier(double /*multiplier*/, bool /*keepsPitch*/) {}
 
         // ---- The machine
         virtual bool padConnected() { return false; }
         /// The setting bDisable360Controller of the interface
         virtual bool padDisabled() { return false; }
         virtual bool goreDisabled() { return false; }
-        virtual int dlcCount() { return 0; }
         /// The byte of the player's disabled controls (the bits of World::controlBits)
         virtual std::uint8_t playerControlsDisabled() { return 0; }
         virtual bool playerFirstPerson() { return true; }
@@ -108,6 +112,9 @@ namespace FalloutScript
         virtual bool godMode() { return false; }
         /// A message to the log that a command was taken and did nothing, once
         virtual void note(std::string_view /*command*/, std::string_view /*what*/) {}
+
+    private:
+        std::uint32_t mRedeemedContent = 0;
     };
 
     /// What the world commands keep: the switches and tables that a saved game holds (they live in `Switches`, which
@@ -132,16 +139,14 @@ namespace FalloutScript
         void setEaten(FormId corpse, bool eaten);
         bool eaten(FormId corpse) const;
         void setMinimalUse(FormId doorBase, bool minimal);
-        bool minimalUse(FormId doorBase) const;
+        /// What SetMinimalUse made the base, else the flag of its record (`recorded`)
+        bool minimalUse(FormId doorBase, bool recorded) const;
         void setLastExteriorDoor(FormId door);
         FormId lastExteriorDoor() const;
         void setAlwaysSubtitles(FormId actor, bool always);
         bool alwaysSubtitles(FormId actor) const;
         void setDemigod(bool on);
         bool demigod() const;
-        bool redeemCode(std::string_view code);
-        bool revokeCode(std::string_view code);
-        bool codeRedeemed(std::string_view code) const;
         void remapWater(FormId from, FormId to);
         FormId waterRemappedTo(FormId from) const;
         void setLodApocalypse(bool on);
@@ -188,18 +193,19 @@ namespace FalloutScript
 
     /// Gives the interpreter the commands of the world: GetLineOfSight, GetInCellParam, IsInDangerousWater,
     /// GetIsObjectType, GetIsFormType, GetParentRef, GetStartingPos, GetStartingAngle, SetAtStart, GetDefaultOpen,
-    /// SetDefaultOpen, SetSize, ModScale, SetRigidBodyMass, Rotate, Reset3DState, SetAllVisible, SetLastExtDoorActivated,
-    /// EnableNavMesh, DisableNavMesh, SetWeather and the questions about the sky (GetIsCurrentWeather,
-    /// GetCurrentWeatherPercent, GetWindSpeed, IsCloudy, IsPleasant, IsSnowing), IsTimePassing,
-    /// SetGlobalTimeMultiplier, RemapWaterType, TriggerLODApocalypse, SetImageSpace, IsWin32, ExitGame, GetDLCCount,
-    /// IsNoHumanGoreExe, IsGoreDisabled, SetAudioMultithreading, PersistentRefCount, GetPlayerControlsDisabled,
-    /// IsPC1stPerson, IsPlayerActionActive, GetLastPlayerAction, ForceTerminalBack, AlwaysShowActorSubtitles,
-    /// ShowDialogSubtitles, WhichServiceMenu, ShowTutorialMenu, ShowAllMapMarkers, the splatters of the screen and the
-    /// shudder of the interface, ShowComputersInterface, ShowHackingMiniGame, SetSecuritronExpression, SetPackDuration,
-    /// HasBeenEaten, SetMinimalUse, ToggleDemigodMode, AddCardToPlayer, RedeemCode, IsCodeRedeemed, RevokeCode, PlayBink
-    /// and the commands that the executables leave as a dummy that does nothing (the ones about cell tracking and seek
-    /// data, linked path points, the class and surgery menus, TrapUpdate and SetCasinoCheatLevel). Those that the
-    /// command table does not have are left out. The maths commands are WorldMath::addMathCommands.
+    /// SetDefaultOpen, SetSize, ModScale, SetRigidBodyMass, Rotate, Reset3DState, SetAllVisible,
+    /// SetLastExtDoorActivated, EnableNavMesh, DisableNavMesh, SetWeather and the questions about the sky
+    /// (GetIsCurrentWeather, GetCurrentWeatherPercent, GetWindSpeed, IsCloudy, IsPleasant, IsSnowing), IsTimePassing,
+    /// SetGlobalTimeMultiplier, RemapWaterType, TriggerLODApocalypse, SetImageSpace, IsWin32, IsXBox, ExitGame,
+    /// GetDLCCount, IsNoHumanGoreExe, IsGoreDisabled, SetAudioMultithreading, PersistentRefCount,
+    /// GetPlayerControlsDisabled, IsPC1stPerson, IsPlayerActionActive, GetLastPlayerAction, ForceTerminalBack,
+    /// AlwaysShowActorSubtitles, ShowDialogSubtitles, WhichServiceMenu, ShowTutorialMenu, ShowAllMapMarkers, the
+    /// splatters of the screen and the shudder of the interface, ShowComputersInterface, ShowHackingMiniGame,
+    /// SetSecuritronExpression, SetPackDuration, HasBeenEaten, SetMinimalUse, ToggleDemigodMode, AddCardToPlayer,
+    /// RedeemCode, IsCodeRedeemed, RevokeCode, PlayBink and the commands that the executables leave as a dummy that
+    /// does nothing (the ones about cell tracking and seek data, linked path points, the class and surgery menus,
+    /// TrapUpdate and SetCasinoCheatLevel). Those that the command table does not have are left out. The maths commands
+    /// are WorldMath::addMathCommands.
     void addWorldCommands(Interpreter& interpreter, WorldState& state, WorldWorld& world, PlacementWorld& placement);
 }
 

@@ -53,9 +53,11 @@
 #include <components/falloutscript/equipment.hpp>
 #include <components/falloutscript/facecontrolfile.hpp>
 #include <components/falloutscript/facelook.hpp>
+#include <components/falloutscript/fightai.hpp>
 #include <components/falloutscript/footsteps.hpp>
 #include <components/falloutscript/formlists.hpp>
 #include <components/falloutscript/furniture.hpp>
+#include <components/falloutscript/grabrules.hpp>
 #include <components/falloutscript/hacking.hpp>
 #include <components/falloutscript/hardcore.hpp>
 #include <components/falloutscript/hitreactions.hpp>
@@ -71,6 +73,9 @@
 #include <components/falloutscript/messagecommands.hpp>
 #include <components/falloutscript/movement.hpp>
 #include <components/falloutscript/music.hpp>
+#include <components/falloutscript/navmeshdoors.hpp>
+#include <components/falloutscript/navmeshroute.hpp>
+#include <components/falloutscript/navmeshsearch.hpp>
 #include <components/falloutscript/objectcommands.hpp>
 #include <components/falloutscript/objects.hpp>
 #include <components/falloutscript/objectstate.hpp>
@@ -93,6 +98,7 @@
 #include <components/falloutscript/restrictions.hpp>
 #include <components/falloutscript/roulette.hpp>
 #include <components/falloutscript/saveaccess.hpp>
+#include <components/falloutscript/saveworld.hpp>
 #include <components/falloutscript/slots.hpp>
 #include <components/falloutscript/spawncommands.hpp>
 #include <components/falloutscript/spawnrules.hpp>
@@ -110,6 +116,7 @@
 #include <components/falloutscript/sayings.hpp>
 
 #include <osg/Node>
+#include <osg/Quat>
 #include <osg/Vec3f>
 #include <osg/observer_ptr>
 
@@ -127,9 +134,13 @@ namespace ESM4
 {
     struct AIPackage;
     struct Armor;
+    struct Cell;
     struct Creature;
+    struct EncounterZone;
+    struct Reference;
     struct IdleAnimation;
     struct Weapon;
+    struct Terminal;
 }
 
 namespace FalloutScript
@@ -145,6 +156,11 @@ namespace Loading
 namespace ToUTF8
 {
     class StatelessUtf8Encoder;
+}
+
+namespace OFMechanics
+{
+    class Actor;
 }
 
 namespace OFRender
@@ -177,6 +193,16 @@ namespace OFScript
     /// first plugin (the scripts the engine adds come first in the list and are not plugins). Without a plugin it is
     /// 0x14.
     FalloutScript::FormId playerReferenceOf(const std::vector<std::string>& contentFiles);
+
+    /// The placer of PlaceAtMe (NV 0x5C4B30), in parts. The centre of the ring: with a distance, the place of the 3D of
+    /// the reference moved along its axis Y (direction 0 forward, 1 back) or X (2 minus, 3 plus) (0x5C4BC6..0x5C4CDC).
+    osg::Vec3f placeAtMeRingCentre(const osg::Vec3f& position, const osg::Quat& attitude, int distance, int direction);
+    /// The point 1 to 8 of the ring: 100 units from the centre at the start angle and an eighth of a turn more for each
+    /// point after the first, x the cosine (0xEC9F30) and y the sine (0xECA060) (0x5C4D69..0x5C4E07)
+    osg::Vec3f placeAtMeRingPoint(const osg::Vec3f& centre, int ring, float ringStart);
+    /// A point with something between it and the reference, moved back towards the reference by half the size of the
+    /// object (0x5C51E5..0x5C524B)
+    osg::Vec3f placeAtMePullBack(const osg::Vec3f& point, const osg::Vec3f& placer, float halfSize);
 
     /// The compiled scripts of Fallout 3 and New Vegas at work: the global variables, the quests with their stages and
     /// the scripts of the quests, the scripts of the objects in the loaded cells, and the virtual machine that runs
@@ -314,6 +340,10 @@ namespace OFScript
         void cellLoaded(OFWorld::CellStore& cell);
         /// A cell is unloaded: its objects stop running their scripts, which they keep
         void cellUnloaded(OFWorld::CellStore& cell);
+        /// A reference is about to go to another cell
+        void leavesCell(const OFWorld::Ptr& ptr);
+        /// The process of the actor went up to level 0 or 1 (its abilities start) or down to 2 or 3 (its effects end)
+        void noteMagic(const OFWorld::Ptr& actor, bool on);
         /// An actor activates an object. Runs the OnActivate blocks of the script of the object, with the actor as the
         /// action reference, and tells whether it has one. An object whose script has one does not do what it does by
         /// default: its script asks for that with Activate.
@@ -324,6 +354,13 @@ namespace OFScript
         /// and the script of the item runs its OnAdd block. False for an object that is no item, or when the actor
         /// has no number for scripts.
         bool pickUp(const OFWorld::Ptr& item, const OFWorld::Ptr& actor);
+        /// An actor activates a placed grenade or mine (BGSProjectile's activation, 0x4FDE40): one that can be disabled
+        /// and is not yet is disarmed, else one that can be picked up goes to the actor's inventory as the weapon it
+        /// came from (falloutmines.cpp). False when it does neither.
+        bool activatePlacedProjectile(const OFWorld::Ptr& object, const OFWorld::Ptr& actor);
+        /// Whether the grab keeps off a placed grenade (FalloutScript::Grab::keepsGrenade): one that would go off and
+        /// is not disarmed; false for anything else
+        bool keepsPlacedGrenade(const OFWorld::Ptr& object);
 
         /// The player is given items out of nothing, as the AddItem of a script does (a tool of developers, to try out
         /// what needs a weapon, ammunition or armor in hand). False for a form that is no item.
@@ -353,6 +390,8 @@ namespace OFScript
         /// The name a script gave the base record of characters, creatures and containers (SetActorFullName): the full
         /// name of the form it named. The text stays valid until the game is cleared. Empty when the base has none.
         std::string_view nameGivenToBase(const ESM::FormId& base);
+        /// The sex SexChange gave the base of a character that is not the player (NV 0x5C66D6); none when no script did
+        std::optional<bool> femaleGivenToBase(const ESM::FormId& base) const;
         /// The value the trades use for an item: the one a script gave it (SetItemValue), else that of its record
         int itemValueOf(FalloutScript::FormId item) { return itemValue(item); }
         /// Whether the record of the container has the flag that makes it fill again when its cell resets
@@ -410,6 +449,27 @@ namespace OFScript
         /// The player is done with the screen of the level that was handed out last: the next level (if the experience
         /// reached one) is handed out after it
         void finishLevelUp();
+        // ---- The player's grab (fallout-rules.md "Grab") -----------------------------------------------------------
+        /// The game settings of the grab, from the files or the executable
+        FalloutScript::Grab::Settings grabSettings();
+        /// Whether the base of the reference is one of the two ash piles the executable makes (forms 0x1B and 0x22,
+        /// NV 0x46A7E0 and 0x46A8D3), which can not be grabbed (0x95F7F1)
+        bool isAshPile(const OFWorld::Ptr& ptr) const;
+        /// The player took hold of `ref` at `distance` from the camera: its OnGrab blocks run (0x95FABC), the action 5
+        /// is raised (0x95FF70), and the save keeps the hold (0x9590F0)
+        void playerGrabbed(const OFWorld::Ptr& ref, float distance);
+        /// The hold ended: the action 5 goes (0x961334) and the OnRelease blocks of the reference run (0x961390;
+        /// not for a reference that is gone, whose destructor cleared +0x638 first, 0x55AB83)
+        void playerReleased(bool runOnRelease = true);
+        /// Whether a script took the control away from the player (DisablePlayerControls)
+        bool playerControlOff(FalloutScript::PlayerControl control) const
+        {
+            return (mControlsOff.load() & (1u << static_cast<unsigned>(control))) != 0;
+        }
+        /// GetPlayerGrabbedRef (0x5D9730): the reference the player holds, 0 for none
+        FalloutScript::FormId playerGrabbedRef() const { return mGrabbedRef; }
+        /// The hold that a load brought back, once (NV 0x95C730 starts it again at its distance)
+        std::optional<std::pair<OFWorld::Ptr, float>> takeLoadedGrab();
         /// The value of a game setting (GMST) by its editor id, none when the files have no such setting
         std::optional<double> gameSetting(std::string_view name) override;
         /// The number of a game setting: the one of the plugins, else the default of the executable of the game (the
@@ -922,6 +982,18 @@ namespace OFScript
         /// opened and the activation goes on; else the screen of the lock opens (or the player is told that only a key
         /// opens it) and the activation stops: true.
         bool lockStops(const OFWorld::Ptr& object, const OFWorld::Ptr& actor);
+        /// What a door on the meshes is to an actor's path search (NV 0x6A71A8 to 0x6A7299): closed when its reference
+        /// has the flag 0x100 (0x57B460) or the actor does not pass its lock (0x502450), costly when its base has the
+        /// flag Minimal Use (0x518000), else open
+        /// `door` is the reference of the mesh's door (its script number, `formOfReference`)
+        FalloutScript::NavMeshSearch::Door doorRule(const OFWorld::Ptr& actor, FalloutScript::FormId door);
+        /// A teleport door of a mesh as the search over the meshes reads it for an actor (NV 0x6B88B9 to 0x6B8B31):
+        /// nothing when it is disabled or has no teleport, no linked door or no XNDP on the linked door
+        std::optional<FalloutScript::NavMeshRoute::Door> routeDoor(
+            const OFWorld::Ptr& actor, FalloutScript::FormId door);
+        /// The teleport doors of a space as TeleportDoorSearch reads them for an actor (NV 0x6F36D0 with 0x54DB50)
+        std::vector<FalloutScript::NavMeshRoute::SpaceDoor> spaceDoors(
+            const OFWorld::Ptr& actor, const FalloutScript::NavMeshRoute::Space& space);
         /// The lock the player has in front of it: what it is, how hard, and what the player has to open it
         struct LockScreen
         {
@@ -1472,6 +1544,7 @@ namespace OFScript
         /// The 3D of an object that holds animations of its own is built (a door, a switch): an object that rests open
         /// starts so
         void objectInserted(const OFWorld::Ptr& object);
+        void objectRemoved(const OFWorld::Ptr& object);
         /// Whether the object has its collision when it is put in the scene: a door that is open has none, unless its
         /// model has no way to show it open
         bool hasCollision(const OFWorld::Ptr& object);
@@ -1596,6 +1669,12 @@ namespace OFScript
         VatsAttackResult vatsAttack(const OFWorld::Ptr& target, int part);
         /// V.A.T.S. is open or not (GetVATSMode answers it; the screen of Lua says it)
         void setVatsOpen(bool open);
+        bool vatsOpen() const { return mVatsOpen; }
+        /// A menu of the game's files is on the screen (`number` is the class of its root tile) or no longer (0); `key`
+        /// tells it from the others. Any thread.
+        void noteMenu(const void* key, int number);
+        /// GetLineOfSight (NV 0x59C990, the test 0x88B880) from one reference to another, on the main thread
+        bool hasLineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target);
         /// What GetVATSValue reads: the mode of V.A.T.S. (VatsValue::Mode) and the action it describes. Any thread.
         void setVatsValue(int mode, const FalloutScript::VatsValue::Action& action);
         void clearVatsValue();
@@ -1607,11 +1686,24 @@ namespace OFScript
             bool mFlee = false; // the actor runs away: its health is below what its confidence allows
             bool mMelee = true; // the weapon it holds is a melee weapon or its hands
             double mEngage = 0; // how far from the target it attacks from
+            // Within how many degrees of where it faces a ranged weapon is fired (FightAI::withinFiringArc): the Max
+            // Targeting FOV of its combat style and the Aim Arc of the weapon in its hands (0 for no limit), and the
+            // share of the arc for a character that stands still (fCombatFiringArcStationaryTurnMult)
+            double mTargetingFov = 0;
+            double mAimArc = 0;
+            double mStationaryArcShare = FalloutScript::FightAI::stationaryFiringArcShare;
+            // How long a gunman goes on firing after it lost sight of its target, and how long after it was detected
+            // (fCombatLOSBufferTime and fCombatDetectionBufferTime, FightAI::keepsFiring)
+            double mLosBuffer = FalloutScript::FightAI::lineOfSightBuffer;
+            double mDetectionBuffer = FalloutScript::FightAI::detectionBuffer;
         };
         /// What the actor does in the fight it is in: the target is the one the actor fights, or empty when it fights
         /// no one, cannot fight (down, restrained, dead) or the target is gone (dead, down, disabled or not in a cell
         /// that is loaded), and the fight is stopped then.
         FightStance fightStance(const OFWorld::Ptr& actor);
+        /// The Max Targeting FOV (degrees) of the combat style the character fights by: the one a script gave it
+        /// (SetCombatStyle), else the one of its record (ZNAM, from the template it takes its AI data from); 0 for none
+        double targetingFov(const OFWorld::Ptr& actor);
         /// A character that is about to fight takes the weapon that does the most damage of those it can use (a
         /// character with no weapon and no melee weapon in its inventory fights with its hands), and draws it; with
         /// `say` the log tells what it took and what it has
@@ -1754,6 +1846,9 @@ namespace OFScript
             FalloutScript::FormId mWeapon = 0;
             std::string mModel;
             int mAnimationType = -1;
+            /// The flag 0x20 of DNAM+0xC and the NNAM of its record (the node it shoots from, NV 0x5256B0)
+            bool mEmbedded = false;
+            std::string mEmbeddedNode;
         };
         HeldWeapon heldWeapon(const OFWorld::Ptr& actor);
         /// The character takes its weapon out or puts it away: the sound that the weapon's record has for it, from where
@@ -1774,7 +1869,9 @@ namespace OFScript
         void wakeMind(FalloutScript::FormId actor) { evaluatePackage(actor); }
         /// The character attacks the target with the weapon it holds, as far as its skill allows it to hit. A
         /// weapon that has no ammunition left is put away and the character takes another.
-        FireResult attack(const OFWorld::Ptr& attacker, const OFWorld::Ptr& target);
+        /// `inSight` false: something is between them, and the shot misses the target (a gunman fires on for a while
+        /// after it loses sight of the target, FightAI::keepsFiring); the impact on what is between is not made
+        FireResult attack(const OFWorld::Ptr& attacker, const OFWorld::Ptr& target, bool inSight = true);
         /// UseWeapon: the character shoots at the target from the place, with the weapon the script names, which it
         /// need not carry and spends no round of. The order is a package that the games make at run time; it is kept
         /// for as long as the attacks are not made, in a cell that is loaded (it is not saved).
@@ -1819,6 +1916,16 @@ namespace OFScript
         /// Whether a script killed the character or creature (and none brought it back). Nothing else in the game kills
         /// yet.
         bool isDead(const OFWorld::Ptr& actor) const;
+        /// Whether the character or creature lies unconscious (an essential one whose health is gone)
+        bool isUnconscious(const OFWorld::Ptr& actor) const;
+        /// Whether a script's MoveTo put the character or creature somewhere since this was last asked (main thread)
+        bool takePlaced(const OFWorld::Ptr& actor);
+        /// Something else (a Lua teleport) put the character or creature somewhere, as a script's MoveTo does
+        void notePlaced(const OFWorld::Ptr& actor);
+        /// Where the bodies of a character that is down lie while its 3D is not loaded (NV extra 0x3D), and the same
+        /// taken out again as they are put back; none when it has not been down (main thread)
+        void keepBodyPose(const OFWorld::Ptr& actor, std::vector<FalloutScript::Ragdoll::BodyPose> pose);
+        std::vector<FalloutScript::Ragdoll::BodyPose> takeBodyPose(const OFWorld::Ptr& actor);
 
         /// A character or creature near the player heals by its heal rate for that many simulated seconds (the player
         /// heals in update())
@@ -1830,8 +1937,9 @@ namespace OFScript
         /// chair goes there at once, as in the games; there is no animation yet), or at the furniture when the model
         /// has no marker; a character that walked there is at it already. Does nothing for a furniture or an actor
         /// that scripts have no number for. False when the model has entries and none is free (nothing is done then),
-        /// true otherwise.
-        bool useFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture, bool place);
+        /// true otherwise. `atLoadEnd`: the first free entry and not the nearest, and nothing for a furniture whose
+        /// model has none (NV 0x5682C0, 0x568500).
+        bool useFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture, bool place, bool atLoadEnd = false);
         /// What the default activation of a furniture does: a character, creature or the player that uses furniture
         /// already gets up (whichever furniture it activates), another one uses it as `useFurniture` does with `place`
         void activateFurniture(const OFWorld::Ptr& actor, const OFWorld::Ptr& furniture);
@@ -1839,13 +1947,34 @@ namespace OFScript
         /// sound plays (the click of a switch, the swallowing at a sink) and the player drinks the water the activator
         /// holds (the consume spell of the water type: a sink or a toilet heals a little and, in hardcore, quenches)
         void activateActivator(const OFWorld::Ptr& activator, const OFWorld::Ptr& actor);
-        /// The place a character that cannot walk to the reference (it is in another cell, or outside while the
-        /// character is in a building) goes to first: the door of the cell of the actor that leads to the cell of the
-        /// reference (or to the same worldspace), the nearest one to the actor. False when no door does.
-        bool doorTowards(const OFWorld::Ptr& actor, FalloutScript::FormId reference, osg::Vec3f& position);
-        /// The actor goes through a door to the reference: it is put at the place of the reference, in its cell (the
-        /// cell may not be loaded; the character is there when it is)
-        void goThrough(const OFWorld::Ptr& actor, FalloutScript::FormId reference);
+        /// Where a reference is and its space, for a path to it (NV 0x6DD280: an interior's cell, else the world space
+        /// of its exterior cell); false when it is nowhere
+        bool spaceOfReference(
+            FalloutScript::FormId reference, osg::Vec3f& position, std::uint32_t& interior, std::uint32_t& world);
+        /// Whether the reference is disabled, loaded or not (a reference nobody knows is not)
+        bool referenceDisabled(FalloutScript::FormId reference) { return isDisabled(reference); }
+        /// The open state of a door (FalloutScript::OpenState, as NV 0x47B250 gives it): 0 for what is not a door
+        int doorOpenState(const OFWorld::Ptr& door);
+        /// The same of the door of a reference in a loaded cell, 0 for none
+        int doorOpenStateOf(FalloutScript::FormId door) { return doorOpenState(findReference(door)); }
+        /// What a door does when a character that is not the player activates it on its way (NV 0x573170 with
+        /// (actor, 0, 0, 1) and the door's 0x5180B0)
+        enum class NpcDoor
+        {
+            Refused,
+            Opened, // an in-cell door opens
+            Fading, // a load door: the character fades out first (0x8FE960), and activates it again at the end
+            Through, // a load door: the character is moved to the door's marker (0x51897B to 0x518AE1)
+        };
+        /// `followsPlayer`: its current package is a Follow package at the player (0x8842C0 with the process target,
+        /// 0x518E66 to 0x518EB2); `fades`: it is a High process whose fade is not the one of a door already
+        /// (0x51873E to 0x518761)
+        NpcDoor npcUsesDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door, bool followsPlayer, bool fades);
+        /// An in-cell door on the way: true when the door lets the character through, and then it opens
+        bool npcOpensDoor(const OFWorld::Ptr& actor, FalloutScript::FormId door)
+        {
+            return npcUsesDoor(actor, door, false, false) != NpcDoor::Refused;
+        }
         /// The actor gets up from the furniture it uses (it is where it was: the games play an animation there)
         void leaveFurniture(const OFWorld::Ptr& actor);
         /// Where the actor would stand to use the furniture: the entry of its marker that the record enables, that no
@@ -1870,9 +1999,10 @@ namespace OFScript
         /// no one uses (0 when the model has none)
         int freeFurniturePlaces(const OFWorld::Ptr& furniture);
 
-        /// The AI packages that scripts gave the character, the last given first (those that no content file has a
-        /// record of are left out)
-        std::vector<const ESM4::AIPackage*> scriptPackages(const OFWorld::Ptr& actor) const;
+        /// The AI package that a script gave the character, null for none
+        const ESM4::AIPackage* scriptPackage(const OFWorld::Ptr& actor) const;
+        /// The character took another package: that one is over (one process slot, NV 0x5CC4F0)
+        void scriptPackageOver(const OFWorld::Ptr& actor) { mScriptPackages.erase(referenceOf(actor)); }
         /// Enables or disables a reference of a cell that is loaded as the commands of scripts do: the objects that
         /// have it for their enable parent follow it. Must be called on the main thread. False for one that has no
         /// number a script can use (the player, an object that is in no cell), which the caller enables or disables
@@ -1941,6 +2071,12 @@ namespace OFScript
         bool startConversation(const OFWorld::Ptr& speaker, FalloutScript::FormId topic = 0);
         /// startConversation and the interface that shows it. For the thread of the frame.
         bool talkTo(const OFWorld::Ptr& speaker, FalloutScript::FormId topic = 0);
+        /// Two characters talk: the speaker's lines of the topic (0 for the greeting) with their follow-ups, as the
+        /// turn step of StartConversation's package plays them (NV 0x8EC460)
+        void converseWith(const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, FalloutScript::FormId topic)
+        {
+            converse(referenceOf(speaker), referenceOf(target), topic);
+        }
         /// The character that the player is in a conversation with, empty when there is no conversation open. For the
         /// thread of the frame (the camera turns to the speaker).
         OFWorld::Ptr conversationSpeaker();
@@ -2112,7 +2248,13 @@ namespace OFScript
         /// What the body of the player is made from in third person: the look as `lookPreview` makes it, and the armor
         /// the player wears (the pieces of the record that the player's items stand for). False when the player has no
         /// look to draw (no plugin of Fallout is loaded).
-        bool playerBody(LookPreview& preview, std::vector<const ESM4::Armor*>& armor);
+        /// `weaponParts` is the list of the parts on the body of the weapon in its hands (0 for none).
+        bool playerBody(LookPreview& preview, std::vector<const ESM4::Armor*>& armor, ESM::FormId& weaponParts);
+        /// What a character of the world that is not the player wears, and the parts on the body of its weapon, when it
+        /// is not known to be what it was at `revision` (which is then the number of what it wears now). False when it
+        /// is, or when the actor is no character that the scripts know.
+        bool characterGear(const OFWorld::Ptr& actor, std::optional<std::uint32_t>& revision,
+            std::vector<const ESM4::Armor*>& armor, ESM::FormId& weaponParts);
         /// The player lands after a fall that lost that much height (the actor that is falling is the player's: the
         /// caller is its character controller): the games' rule hurts it (the damage of the fall by the exponent of its
         /// height, the legs, the sound of a hard landing, the red flash) and it dies of what is left of none, so the
@@ -2153,14 +2295,48 @@ namespace OFScript
         /// The size factor of the executables: the reference scale times the height of the race (or the scale of the
         /// record of a creature)
         double sizeOf(const OFWorld::Ptr& ptr);
+        /// Its life state is Unconscious (3, SetUnconscious, NV 0x8ACE10) or Restrained (5, SetRestrained, 0x8ACE50):
+        /// the path handler gives it no movement (NV 0x9E2AAF to 0x9E2ACD)
+        bool heldStill(const OFWorld::Ptr& actor) const;
+        /// Its life state is Restrained (5, SetRestrained, NV 0x8ACE50)
+        bool isRestrained(const OFWorld::Ptr& actor) const;
+        /// Where what a script's Look told it to face is (NV process +0x2AC, its position each frame, 0x8EF49A to
+        /// 0x8EF4E3); none when it faces nothing or that is not in the world
+        std::optional<osg::Vec3f> facingPoint(const OFWorld::Ptr& actor);
         /// The height of a jump of the actor (rule C.J1: fJumpHeightMin times its size, twice that swimming)
         double jumpHeight(const OFWorld::Ptr& ptr, bool swimming);
         /// Whether the actor is a teammate of the player (a follower: the third test of the tier rule, A.T2)
         bool isPlayerTeammate(const OFWorld::Ptr& ptr);
+        /// Whether a script moved the actor into a cell that was not loaded since it last got a High process (NV
+        /// 0x5CCE1B sets its angle X to FLT_MAX, which 0x8820C2 reads and clears), and forgets it
+        bool takePlaceMark(const OFWorld::Ptr& ptr);
+        /// Actor value 0x10, Health, its base value (the actor value owner's slot +4, 0x8803A0: the base form's value,
+        /// not the damage)
+        double baseHealthOf(const OFWorld::Ptr& ptr)
+        {
+            return mActorValues.base(scriptReferenceOf(ptr), FalloutScript::ActorValue::health);
+        }
         /// The Paralysis actor value (47) is above 0: the actor can neither move nor act
         bool isParalyzed(const OFWorld::Ptr& ptr);
+        /// The other side of the placing gate of NV 0x881860, for an actor whose base Health is 0 or less: 0x8843A0
+        /// for an actor that is not the player (Fallout 3 0x6FAE90, the same tests) and neither 0x87F570 nor vfunc
+        /// 0x4B4 (creature flags)
+        bool placeableWithoutHealth(const OFWorld::Ptr& ptr);
         /// The form id the Fallout scripts know the reference by (PlayerRef for the player; 0 for none)
         FalloutScript::FormId formOfReference(const OFWorld::Ptr& ptr) { return scriptReferenceOf(ptr); }
+        FalloutScript::FormId formOfReference(const ESM::RefNum& refNum) const { return referenceOf(refNum); }
+        /// Whether a script or a blow marked the reference destroyed (GetDestroyed)
+        bool isDestroyedReference(FalloutScript::FormId reference) const
+        {
+            return mReferenceState.isDestroyed(reference);
+        }
+        /// The reference it is linked to (XLKR, GetLinkedRef), 0 for none
+        FalloutScript::FormId linkedReferenceOf(FalloutScript::FormId reference) { return linkedRef(reference, 0); }
+        /// What the conditions on a character read (IsChild and the others), false for a reference that is none
+        bool actorTraitsOf(FalloutScript::FormId reference, FalloutScript::ActorTraits& traits)
+        {
+            return traitsOf(reference, traits);
+        }
         /// What scripts told the actor to do over what its AI would make it do (falloutactorstatus.cpp): SetActorsAI 0
         /// (it does nothing: no package, no fight), SetForceRun and SetForceSneak (the gait it walks with). Any thread.
         bool actorAiOff(const OFWorld::Ptr& ptr);
@@ -2197,8 +2373,9 @@ namespace OFScript
         /// The sound of the ground for a landing or a jump, from where the actor stands
         void playGroundStep(const OFWorld::Ptr& ptr, FalloutScript::Footsteps::Slot slot);
         /// A number that changes when what `playerBody` gives changes (the sex, race or look, armor put on or taken
-        /// off), cheap enough to ask every frame
+        /// off, a weapon with parts on the body), cheap enough to ask every frame
         std::uint64_t playerBodyRevision();
+        ESM::FormId weaponPartsOf(FalloutScript::FormId actor);
         /// The traits of the data (New Vegas), by name; the picture is the `ICON` of the perk, which the trait menu of
         /// the executable shows beside the description
         struct ChargenTrait
@@ -2230,6 +2407,33 @@ namespace OFScript
         bool setGlobal(FalloutScript::FormId global, double value) override;
 
     private:
+        // The lock context of a door (NV 0x501D20): its lock (its own, else its teleport partner's; `lockOf` gets the
+        // reference that has it), owners, ranks and global
+        FalloutScript::NavMeshDoors::DoorLock doorContext(const ESM4::Cell* cell, FalloutScript::FormId reference,
+            const ESM4::Reference& placed, const ESM4::Reference* partner, FalloutScript::FormId* lockOf);
+        /// What the search reads of the actor it searches for (NV 0x502670)
+        FalloutScript::NavMeshDoors::Searcher searcherOf(const OFWorld::Ptr& actor);
+        /// The actor passes the lock of a teleport door without picking it (0x502450 true with its flag clear,
+        /// 0x6B891B and 0x6F38AD)
+        bool passesTeleportDoor(
+            const OFWorld::Ptr& actor, FalloutScript::FormId reference, const ESM4::Reference& placed);
+        /// The placed teleport doors of each space, made the first time they are asked for
+        std::vector<const ESM4::Reference*> mSpaceDoors;
+        bool mSpaceDoorsIndexed = false;
+        const ESM4::Cell* cellRecordOf(const OFWorld::CellStore* cell);
+        const ESM4::EncounterZone* zoneOfCell(const ESM4::Cell* cell);
+        FalloutScript::NavMeshDoors::Owner ownerOf(FalloutScript::FormId form, int rank);
+        FalloutScript::NavMeshDoors::Owner cellOwnerOf(const ESM4::Cell* cell);
+        /// Lock (false) and UnLock (true) with a second number above 0, on a door
+        void setOpenedByOwner(FalloutScript::FormId door, bool opened);
+        bool cellOpenedByOwner(FalloutScript::FormId cell) override;
+        /// The owner RemoveAllItems stamps on what it moves from `source` (NV 0x4CE783 to 0x4CE7D4, 0x567790), 0 for
+        /// none
+        FalloutScript::FormId stampOwnerOf(FalloutScript::FormId source);
+        /// The rank of the actor in the faction by the list of its base (NV 0x47D680), -1 when it is not in it
+        int baseFactionRank(FalloutScript::FormId actor, FalloutScript::FormId faction);
+        /// A character that is not a guard is in a cell whose owner it does not belong to (NV 0x546DA0)
+        bool npcTrespassing(const OFWorld::Ptr& actor, bool guard);
         FalloutScript::Instance* findInstance(FalloutScript::FormId owner) override;
         void log(std::string_view message) override;
         FalloutScript::FormId player() override { return mPlayer; }
@@ -2239,6 +2443,8 @@ namespace OFScript
 
         bool isDisabled(FalloutScript::FormId reference) override;
         void setDisabled(FalloutScript::FormId reference, bool disabled) override;
+        void markForDelete(FalloutScript::FormId reference) override;
+        bool hasEnableParent(FalloutScript::FormId reference) override { return enableParents().hasParent(reference); }
         bool distance(FalloutScript::FormId first, FalloutScript::FormId second, double& result) override;
         FalloutScript::FormId cellOf(FalloutScript::FormId reference) override;
         bool inCell(FalloutScript::FormId reference, FalloutScript::FormId cell) override;
@@ -2268,6 +2474,12 @@ namespace OFScript
         bool placement(FalloutScript::FormId reference, FalloutScript::Placement& result) override;
         void moveTo(FalloutScript::FormId reference, FalloutScript::FormId target,
             const std::array<double, 3>& offset) override;
+        void moveToWithFade(FalloutScript::FormId reference, FalloutScript::FormId target,
+            const std::array<double, 3>& offset) override;
+        /// Whether a script may move the reference (NV 0x572C80); a refusal is logged under the command's name
+        bool mayMove(FalloutScript::FormId reference, std::string_view command);
+        /// The gate of mayMove without its log (NV 0x572C80), which also says who gets a start pose at init
+        bool movableBase(FalloutScript::FormId reference);
         void setPosition(FalloutScript::FormId reference, int axis, double value) override;
         void setAngle(FalloutScript::FormId reference, int axis, double radians) override;
         void setScale(FalloutScript::FormId reference, double scale) override;
@@ -2333,14 +2545,35 @@ namespace OFScript
         bool menuBlockRuns(const FalloutScript::Block& block);
 
         bool hasGroup(FalloutScript::FormId reference, std::string_view group) override;
-        bool playGroup(FalloutScript::FormId reference, std::string_view group, bool restart) override;
+        bool playGroup(FalloutScript::FormId reference, std::string_view group, std::optional<int> flag) override;
         bool isGroupPlaying(FalloutScript::FormId reference, std::string_view group) override;
         bool playIdle(FalloutScript::FormId reference, std::string_view name, FalloutScript::FormId idle) override;
         bool swapTexture(FalloutScript::FormId reference, std::string_view shape, std::string_view texture) override;
-        /// Gives the models of the references that scripts swapped a texture of the pictures they were told to show:
-        /// once a model is there (a card that is switched on later, a cell that was loaded again), on the thread of
-        /// the frame
-        void updateTextureSwaps();
+        bool hasOpenState(FalloutScript::FormId reference) override;
+        // An activation that nothing does (SetOpenState, 0x573170 with no activator; falloutinteraction.cpp)
+        Activation activationOf(FalloutScript::FormId reference) override;
+        bool isDestroyedObject(FalloutScript::FormId reference) override;
+        /// GetDestroyed: SetDestroyed's mark, else the record's flag 0x800000 unless SetDestroyed 0 cleared it
+        bool destroyed(FalloutScript::FormId reference);
+        bool refusesActivationWithoutActivator(FalloutScript::FormId reference) override;
+        bool isAshPile(FalloutScript::FormId reference, FalloutScript::FormId& linked) override;
+        std::vector<ActivationChild> activationChildren(FalloutScript::FormId reference) override;
+        void activateBy(FalloutScript::FormId target, FalloutScript::FormId activator) override
+        {
+            activate(target, activator, true);
+        }
+        void playActivationSound(FalloutScript::FormId reference) override;
+        void playOpenCloseSound(FalloutScript::FormId reference, bool open) override;
+        void unlockDoor(FalloutScript::FormId reference) override;
+        FalloutScript::FormId queueCellOf(FalloutScript::FormId reference) override;
+        void switchRadioStation(FalloutScript::FormId reference, bool open) override;
+        /// The reference whose lock is the lock of this one, 0 for none
+        FalloutScript::FormId lockReferenceOf(FalloutScript::FormId reference);
+        /// GetLocked, GetLockLevel, Lock and UnLock
+        void setUpLocks();
+        /// The level of the encounter zone of the reference, else the player's, and not below 1 (0x567E10)
+        int areaLevelOf(FalloutScript::FormId reference);
+        void chargeTerminalTheft(FalloutScript::FormId reference) override;
         /// The commands about the world (falloutworld.cpp): the maths, the sky, the cells and the odd corners
         void installWorldRules();
         void updateWorldRules(float frametime);
@@ -2372,9 +2605,10 @@ namespace OFScript
         /// The character says a response of the topic outside of a conversation: what the response does is done, and
         /// the lines are told to the player: the voice of the data and, when subtitles are on, the text
         /// (the script can force the subtitles on whatever the setting says). With `followUps` the response is
-        /// followed by its follow-ups, as in a conversation (StartConversation between two characters).
+        /// followed by its follow-ups, as in a conversation (StartConversation between two characters). `voice`: the
+        /// record of the character whose lines and voice a thing speaks with.
         bool sayTopic(FalloutScript::FormId reference, FalloutScript::FormId topic, FalloutScript::FormId listener = 0,
-            bool forceSubtitles = false, bool followUps = false);
+            bool forceSubtitles = false, bool followUps = false, FalloutScript::FormId voice = 0);
         /// The character begins an exchange with another character: the topic is said (the greeting when none is
         /// named) and the other answers, as in a conversation with the player
         void converse(FalloutScript::FormId speaker, FalloutScript::FormId target, FalloutScript::FormId topic);
@@ -2388,6 +2622,8 @@ namespace OFScript
         FalloutScript::FormId soundByEditorId(std::string_view name);
 
     public:
+        /// The ring point of a placed object that stands at the centre of the ring (what a leveled list gave)
+        static constexpr int ringCentre = 9;
         /// Play the sound the interface names by its editor id ("UIMenuOK"), in 2D, as the games' interface does; false
         /// when there is no such sound record or it has no file
         bool playInterfaceSound(std::string_view name);
@@ -2443,8 +2679,15 @@ namespace OFScript
 
         bool initialItems(
             FalloutScript::FormId holder, std::vector<std::pair<FalloutScript::FormId, int>>& items) override;
+        /// The items the base of the holder lists by themselves, in the order of the record, but for those that a
+        /// levelled list gave it as well: the first loop of RemoveAllItems (NV 0x4CE3E9, 0x4CE5A5)
+        std::vector<FalloutScript::FormId> baseContainerItems(FalloutScript::FormId holder);
+        /// initialItems in two: what the base lists itself, and what its levelled lists gave
+        bool containerItems(FalloutScript::FormId holder, std::vector<std::pair<FalloutScript::FormId, int>>& items,
+            std::vector<std::pair<FalloutScript::FormId, int>>& given) override;
         bool initialFactions(
             FalloutScript::FormId actor, std::vector<std::pair<FalloutScript::FormId, int>>& factions) override;
+        bool isBoundObject(FalloutScript::FormId form) override;
         bool initiallyDead(FalloutScript::FormId actor, bool& dead) override;
         bool itemInfo(FalloutScript::FormId item, FalloutScript::ItemInfo& info) override;
         bool startingArmor(FalloutScript::FormId actor, std::vector<FalloutScript::FormId>& armor) override;
@@ -2456,6 +2699,10 @@ namespace OFScript
         void raiseItemEvents();
         bool detects(FalloutScript::FormId viewer, FalloutScript::FormId target) override;
         bool essentialByRecord(FalloutScript::FormId actor) override;
+        /// The flags of the base data (ACBS) of the actor's record, from its template when it takes that from one
+        std::optional<std::uint32_t> baseDataFlags(FalloutScript::FormId actor);
+        /// What KillActor may not touch (NV 0x8BD700)
+        bool guardedFromKill(FalloutScript::FormId actor);
         bool essentialByMode(FalloutScript::FormId actor) override;
         std::optional<FalloutScript::CombatState::Relation> recordedRelation(
             FalloutScript::FormId first, FalloutScript::FormId second) override;
@@ -2518,6 +2765,44 @@ namespace OFScript
         bool fallsInsteadOfDying(FalloutScript::FormId victim);
         bool initialValues(FalloutScript::FormId actor, std::vector<std::pair<int, double>>& values) override;
         bool levelOf(FalloutScript::FormId actor, int playerLevel, int& level) override;
+        std::optional<double> minFatigue() override { return isNewVegas() ? gameSetting("fMinFatigue") : std::nullopt; }
+        // FalloutNV.exe 0x8805FC: an actor has an AI process while its cell is loaded (the player always)
+        bool hasProcess(FalloutScript::FormId actor) override
+        {
+            return actor == mPlayer || !findReference(actor).isEmpty();
+        }
+        // ActorRecords (#295): 0x55D310, a base of form type 0x1B, 0x2A or 0x2B (the one the leveled list gave)
+        bool holdsItems(FalloutScript::FormId holder) override;
+        bool hasQuestItemFlag(FalloutScript::FormId item) override;
+        bool hasScript(FalloutScript::FormId item) override { return itemScript(item) != 0; }
+        bool isNonPlayable(FalloutScript::FormId item) override;
+        bool isPlayer(FalloutScript::FormId reference) override { return reference == mPlayer; }
+        // ItemRecords (#295): an actor (vfunc 0x100) with a process (0x8D8520), as hasProcess
+        bool hasHighProcess(FalloutScript::FormId reference) override
+        {
+            return isActor(reference) && hasProcess(reference);
+        }
+        // vfunc 0x1A0 (0x8D40E0): traitsOf answers it, by the race and by the height of the 3D
+        bool isChild(FalloutScript::FormId actor) override
+        {
+            FalloutScript::ActorTraits traits;
+            return traitsOf(actor, traits) && traits.mChild;
+        }
+        // vfunc 0x1D0: the 3D of the actor is loaded
+        bool has3D(FalloutScript::FormId actor) override;
+        bool takesFatigueLoss(FalloutScript::FormId actor) override;
+        bool highProcessActors(std::vector<FalloutScript::FormId>& actors) override;
+        void resurrectBody(FalloutScript::FormId actor) override;
+        void resurrectProcess(FalloutScript::FormId actor, bool has3D) override;
+        // CombatWorld (#295): GetShouldAttack's target (form types 0x3B and 0x3C) and the Aggression (actor value 0,
+        // permanent, 0x8BBE20)
+        bool isCharacter(FalloutScript::FormId reference) override { return isActor(reference); }
+        int aggression(FalloutScript::FormId actor) override
+        {
+            return static_cast<int>(mActorValues.permanent(actor, 0));
+        }
+        // 0x5C1886 and 0x5C1894: the player's talk ends and the dialogue menu closes
+        void endPlayerConversation() override;
         std::optional<double> derivedValue(FalloutScript::FormId actor, int value,
             const std::function<double(int)>& permanent, const std::function<double(int)>& current) override;
         /// The settings of the files for the actor values that are worked out, read when the first is asked for
@@ -2540,6 +2825,10 @@ namespace OFScript
         bool spell(FalloutScript::FormId spell, FalloutScript::SpellInfo& info) override;
         FalloutScript::FormId effectScript(FalloutScript::FormId effect) override;
         int itemKind(FalloutScript::FormId item) override;
+        FalloutScript::FormId spellListOf(FalloutScript::FormId reference) override;
+        std::vector<FalloutScript::FormId> recordSpells(FalloutScript::FormId holder) override;
+        std::vector<FalloutScript::FormId> raceSpells(FalloutScript::FormId actor) override;
+        FalloutScript::FormId everyActorAbility() override;
         /// What one effect of an item or a spell is, false for one that is of no use
         bool effectOf(const ESM4::EffectEntry& entry, FalloutScript::ConsumableEffect& made);
         /// The character takes the effects of a spell it cast on itself
@@ -2572,6 +2861,33 @@ namespace OFScript
         bool inSpaceOfLaid(const FalloutScript::Explosives::Placed& laid, const OFWorld::Ptr& ptr);
         /// The explosion of a laid projectile: what is in its radius loses health (falloutmines.cpp)
         void explodeLaid(const FalloutScript::Explosives::Placed& laid, FalloutScript::FormId cause);
+        /// A placed grenade of a plugin (PGRE) whose cell is in the scene is laid, once, and its model shows the lights
+        /// of its state (falloutmines.cpp)
+        void placedProjectileLoaded(const OFWorld::Ptr& ptr, FalloutScript::FormId reference);
+        /// Shows ##LightOn and hides ##LightOff of the model of a placed reference, or the other way (0x5726E0)
+        void showMineLights(FalloutScript::FormId reference, bool lightOn);
+        /// What a character that comes near a laid one is to it (0x9C39E0): the one that laid it, else the faction that
+        /// owns the placed reference
+        FalloutScript::Explosives::Layer layerOfLaid(
+            const FalloutScript::Explosives::Placed& laid, FalloutScript::FormId comer);
+        /// A disarm that is not silent, by the actor (0x9C43E0): the disable sound, the lights, the statistic and the
+        /// experience
+        void disarmLaid(const FalloutScript::Explosives::Placed& laid, FalloutScript::FormId actor);
+        /// What a disarm does to a placed reference: the countdown sound stops, the disable sound plays unless it is
+        /// silent, and the disarmed lights show
+        void mineDisarmed(const FalloutScript::Explosives::Placed& laid, bool silent);
+        /// The item a placed grenade becomes when the taker picks it up (0x574B30), 0 for none
+        FalloutScript::FormId pickedUpItemOf(FalloutScript::FormId weapon, FalloutScript::FormId taker);
+        /// The default ammunition of a weapon (0x474920), 0 for none
+        FalloutScript::FormId defaultAmmoOf(const ESM4::Weapon& weapon);
+        /// The ammunition of the actor's process that 0x525980 gives before the weapon's default, 0 for none
+        FalloutScript::FormId processAmmoOf(FalloutScript::FormId actor);
+        /// The process of the actor when it is a High or Middle High one (the levels whose slots keep what the
+        /// executable stores in the process, as the ammunition worn and the last hit struck), else none
+        const OFMechanics::Actor* highProcessOf(FalloutScript::FormId actor);
+        /// The record of the last hit (NV 0x89A9DB to 0x89A9F6): a victim with a process, an attacker in a High or
+        /// Middle High process
+        void noteStruck(FalloutScript::FormId attacker, FalloutScript::FormId victim);
         /// The action of V.A.T.S. for a part of a target (falloutvatscommands.cpp)
         FalloutScript::VatsValue::Action vatsActionFor(
             const OFWorld::Ptr& target, FalloutScript::FormId weapon, int group, double distance);
@@ -2594,6 +2910,8 @@ namespace OFScript
         void pushActorAway(FalloutScript::FormId origin, FalloutScript::FormId actor, double force);
         void fireWeaponFor(FalloutScript::FormId actor, FalloutScript::FormId weapon);
         void killAllActors(FalloutScript::FormId killer);
+        /// A teammate says what happened to it, if it may (the main thread)
+        void callOut(FalloutScript::FormId actor, FalloutScript::TeammateBarks::Kind kind);
         /// What the weapon says that V.A.T.S. needs, for the weapon a character holds (the hands when none)
         FalloutScript::Vats::Weapon vatsWeapon(FalloutScript::FormId attacker);
         const FalloutScript::Vats::Rules& vatsRules();
@@ -2629,6 +2947,8 @@ namespace OFScript
         /// The reference as scripts name it, 0 for an object that has no number a script can use: a reference of a
         /// content file, or an object that PlaceAtMe made
         FalloutScript::FormId referenceOf(const OFWorld::Ptr& ptr) const;
+        /// The same for the world's number of a reference: a made object goes by the one it was given (0 for none)
+        FalloutScript::FormId referenceOf(const ESM::RefNum& refNum) const;
         /// The id the world knows the reference by: the same number for those of the content files, and the one that
         /// the world gave an object that PlaceAtMe made
         ESM::FormId worldIdOf(FalloutScript::FormId reference) const;
@@ -2645,6 +2965,14 @@ namespace OFScript
         /// for (SetTalkingActivatorActor), and the record of the reference otherwise
         bool conditionBaseOf(FalloutScript::FormId reference, ESM::FormId& base);
         FalloutScript::FormId talkingActorOf(FalloutScript::FormId activator);
+        /// The actor that a script's reference is, or that its talking activator speaks for; 0 for none
+        FalloutScript::FormId speakingActorOf(FalloutScript::FormId reference);
+        /// Whether the reference says a line now, or is the one the player talks with
+        bool isTalking(FalloutScript::FormId reference);
+        void keepEmotion(FalloutScript::FormId speaker, const FalloutScript::LineEmotion& emotion);
+        FalloutScript::LineEmotion emotionOf(FalloutScript::FormId speaker);
+        /// The base form of a reference of a talking activator (form type 0x16), 0 for any other reference
+        FalloutScript::FormId talkingActivatorBaseOf(FalloutScript::FormId reference);
         /// The object of the reference when it is in a cell that is loaded, else an empty one
         OFWorld::Ptr findReference(FalloutScript::FormId reference);
         void runPending();
@@ -2656,7 +2984,7 @@ namespace OFScript
         void updateFurniture();
         std::vector<FalloutScript::FurnitureEntry> furnitureEntries(const OFWorld::Ptr& furniture);
         std::optional<FalloutScript::FurnitureSeat> chooseSeat(
-            FalloutScript::FormId user, const OFWorld::Ptr& furniture, const osg::Vec3f& from);
+            FalloutScript::FormId user, const OFWorld::Ptr& furniture, const std::optional<osg::Vec3f>& from);
         /// The reference of the actor as scripts name it (the player has the one of the player)
         FalloutScript::FormId scriptReferenceOf(const OFWorld::Ptr& actor) const;
         /// Whether the object of a cell that was loaded is a trigger, and its volume if it is
@@ -2683,10 +3011,21 @@ namespace OFScript
                 AngleY = 16,
                 AngleZ = 32,
                 Cell = 64,
-                All = 127
+                All = 127,
+                /// Not a part: where a saved game had the object, which no script asked for since
+                Restored = 128
             };
             Place mWhere;
             unsigned mParts = 0;
+            /// The parts that are made only when the cell of the place is loaded (NV 0x5CCD8F: the angles that
+            /// MoveToMarker gives a reference that is not the player)
+            unsigned mLoadedOnly = 0;
+            /// The place whose cell must be loaded for them: the marker's, without the offsets
+            Place mLoadedPlace;
+            /// MoveToMarker: an actor with a High process fades in where it arrives (NV 0x5CCECA, 0x8BCD20)
+            bool mFadeIn = false;
+            /// Fast travel of the player: its followers come by a pass of their own (NV 0x973EE0)
+            bool mFastTravel = false;
 
             /// The place with the parts of the move made
             Place applyTo(Place place) const
@@ -2706,7 +3045,14 @@ namespace OFScript
             void add(const Move& later)
             {
                 mWhere = later.applyTo(mWhere);
+                if ((later.mParts & Cell) != 0)
+                    mParts &= ~Restored;
                 mParts |= later.mParts;
+                mLoadedOnly = (mLoadedOnly & ~later.mParts) | later.mLoadedOnly;
+                if (later.mLoadedOnly != 0)
+                    mLoadedPlace = later.mLoadedPlace;
+                mFadeIn = mFadeIn || later.mFadeIn;
+                mFastTravel = mFastTravel || later.mFastTravel;
             }
         };
         /// What PlaceAtMe asked for and the world has not made yet
@@ -2723,6 +3069,14 @@ namespace OFScript
             bool mDropped = false;
             int mCondition = 1000;
             int mMods = 0;
+            /// The point of the ring of NV 0x5C4B30 the object goes to (0 the place of the reference, 1 to 8 around,
+            /// ringCentre the centre for what a leveled list gave), and the angle the ring of its call starts at
+            int mRing = 0;
+            float mRingStart = 0;
+            /// PlaceAtReticle: made at mWhere itself, in the cell of that place (NV 0x4698A0 from 0x5DF431). shortcut:
+            /// a save made before the next frame keeps the request without it, so the object is made at the player;
+            /// upgrade if a save in that frame matters.
+            bool mAtPlace = false;
         };
         /// The stack that a Drop or DropMe puts into the world
         struct DroppedStack
@@ -2731,6 +3085,13 @@ namespace OFScript
             int mCondition = 1000;
             int mMods = 0;
         };
+        /// The characters and creatures, with how many of each, that a leveled list of them in the place of a PlaceAtMe
+        /// base gives (NV 0x5C4E0F..0x5C4FB0); false when the base is no such list
+        bool rollPlacedList(FalloutScript::FormId near, FalloutScript::FormId base, int count,
+            std::vector<std::pair<FalloutScript::FormId, int>>& made);
+        /// PlaceAtReticle (NV 0x5DF3B8 to 0x5DF431): one object of the base at the point, turned as the player is, in
+        /// the player's cell, asked for when the point passes the loaded-grid test (0x451110); false when it does not
+        bool placeAtReticle(FalloutScript::FormId base, const osg::Vec3f& at);
         /// PlaceAtMe, with the stack that a drop stands for published in the same request (null for an ordinary object)
         FalloutScript::FormId placeObjects(FalloutScript::FormId reference, FalloutScript::FormId base, int count,
             double distance, int direction, const DroppedStack* stack);
@@ -2785,8 +3146,8 @@ namespace OFScript
         /// was not loaded, else where its record puts it. False for a reference nobody knows.
         bool currentPlace(FalloutScript::FormId reference, Place& result);
         /// The cell that the place is in: the one it names, or for an exterior cell the one that the position is in.
-        /// Null for a cell that is not known.
-        OFWorld::CellStore* cellAt(const Place& place);
+        /// Null for a cell that is not known. Without `load` the objects of the cell are not loaded.
+        OFWorld::CellStore* cellAt(const Place& place, bool load = true);
         /// Whether the two places are in the same cell, or in exterior cells of one worldspace (where positions are
         /// comparable)
         bool inOneSpace(const Place& a, const Place& b);
@@ -2800,8 +3161,13 @@ namespace OFScript
         /// the areas of the region. Nothing in a cell inside. (The games work this out once, when the player enters a
         /// cell; this works it out where the player is when asked.)
         bool playerInRegion(FalloutScript::FormId region);
+        /// The move of MoveToMarker (NV worker 0x5CCB20), false when it does nothing
+        bool markerMove(FalloutScript::FormId reference, FalloutScript::FormId target,
+            const std::array<double, 3>& offset, Move& move);
         /// Moves the object now. An object that is not in a loaded cell is moved when its cell is loaded.
         void applyMove(FalloutScript::FormId reference, const Move& move);
+        /// GetInCell without the kept answer (NV 0x59F004 to 0x59F063)
+        bool cellNameMatches(FalloutScript::FormId reference, FalloutScript::FormId cell);
         /// Puts the object at the place at the start of the next frame, and until then the script that asked sees it
         /// there even if it runs on another thread
         void askForMove(FalloutScript::FormId reference, const Move& move);
@@ -2844,10 +3210,15 @@ namespace OFScript
             double mTime = 0;
             /// The one who showed it, who gets the button that is picked
             FalloutScript::FormId mOwner = 0;
+            /// Run when a button of it is picked (the callback of NV 0x703E80, EssentialDeathReload's
+            /// 0x95EE60/0x95EE70)
+            std::function<void()> mOnClosed;
         };
         /// Shows the next message box when none is open and takes what the player picked in the one that was (the
         /// thread of the frame only)
         void updateMessageBoxes();
+        void showReputationBox();
+        void updateReputationBox();
         void buildNames() const;
 
         const OFWorld::ESMStore& mStore;
@@ -2872,6 +3243,11 @@ namespace OFScript
         FalloutScript::Presentation mPresentation;
         FalloutScript::Switches mSwitches;
         FalloutScript::WorldState mWorldState{ mSwitches };
+        /// The reference the player holds (+0x638) and its distance from the camera (+0x644); whether a load brought
+        /// it back
+        FalloutScript::FormId mGrabbedRef = 0;
+        float mGrabDistance = 0.f;
+        bool mGrabLoaded = false;
         std::shared_ptr<WorldHost> mWorldHost;
         /// Which script forms have been told that the program was started or that a game was started or loaded
         /// (GetGameRestarted, GetGameLoaded): the first set lasts as long as the program, the second until the next
@@ -2991,11 +3367,26 @@ namespace OFScript
         std::vector<std::function<void()>> mDeferred;
         /// The messages with buttons that wait their turn, and the numbers of the buttons of the one that is open
         std::deque<MessageBox> mMessageQueue;
+        /// The box of a reputation level that waits for the end of a fight, a talk or a menu; a later one replaces it
+        std::optional<MessageBox> mReputationBox;
+        std::mutex mMenusMutex;
+        std::map<const void*, int> mMenus;
         bool mMessageOpen = false;
         /// The box that is open is drawn by Lua, which has not made one of the window manager's (the thread of the
         /// frame only); `mLuaPressed` is the button it picked (counted from 0), -1 for none yet
         bool mOpenByLua = false;
         MessageBox mOpenBox;
+        /// A save was loaded since the program started (NV [0x11DE45C]+0x1C4, set by the load path 0x8571C7 and never
+        /// cleared): what EssentialDeathReload's box does when it is closed goes by it
+        bool mSaveLoadedThisRun = false;
+        /// EssentialDeathReload (NV 0x5B4550): a box with the text and the button sOk, and when it is closed the start
+        /// menu (a save was loaded, 0x95EE60 -> 0x7CB7D0) or the end of the game for the main menu (none was,
+        /// 0x95EE70 -> Main+2, 0x8774A0); no save is loaded here
+        void essentialDeathReload(const std::string& text);
+        /// AddNote of a note the player did not hold: the line of the HUD that tells it (PlayerProgress::setNoteNotice)
+        void noteAdded(FalloutScript::FormId note);
+        /// What the open box runs when a button of it is picked
+        std::function<void()> mOpenOnClosed;
         std::atomic<bool> mMessagesDrawnByLua{ false };
         /// When Lua last said it draws them (milliseconds of the steady clock): a script that has stopped (the game
         /// was left, another was loaded) no longer draws, and the next box is the window manager's
@@ -3034,6 +3425,20 @@ namespace OFScript
         /// own thread, the conversations from the thread of the frame)
         std::mutex mTalkingActorMutex;
         std::map<FalloutScript::FormId, FalloutScript::FormId> mTalkingActors;
+        /// The ash piles AttachAshPile made and the character each was put at (extra 0x89, which 0x5DBDA4 gives the
+        /// pile; saved)
+        std::mutex mAshPileMutex;
+        std::map<FalloutScript::FormId, FalloutScript::FormId> mAshPiles;
+        /// The references whose XAPR or XACR names a parent, by the parent, the one registered last first (extra 0x54):
+        /// a child is registered as its cell loads (the fix-up 0x416BE0 from the cell's 0x542D40, 0x41EDD0)
+        /// The actors takePlaceMark tells of (saved)
+        std::mutex mPlaceMarkMutex;
+        std::set<FalloutScript::FormId> mPlaceMarks;
+        /// The references that SetDestroyed 0 cleared, whose record's flag 0x800000 no longer counts (saved)
+        std::mutex mDestroyedMutex;
+        std::set<FalloutScript::FormId> mDestroyedCleared;
+        std::mutex mActivationChildrenMutex;
+        std::map<FalloutScript::FormId, std::vector<ActivationChild>> mActivationChildren;
         /// Whether the player sleeps (IsPCSleeping)
         std::atomic<bool> mPlayerSleeping{ false };
         /// Whether the player is being moved into another space (IsPlayerMovingIntoNewSpace), and whether the move is
@@ -3056,19 +3461,80 @@ namespace OFScript
         /// whose scripts run OnLoad
         std::vector<std::pair<FalloutScript::FormId, bool>> mPendingToggle;
         std::vector<FalloutScript::FormId> mPendingLoad;
+        /// REFR vfunc 0x88 (0x55D760) at the first post-load of an object (0x542D40, or a save's 0x8439E0): an object
+        /// that is not an actor and passes 0x572C80 takes its pose of that moment as its start (0x55DD3B). Those of the
+        /// cells loaded since the last frame wait here for the moves of the frame; the set is the init flag (0x484AB0)
+        std::vector<FalloutScript::FormId> mStartsToTake;
+        std::set<FalloutScript::FormId> mStartTaken;
+        /// vf 0x88's start for the object: an actor's when it has none (vf 0x290, then vf 0x46C = 0x87F800: its place
+        /// and only the Z of its rotation; never the player's, 0x8A82E0), else the pose of a non-actor that passes
+        /// 0x572C80, once in the life of the object
+        void takeStart(FalloutScript::FormId reference, const OFWorld::Ptr& ptr);
+        /// A loaded reference with XAPR or XACR goes at the head of the children of each parent it names, once
+        /// (0x416BE0, 0x41EDD0)
+        void registerActivationChild(FalloutScript::FormId reference);
         /// The objects that are loaded and disabled: their OnLoad blocks wait until they are enabled (their GameMode
         /// blocks do not wait), and those enabled since, whose OnLoad blocks run at the start of the next frame
         std::set<FalloutScript::FormId> mLoadWhenEnabled;
+        /// The place of an object in its cell's list of scripts (NV [cell+0xC4]+0x4C), a lower rank nearer the front,
+        /// and the push that put it there. A character or creature is on it only from when it is disabled where it is
+        /// (0x574400 at 0x574585) until it is enabled (0x573F40).
+        struct ScriptPlace
+        {
+            std::int64_t mRank = 0;
+            std::uint64_t mStamp = 0;
+        };
+        std::map<FalloutScript::FormId, ScriptPlace> mScriptPlaces;
+        std::int64_t mScriptFront = 0;
+        std::int64_t mScriptBack = 0;
+        /// Fills the list of a cell that loads (NV 0x544CE0)
+        void listScripts(OFWorld::CellStore& cell);
+        /// The references of `running` that are characters or creatures, in the order their scripts run: the High ones
+        /// (0x978550 at 0x86E9FA), then the others, without the disabled ones, which are in no process list
+        std::vector<FalloutScript::FormId> actorScriptOrder(const std::vector<FalloutScript::FormId>& running);
+        /// Those that run, with the loaded ones that carry items with scripts (0x5656D0)
+        std::vector<FalloutScript::FormId> withCarriers(std::vector<FalloutScript::FormId> running);
+        /// Runs the scripts of what each reference carries and then its own (0x565870). When `stops`, one that stirs
+        /// the world is the last.
+        bool runScripts(const std::vector<FalloutScript::FormId>& order, std::uint16_t blockType,
+            const FalloutScript::BlockFilter& filter, bool stops);
+        /// A cell that is attached runs the scripts of its objects once by itself (0x54BD0B), before those of the frame
+        void runAttachedCells();
+        std::vector<ESM::RefId> mAttachedCells;
+        /// The scripts of the copies that the holder carries (0x4D2480); whether one stirred the world
+        bool runCarried(
+            FalloutScript::FormId holder, std::uint16_t blockType, const FalloutScript::BlockFilter& filter);
+        /// The others, cell by cell (0x455490)
+        std::vector<FalloutScript::FormId> cellScriptOrder(const std::vector<FalloutScript::FormId>& running);
         std::vector<FalloutScript::FormId> mPendingEnabledLoad;
         /// Where scripts put objects: those that are waiting for the start of the next frame (the world is not changed
         /// in the middle of a script), and those whose cell was not loaded at the time, which hold until it is
         std::map<FalloutScript::FormId, Move> mPendingMoves;
         std::map<FalloutScript::FormId, Move> mRelocations;
+        /// The actors whose effects run by their process level, and those whose level changed since the last frame
+        std::set<FalloutScript::FormId> mMagicOn;
+        std::map<FalloutScript::FormId, bool> mMagicWanted;
+        void settleMagic();
+        /// The scripts of the cells and, after those of each, its tick of the delayed activations
+        void runCells(float frametime);
+        /// Whether an actor of that base gets a base of its own, as its templates lead to a levelled list
+        bool hasOwnBase(ESM::FormId base) const;
+        FalloutScript::FormId cellForm(const OFWorld::CellStore& cell) const;
+        FalloutScript::BodyPoses mBodyPoses; // where the dead lie whose 3D is not loaded (keepBodyPose)
+        std::set<FalloutScript::FormId> mPlaced; // the characters and creatures MoveTo put somewhere (takePlaced)
         /// The scale scripts gave to objects that have not been given it yet (their cell was not loaded, or the world
         /// is changed at the start of the next frame): they get it when they can, and scripts see it from the call on,
         /// whichever thread they run on
         std::map<FalloutScript::FormId, double> mScales;
         std::mutex mScalesMutex;
+        /// The cells whose flag 0x40 ("opened by owner") Lock and UnLock changed (NV 0x544390); the loader clears it
+        /// (0x542BE8), so a cell starts without it
+        std::mutex mOpenedByOwnerMutex;
+        std::set<FalloutScript::FormId> mOpenedByOwner;
+        /// GetInCell's one kept answer (NV 0x11CAAF4: the reference, the cell asked and the answer)
+        std::mutex mInCellMutex;
+        std::pair<FalloutScript::FormId, FalloutScript::FormId> mInCellAsked;
+        bool mInCellAnswer = false;
         /// The objects PlaceAtMe made. Scripts name one by a number of its own (0xFF and a counter, as the games do),
         /// which is not the id the world gave it. An object that is asked for waits for the start of the next frame.
         std::map<FalloutScript::FormId, MadeObject> mPendingMade;
@@ -3084,9 +3550,17 @@ namespace OFScript
         /// The base each number was asked for with, kept after the world makes the object: the records say what the
         /// object is from any thread, but the world only to the thread of the frame (under mMadeMutex)
         std::map<FalloutScript::FormId, FalloutScript::FormId> mMadeBases;
-        /// The packages that scripts gave characters, the last given at the end. They stay while the character's cell
-        /// is not loaded.
-        std::map<FalloutScript::FormId, std::vector<FalloutScript::FormId>> mScriptPackages;
+        /// The package that a script gave each character. It stays while the character's cell is not loaded.
+        std::map<FalloutScript::FormId, FalloutScript::FormId> mScriptPackages;
+        /// The emotion of the line each character said last (the actor's own fields; no save holds them)
+        std::mutex mLineEmotionMutex;
+        std::map<FalloutScript::FormId, FalloutScript::LineEmotion> mLineEmotions;
+        /// The heights the High processes of the characters keep for the child test (NV [process+0x42C], 0x8853A0):
+        /// the BSBound's by the size at the time; gone when the character's 3D is let go (its process is no High one
+        /// then) and, for the player, when its sex, race or look changes (SexChange 0x5C65A0 -> 0x8D3FA0)
+        std::mutex mHeightCacheMutex;
+        std::map<FalloutScript::FormId, double> mHeightCache;
+        std::uint32_t mHeightCacheLook = 0;
         /// The attacks that scripts told characters to make (UseWeapon), and how many each has made. Main thread.
         struct ScriptedOrder
         {
@@ -3120,6 +3594,9 @@ namespace OFScript
         };
         std::map<FalloutScript::FormId, FurnitureUse> mFurniture;
         mutable std::mutex mFurnitureMutex;
+        /// The fatigue byte of each creature whose 3D was loaded since it was made ([+0x1B4], 0x8D4AB0); none before
+        std::map<FalloutScript::FormId, bool> mFatigueLoss;
+        std::mutex mFatigueLossMutex;
         /// The entries of the marker of each furniture, read from its model once (by the number of its record)
         std::map<FalloutScript::FormId, std::vector<FalloutScript::FurnitureEntry>> mFurnitureEntries;
         std::mt19937 mRandom;
@@ -3260,10 +3737,21 @@ namespace OFScript
         std::optional<FalloutScript::Hacking::Dictionary> mHackingDictionary;
         std::optional<TerminalState> mTerminal;
         int mTerminalSerial = 0;
-        /// How many times each terminal locked the player out (the low 7 bits of the byte the executable keeps for it:
-        /// 1 is a second try for a perk, 2 or more is shut until a script opens it). Not saved yet. Under
-        /// mInteractionMutex.
-        std::unordered_map<FalloutScript::FormId, int> mTerminalLockouts;
+        /// The byte the executable keeps for each terminal (extra 0x50, 0x41BF50): the bit 0x80 is a terminal that was
+        /// hacked (0x501870), the low 7 count how often it locked the player out (0x501990: 1 is a second try for a
+        /// perk, 2 or more is shut until a script opens it). Hacking does not unlock it: GetLocked answers as before.
+        /// Under mInteractionMutex.
+        std::map<FalloutScript::FormId, std::uint8_t> mTerminalStates;
+        /// What a terminal is for the player (0x966C60)
+        enum class TerminalAccess
+        {
+            Password,
+            Open,
+            Shut,
+            Hack
+        };
+        /// mInteractionMutex not held
+        TerminalAccess terminalAccess(FalloutScript::FormId reference, const ESM4::Terminal& record);
         /// The seconds that are left before a board can be laid out again, counted down in every frame
         double mHackGate = 0;
         /// Closes the screen of the terminal and keeps what is left of its lockout; mInteractionMutex held
@@ -3415,6 +3903,7 @@ namespace OFScript
         struct RadioStation
         {
             FalloutScript::FormId mReference = 0;
+            FalloutScript::FormId mBase = 0;
             FalloutScript::FormId mPositionReference = 0;
             std::string mName;
             FalloutScript::Radio::Reach mReach = FalloutScript::Radio::Reach::Everywhere;
@@ -3442,6 +3931,7 @@ namespace OFScript
             /// What the Pip-Boy lists: made by the main thread every look, read by whichever thread asks (the radio mutex)
             std::vector<PipboyStation> mListing;
             float mUntilLook = 0.f;
+            bool mLookNow = false; // ForceRadioStationUpdate: a look that leaves the interval as it is (0x832AD0)
             float mSinceLook = 0.f;
             /// What the tuned station says now: the files of the lines of a chain, one after the other
             struct Line
@@ -3614,17 +4104,6 @@ namespace OFScript
         FalloutScript::OpenStates mOpenStates;
         /// The doors that are open or on the way to be closed: their collision is away until they are closed
         std::set<FalloutScript::FormId> mDoorsWithoutCollision;
-        /// The shapes that scripts swapped the picture of, for each reference (SwapTextureOnRef), in the order they
-        /// were told, with the model they were last given to
-        struct TextureSwap
-        {
-            std::string mShape;
-            std::string mTexture;
-            osg::observer_ptr<osg::Node> mGivenTo;
-            std::string mGiven;
-        };
-        std::mutex mTextureSwapMutex;
-        std::map<FalloutScript::FormId, std::vector<TextureSwap>> mTextureSwaps;
         /// The blows are rolled for from any thread
         std::mutex mCombatRandomMutex;
         std::mt19937 mCombatRandom;

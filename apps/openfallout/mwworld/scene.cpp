@@ -1,5 +1,6 @@
 #include "scene.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <limits>
@@ -395,6 +396,8 @@ namespace OFWorld
         if (mActiveCells.find(cell) == mActiveCells.end())
             return;
         Log(Debug::Info) << "Unloading cell " << cell->getCell()->getDescription();
+        // NV 0x5508B0 marks nothing (0x550900 to 0x550AE8)
+        const WorldModel::ChangeTrackingPause pause(mWorld.getWorldModel());
 
         ListAndResetObjectsVisitor visitor;
 
@@ -448,6 +451,7 @@ namespace OFWorld
         OFBase::Environment::get().getFalloutScripts()->cellUnloaded(*cell);
 
         OFBase::Environment::get().getSoundManager()->stopSound(cell);
+        mWorld.getWorldModel().noteCellUnloaded(*cell);
         mActiveCells.erase(cell);
         // Clean up any effects that may have been spawned while unloading all cells
         if (mActiveCells.empty())
@@ -461,6 +465,8 @@ namespace OFWorld
 
         assert(mActiveCells.find(&cell) == mActiveCells.end());
         mActiveCells.insert(&cell);
+        // NV 0x550500 and 0x545CF0 mark nothing (0x5506C3 to 0x55085D, 0x546629 to 0x54666D)
+        const WorldModel::ChangeTrackingPause pause(mWorld.getWorldModel());
 
         Log(Debug::Info) << "Loading cell " << cell.getCell()->getDescription();
 
@@ -523,6 +529,8 @@ namespace OFWorld
             *cell.getCell());
 
         // (the respawn of the Fallout references is the Fallout scripts' own: iHoursToRespawnCell, FOSV "spawn")
+        // before the insert: a cell loaded again pushes what it dropped, and the insert goes in the order of the pushes
+        mWorld.getWorldModel().noteCellLoaded(cell);
         insertCell(cell, loadingListener, navigatorUpdateGuard);
 
         mRendering.addCell(&cell);
@@ -924,6 +932,8 @@ namespace OFWorld
 
         OFWorld::Ptr old = mWorld.getPlayerPtr();
         mWorld.getPlayer().setCell(&cell);
+        if (old.mCell != &cell)
+            mWorld.getWorldModel().notePlayerPushed();
 
         OFWorld::Ptr player = mWorld.getPlayerPtr();
         mRendering.updatePlayerPtr(player);
@@ -1061,6 +1071,7 @@ namespace OFWorld
             OFBase::Environment::get().getWindowManager()->fadeScreenIn(0.5);
 
         OFBase::Environment::get().getWorld()->getPostProcessor()->setExteriorFlag(cell.getCell()->isQuasiExterior());
+        OFBase::Environment::get().getMechanicsManager()->playerLoadEnded();
     }
 
     void Scene::changeToExteriorCell(
@@ -1082,6 +1093,7 @@ namespace OFWorld
             OFBase::Environment::get().getWindowManager()->fadeScreenIn(0.5);
 
         OFBase::Environment::get().getWorld()->getPostProcessor()->setExteriorFlag(true);
+        OFBase::Environment::get().getMechanicsManager()->playerLoadEnded();
     }
 
     CellStore* Scene::getCurrentCell()
@@ -1100,6 +1112,19 @@ namespace OFWorld
         const bool isInterior = !cell.isExterior();
         InsertVisitor insertVisitor(cell, loadingListener);
         cell.forEach(insertVisitor);
+        // FalloutNV.exe 0x54BCF0 (0x54BD72 to 0x54BFFF) attaches the cell from the front of its list and gives each
+        // actor its High process there (0x54BF40), at the end of the section
+        const WorldModel& model = mWorld.getWorldModel();
+        std::vector<std::pair<std::uint64_t, OFWorld::Ptr>> pushes;
+        pushes.reserve(insertVisitor.mToInsert.size());
+        for (const OFWorld::Ptr& ptr : insertVisitor.mToInsert)
+        {
+            const ESM::RefNum ref = ptr.getCellRef().getRefNum();
+            pushes.emplace_back(ref.isSet() ? model.listKey(ref, isInterior) : ~std::uint64_t(0), ptr);
+        }
+        std::stable_sort(pushes.begin(), pushes.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (std::size_t i = 0; i < pushes.size(); ++i)
+            insertVisitor.mToInsert[i] = pushes[i].second;
         insertVisitor.insert(
             [&](const OFWorld::Ptr& ptr) { addObject(ptr, mWorld, mPagedRefs, *mPhysics, mRendering); });
         insertVisitor.insert([&](const OFWorld::Ptr& ptr) {
@@ -1131,6 +1156,7 @@ namespace OFWorld
         // or if the player moves away far from the object's position.
         // Todd Howard, Who art in Bethesda, hallowed be Thy name.
         OFBase::Environment::get().getLuaManager()->objectRemovedFromScene(ptr);
+        OFBase::Environment::get().getFalloutScripts()->objectRemoved(ptr);
         if (const auto object = mPhysics->getObject(ptr))
         {
             if (object->getShapeInstance()->mVisualCollisionType == Resource::VisualCollisionType::None)
@@ -1151,6 +1177,13 @@ namespace OFWorld
     {
         if (ptr.isEmpty() || ptr.getRefData().getBaseNode() == nullptr)
             return;
+        // A character or creature keeps its character body: without collision nothing else is stopped by it (a body
+        // that died), and it gets it back as it was
+        if (OFPhysics::Actor* actor = mPhysics->getActor(ptr))
+        {
+            actor->enableCollisionBody(enabled);
+            return;
+        }
         const auto object = mPhysics->getObject(ptr);
         if (enabled == (object != nullptr))
             return;

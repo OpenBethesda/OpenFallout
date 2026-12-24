@@ -94,6 +94,13 @@ namespace
             const auto found = mBases.find(reference);
             return found != mBases.end() ? found->second : reference;
         }
+        /// The spells of the record of a list, those of every race, and the ability of every actor
+        std::map<FormId, std::vector<FormId>> mRecordSpells;
+        std::vector<FormId> mRaceSpells;
+        FormId mEveryActor = 0;
+        std::vector<FormId> recordSpells(FormId holder) override { return mRecordSpells[spellListOf(holder)]; }
+        std::vector<FormId> raceSpells(FormId) override { return mRaceSpells; }
+        FormId everyActorAbility() override { return mEveryActor; }
 
         FakeRecords()
         {
@@ -1276,6 +1283,62 @@ namespace
         EXPECT_FALSE(magic.hasEffect(courier, strengthBoost));
         // The ability stays on the list (0x824970 ends the effects, not the spells)
         EXPECT_TRUE(magic.hasSpell(courier, ability));
+    }
+
+    TEST(FalloutScriptMagicTest, a_process_going_up_starts_the_abilities_and_diseases_of_the_record_once)
+    {
+        FakeRecords records;
+        records.mRecordSpells[courier] = { ability, blast, addictionSpell };
+        records.mRaceSpells = { disease };
+        records.mEveryActor = scriptedAbility;
+        Magic magic(records);
+        std::map<int, double> values;
+        magic.setModifier([&](FormId, int value, double amount) { values[value] += amount; });
+        magic.startListed(courier);
+        magic.startListed(courier);
+        EXPECT_EQ(values[FalloutScript::ActorValue::strength], 2);
+        EXPECT_EQ(values[FalloutScript::ActorValue::endurance], -3);
+        EXPECT_TRUE(magic.hasEffect(courier, scriptedAbilityEffect));
+        EXPECT_FALSE(magic.hasEffect(courier, fire));
+        EXPECT_FALSE(magic.hasEffect(courier, addictionEffect));
+        // The race's spells and the ability of every actor are on no list
+        EXPECT_THAT(magic.spells(courier), ElementsAre(ability, blast, addictionSpell));
+        EXPECT_EQ(magic.endAllEffects(courier), 3);
+        EXPECT_EQ(values[FalloutScript::ActorValue::strength], 0);
+        EXPECT_EQ(values[FalloutScript::ActorValue::endurance], 0);
+        // Started again while it runs, an ability of the list ends and begins anew: the change is there once
+        std::vector<double> changes;
+        magic.setModifier([&](FormId, int value, double amount) {
+            if (value == FalloutScript::ActorValue::strength)
+                changes.push_back(amount);
+        });
+        magic.startListed(courier);
+        magic.startListed(courier);
+        EXPECT_THAT(changes, ElementsAre(2, -2, 2));
+    }
+
+    TEST(FalloutScriptMagicTest, a_list_that_scripts_changed_is_saved_whole_and_an_older_one_joins_its_record)
+    {
+        FakeRecords records;
+        records.mRecordSpells[courier] = { ability, disease };
+        Magic magic(records);
+        EXPECT_FALSE(magic.addSpell(courier, ability) && magic.addSpell(courier, ability));
+        EXPECT_TRUE(magic.removeSpell(courier, ability));
+        EXPECT_FALSE(magic.hasSpell(courier, ability));
+        EXPECT_TRUE(magic.hasSpell(courier, disease));
+        FalloutScript::SaveWriter out;
+        FalloutScript::writeMagic(magic, out);
+        const std::string bytes = out.take();
+        for (const std::uint32_t version : { 4u, FalloutScript::magicSectionVersion })
+        {
+            Magic loaded(records);
+            FalloutScript::SaveReader in(bytes);
+            FalloutScript::readMagic(loaded, in, version);
+            EXPECT_EQ(loaded.hasSpell(courier, ability), version == 4);
+            EXPECT_TRUE(loaded.hasSpell(courier, disease));
+            loaded.resetList(courier);
+            EXPECT_TRUE(loaded.hasSpell(courier, ability));
+        }
     }
 
     TEST(FalloutScriptMagicTest, a_spell_cast_with_a_scale_has_the_magnitude_of_each_effect_multiplied)

@@ -11,12 +11,14 @@
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadclot.hpp>
 #include <components/esm4/loadeyes.hpp>
+#include <components/esm4/loadflst.hpp>
 #include <components/esm4/loadhair.hpp>
 #include <components/esm4/loadhdpt.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadrace.hpp>
 
 #include <components/debug/debuglog.hpp>
+#include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/resource/imagemanager.hpp>
@@ -26,6 +28,7 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwclass/esm4npc.hpp"
+#include "../mwscript/falloutscripts.hpp"
 #include "../mwsound/falloutfootsteps.hpp"
 #include "../mwworld/esmstore.hpp"
 #include "../mwworld/refdata.hpp"
@@ -34,6 +37,45 @@
 
 namespace OFRender
 {
+    namespace
+    {
+        /// Takes the shapes out of a part that falloutKeepsShape does not keep
+        class DropShapes : public osg::NodeVisitor
+        {
+        public:
+            DropShapes(bool firstPerson, bool pipBoy)
+                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+                , mFirstPerson(firstPerson)
+                , mPipBoy(pipBoy)
+            {
+            }
+
+            void apply(osg::Node& node) override
+            {
+                if (!falloutKeepsShape(node.getName(), mFirstPerson, mPipBoy))
+                    mDropped.push_back(&node);
+                else
+                    traverse(node);
+            }
+
+            void trim(osg::Node& part)
+            {
+                traverse(part);
+                for (const osg::ref_ptr<osg::Node>& node : mDropped)
+                {
+                    const osg::Node::ParentList parents = node->getParents();
+                    for (osg::Group* parent : parents)
+                        parent->removeChild(node);
+                }
+            }
+
+        private:
+            bool mFirstPerson;
+            bool mPipBoy;
+            std::vector<osg::ref_ptr<osg::Node>> mDropped;
+        };
+    }
+
     ESM4NpcAnimation::ESM4NpcAnimation(const OFWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode,
         Resource::ResourceSystem* resourceSystem, bool firstPerson)
         : FalloutActorAnimation(ptr, std::move(parentNode), resourceSystem)
@@ -52,6 +94,41 @@ namespace OFRender
     }
 
     ESM4NpcAnimation::~ESM4NpcAnimation() = default;
+
+    osg::Vec3f ESM4NpcAnimation::runAnimation(float duration)
+    {
+        updateGear();
+        return FalloutActorAnimation::runAnimation(duration);
+    }
+
+    void ESM4NpcAnimation::updateGear()
+    {
+        if (mObjectRoot == nullptr || !OFBase::Environment::get().hasFalloutScripts())
+            return;
+        OFScript::FalloutScripts& scripts = *OFBase::Environment::get().getFalloutScripts();
+        std::vector<const ESM4::Armor*> armor;
+        ESM::FormId weaponParts;
+        if (!scripts.characterGear(mPtr, mGearRevision, armor, weaponParts))
+            return;
+        if (armor == OFClass::ESM4Npc::getEquippedArmor(mPtr) && weaponParts == OFClass::ESM4Npc::getWeaponParts(mPtr))
+            return;
+        OFClass::ESM4Npc::setWornArmor(mPtr, armor, weaponParts);
+        for (const osg::ref_ptr<osg::Node>& part : mFalloutParts)
+        {
+            // A part with a turn of its own is in a node that only holds it (insertPart)
+            const osg::Node::ParentList parents = part->getParents();
+            for (osg::Group* parent : parents)
+            {
+                const osg::ref_ptr<osg::Group> holder = parent;
+                holder->removeChild(part);
+                if (holder->getName() == "PartFrame")
+                    while (holder->getNumParents() != 0)
+                        holder->getParent(0)->removeChild(holder);
+            }
+        }
+        mFalloutParts.clear();
+        updateParts();
+    }
 
     void ESM4NpcAnimation::updateParts()
     {
@@ -101,7 +178,7 @@ namespace OFRender
         std::string_view variant;
         if (kind == Kind::Hair)
         {
-            chooseHairShape(part, images.mHat);
+            chooseHairShape(part, images.mHat, images.mHairCovered);
             variant = images.mHat ? "hat" : "nohat";
         }
 
@@ -314,9 +391,20 @@ namespace OFRender
         if (eyes != nullptr)
             images.mEyes = loadFalloutImage(OFClass::falloutTexturePath(eyes->mIcon));
 
-        const OFClass::FalloutNpcParts parts
-            = OFClass::falloutNpcParts(*race, isFemale, hair, headParts, OFClass::ESM4Npc::getEquippedArmor(mPtr));
+        const std::vector<const ESM4::Armor*>& armor = OFClass::ESM4Npc::getEquippedArmor(mPtr);
+        const OFClass::FalloutAddOns addOns = [store](ESM::FormId listId) {
+            std::vector<const ESM4::ArmorAddon*> result;
+            if (const ESM4::FormIdList* list = store->get<ESM4::FormIdList>().search(listId))
+                for (const ESM::FormId id : list->mObjects)
+                    if (const ESM4::ArmorAddon* part = store->get<ESM4::ArmorAddon>().search(id))
+                        result.push_back(part);
+            return result;
+        };
+        const OFClass::FalloutNpcParts parts = OFClass::falloutNpcParts(*race, isFemale, hair, headParts, armor,
+            mPtr == OFBase::Environment::get().getWorld()->getPlayerPtr(), addOns,
+            OFClass::ESM4Npc::getWeaponParts(mPtr));
         images.mHat = parts.mHatOn;
+        images.mHairCovered = parts.mHairCovered;
         // What the armor adds to the sound of the steps: power armor has its own, other heavy armor the common one
         setArmorSoundKind(OFSound::armorSoundKind(mPtr));
         // A body with no texture of the editor gets its tone from the coefficients as the face does, from the .egt of
@@ -334,37 +422,11 @@ namespace OFRender
             images.mHairColour = osg::Vec3f(
                 traits.mHairColour.red / 255.f, traits.mHairColour.green / 255.f, traits.mHairColour.blue / 255.f);
 
-        // The hands of the first person show whatever the character wears: a piece that covers a hand (gloves, power
-        // armor) takes the race's hand out of the list for the third person, and the first-person file of that piece is
-        // not looked for here, so the race's own hand stays as the fallback (a review of the PR found the hand missing)
         OFClass::FalloutNpcParts shown = parts;
+        const bool pipBoy = std::ranges::find(shown.mParts, 6, &OFClass::FalloutNpcPart::mSlot) != shown.mParts.end();
         if (mFirstPerson)
-        {
-            const OFClass::FalloutNpcParts bare = OFClass::falloutNpcParts(*race, isFemale, nullptr, {}, {});
-            // Which hand a file is for: the glove of the Pip-Boy is a worn piece that is the left hand of the first person, and a
-            // hand that it covers must not be drawn under it
-            const auto sideOf = [](const std::string& model) {
-                const std::string lower = Misc::StringUtils::lowerCase(model);
-                if (lower.find("left") != std::string::npos)
-                    return 1;
-                return lower.find("right") != std::string::npos ? 2 : 0;
-            };
-            for (const OFClass::FalloutNpcPart& hand : bare.mParts)
-            {
-                if (hand.mKind != OFClass::FalloutPartKind::Hand)
-                    continue;
-                const int side = sideOf(hand.mModel);
-                const bool listed = std::any_of(shown.mParts.begin(), shown.mParts.end(),
-                    [&](const OFClass::FalloutNpcPart& other) {
-                        if (!falloutIsFirstPersonPart(other.mKind == OFClass::FalloutPartKind::Hand, other.mModel))
-                            return false;
-                        return Misc::StringUtils::ciEqual(other.mModel, hand.mModel)
-                            || (side != 0 && sideOf(other.mModel) == side);
-                    });
-                if (!listed)
-                    shown.mParts.push_back(hand);
-            }
-        }
+            std::erase_if(shown.mParts,
+                [](const OFClass::FalloutNpcPart& part) { return !falloutIsFirstPersonPart(part.mSlot); });
         std::size_t inserted = 0;
         std::size_t missing = 0;
         std::size_t morphed = 0;
@@ -379,11 +441,11 @@ namespace OFRender
             OFClass::FalloutNpcPart npcPart = listed;
             if (mFirstPerson)
             {
-                // The arms of the first person: only the hands and the glove of the Pip-Boy, each from the file the games
-                // keep for the first person
-                if (!falloutIsFirstPersonPart(npcPart.mKind == OFClass::FalloutPartKind::Hand, npcPart.mModel))
-                    continue;
-                npcPart.mModel = falloutFirstPersonModel(npcPart.mModel);
+                // 0x4AF950: the file that the games keep for the first person, when there is one
+                const std::string model = falloutFirstPersonModel(npcPart.mModel);
+                if (mResourceSystem->getVFS()->exists(
+                        Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model))))
+                    npcPart.mModel = model;
             }
             const osg::ref_ptr<osg::Node> part = insertPart(npcPart.mModel, npcPart.mForHead);
             if (part == nullptr)
@@ -392,6 +454,8 @@ namespace OFRender
                 continue;
             }
             ++inserted;
+            mFalloutParts.push_back(part);
+            DropShapes(mFirstPerson, pipBoy).trim(*part);
             const FalloutPartLook look = shapeFalloutPart(*part, npcPart, symmetric, asymmetric, images);
             morphed += look.mMorphed;
             switch (npcPart.mKind)

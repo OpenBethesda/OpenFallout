@@ -223,6 +223,8 @@ is the one the log names on the line `AUTOPLAY save s4-fixture-nv ok dir=... fil
 export OPENFALLOUT_ROUND_SAVE_NV=/path/to/s4_fixture_nv.omwsave        # for rounds/s4-*-nv.json
 export OPENFALLOUT_ROUND_SAVE_FO3=/path/to/s4_fixture_fo3.omwsave      # for rounds/s4-*-fo3.json
 export OPENFALLOUT_ROUND_OLDSAVE_NV=/path/to/master94366e3-autoplay_save.omwsave   # for rounds/s4-oldsave-nv.json
+export OPENFALLOUT_ROUND_OLDSAVE_TTW=/path/to/mastera8f5210-ttw-autoplay_save.omwsave  # for rounds/s4-oldsave-ttw.json
+export OPENFALLOUT_ROUND_OLDSAVE_FO3=/path/to/mastera8f5210-fo3-autoplay_save.omwsave  # for rounds/s4-oldsave-fo3.json
 ```
 
 A save is the engine's own and loads on the engine that wrote it and later ones; `s4-oldsave-nv` is the save written by master's engine
@@ -233,6 +235,8 @@ and lets the tool play the intro on to its end: it expects `digest loaded` with 
 the loaded game, `digest check ok`, the save written after (`autoplay-again`) whole, and `intro over` (the engine ends by itself with
 status 0), and forbids every line by which the tool gives up. It was `s3-oldsave-nv.json` of the step-3 proof, which waited a fixed
 minute: a wait of a fixed time failed when the Vigor tester held the world for longer, so the end is the tool's own.
+`s4-oldsave-ttw` and `s4-oldsave-fo3` do the same for TTW and Fallout 3, with saves that master's engine at `a8f5210` wrote at CG03
+stage 60. Those saves hold the player, so the rounds also forbid `no digest in this save`.
 
 **The digest of the saves** (`scripts/openfallout/autoplay/scripts/autoplayprobe.lua`, `saveload-nv` and `saveload-fo3`): besides the
 quests, the probe saves the **player** with the game (in `onSave`) and compares it on the first frame after the load; `digest check ok`

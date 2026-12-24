@@ -66,6 +66,8 @@ namespace
     public:
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
         std::map<FormId, std::vector<FormId>> mStartingArmor;
+        std::set<FormId> mScripted;
+        bool hasScript(FormId item) override { return mScripted.count(item) != 0; }
         bool mHolds = true;
         int mQuestions = 0;
 
@@ -115,6 +117,7 @@ namespace
 
         bool isDisabled(FormId) override { return false; }
         void setDisabled(FormId, bool) override {}
+        void markForDelete(FormId) override {}
         bool distance(FormId, FormId, double&) override { return false; }
         FormId cellOf(FormId reference) override
         {
@@ -156,6 +159,8 @@ namespace
         std::vector<Leveled> mLeveled;
         std::vector<Dropped> mDropped;
         std::map<FormId, FormId> mHolders;
+        const ObjectScripts* mScripts = nullptr;
+        std::uint32_t runningCopy() override { return mScripts != nullptr ? mScripts->runningCopy() : 0; }
         std::map<FormId, int> mTypes;
         std::map<FormId, FormId> mParents;
         int mPurged = 0;
@@ -320,6 +325,54 @@ namespace
         EXPECT_EQ(setup.mActors.itemCount(guard, pistol), 2);
         EXPECT_EQ(setup.mActors.itemCount(crate, pistol), 1);
         EXPECT_THAT(setup.mWorld.mDropped, IsEmpty());
+    }
+
+    TEST(FalloutScriptSpawnCommandsTest, theScriptOfACopyHasItsOwnVariablesAndRemovesThatCopy)
+    {
+        Runner setup;
+        setup.mActorRecords.mScripted = { pistol };
+        setup.mActorRecords.mItems[guard] = { { pistol, 3 } };
+        setup.mWorld.mHolders[pistol] = guard;
+        setup.mWorld.mScripts = &setup.mObjects;
+        ScriptBuilder builder;
+        builder.code(scriptName() + begin(BlockType::GameMode) + setTo(var('s', 1), var('s', 1) + number("1") + op("+"))
+            + end() + begin(BlockType::OnActivate) + command(OpRemoveMe, arguments(0)) + end());
+        builder.variable(1, integerVariable, "count");
+        ESM4::Script& record = setup.mScripts[scriptOfGuards];
+        record.mId = ESM::FormId::fromUint32(scriptOfGuards);
+        record.mScript = builder.definition();
+
+        const auto copies = setup.mActors.scriptCopies(guard);
+        ASSERT_EQ(copies.size(), 3u);
+        const auto run = [&](std::size_t copy, std::uint16_t blockType) {
+            return setup.mObjects.runCopy(copies[copy].mScript, pistol, scriptOfGuards, blockType, guard).mHasBlock;
+        };
+        EXPECT_TRUE(run(1, BlockType::GameMode));
+        EXPECT_TRUE(run(1, BlockType::GameMode));
+        EXPECT_TRUE(run(2, BlockType::GameMode));
+        EXPECT_FALSE(run(0, BlockType::OnEquip));
+        EXPECT_EQ(setup.mObjects.runningCopy(), 0u);
+
+        // The middle one goes, and no other
+        EXPECT_TRUE(run(1, BlockType::OnActivate));
+        const auto left = setup.mActors.scriptCopies(guard);
+        ASSERT_EQ(left.size(), 2u);
+        EXPECT_EQ(left[0].mScript, copies[0].mScript);
+        EXPECT_EQ(left[1].mScript, copies[2].mScript);
+        // It is not there to be removed again
+        EXPECT_TRUE(run(1, BlockType::OnActivate));
+        EXPECT_EQ(setup.mActors.itemCount(guard, pistol), 2);
+
+        // A copy that is put into the world takes its variables with it, and brings them back
+        setup.mObjects.copyToReference(copies[2].mScript, crate);
+        ASSERT_NE(setup.mObjects.instance(crate), nullptr);
+        EXPECT_EQ(setup.variable(1, crate), 1);
+        EXPECT_EQ(setup.mObjects.instance(crate)->owner(), crate);
+        setup.mObjects.referenceToCopy(crate, 70, pistol);
+        EXPECT_EQ(setup.mObjects.instance(crate), nullptr);
+        setup.mObjects.runCopy(70, pistol, scriptOfGuards, BlockType::GameMode, guard);
+        setup.mObjects.copyToReference(70, crate);
+        EXPECT_EQ(setup.variable(1, crate), 2);
     }
 
     TEST(FalloutScriptSpawnCommandsTest, anItemThatNoHolderHasChangesNothing)
@@ -615,10 +668,12 @@ namespace
         EXPECT_EQ(setup.variable(1), static_cast<double>(crate));
     }
 
-    TEST(FalloutScriptSpawnCommandsTest, theNumberOfItemsIsTheirTotal)
+    TEST(FalloutScriptSpawnCommandsTest, theInventoryCountIsTheRowsOfTheList)
     {
         Runner setup;
         setup.mActorRecords.mItems[guard] = { { pistol, 2 }, { junk, 5 } };
+        setup.mActors.addItem(guard, pistol, 2, 400); // a row of its own
+        setup.mActors.addOwned(guard, junk, 1, 1000, crate); // and one for what has an owner
         ScriptBuilder builder;
         builder.code(scriptName() + begin(BlockType::OnActivate)
             + setTo(var('s', 1), callToken(OpGetContainerInventoryCount, arguments(0))) + end());
@@ -626,7 +681,7 @@ namespace
 
         setup.run(builder);
 
-        EXPECT_EQ(setup.variable(1), 7);
+        EXPECT_EQ(setup.variable(1), 4);
     }
 
     TEST(FalloutScriptSpawnCommandsTest, theValueOfAnItemIsSetForTheFormItStandsFor)

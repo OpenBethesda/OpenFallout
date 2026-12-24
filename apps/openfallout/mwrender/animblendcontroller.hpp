@@ -22,6 +22,8 @@ namespace OFRender
     {
         std::string mGroupname;
         std::string mStartKey;
+        /// A blend the caller sets: linear over these seconds, whatever the rules of the files say
+        std::optional<float> mBlendSeconds;
     };
 
     class AnimBlendController : public SceneUtil::Controller

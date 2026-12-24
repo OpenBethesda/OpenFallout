@@ -91,9 +91,10 @@ namespace FalloutScript
     FurnitureSeat settledSeat(const FurnitureSeat& entry, const FurnitureDelta& delta, float scale);
 
     /// The entry that a character at `from` uses: the nearest of those the record enables that are not marked in
-    /// `used` (one bit for each entry). None when there is no such entry.
+    /// `used` (one bit for each entry). With no `from`, the first of them, as at the end of a load (NV 0x5682C0). None
+    /// when there is no such entry.
     std::optional<FurnitureSeat> chooseFurnitureSeat(const std::vector<FurnitureEntry>& entries, std::uint32_t flags,
-        std::uint32_t used, const FurniturePlacement& placement, const Point& from);
+        std::uint32_t used, const FurniturePlacement& placement, const std::optional<Point>& from);
 }
 
 #endif

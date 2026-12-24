@@ -22,8 +22,8 @@ namespace
         append<std::uint32_t>(parents, 0x00003B00);
         append<std::uint32_t>(parents, 0x00003B0E);
         return zString("EDID", "BedDefaultIdle") + zString("MODL", "Characters\\_Male\\IdleAnims\\bedleft_enter.kf")
-            + subRecord("ANAM", parents) + subRecord("DATA", bytePattern(6, 7)) + subRecord("CTDA", bytePattern(28, 1))
-            + subRecord("CTDA", bytePattern(28, 2));
+            + subRecord("ANAM", parents) + subRecord("DATA", std::string("\x41\x02\x05\0\0\0", 6))
+            + subRecord("CTDA", bytePattern(28, 1)) + subRecord("CTDA", bytePattern(28, 2));
     }
 
     TEST(ESM4IdleAnimationTest, readsTheAnimationFileAndTheTreeOfAFalloutIdle)
@@ -37,6 +37,8 @@ namespace
         EXPECT_EQ(records[0].mModel.getOriginal(), "Characters\\_Male\\IdleAnims\\bedleft_enter.kf");
         EXPECT_EQ(records[0].mParent.toUint32(), 0x3B00u);
         EXPECT_EQ(records[0].mPrevious.toUint32(), 0x3B0Eu);
+        EXPECT_EQ(records[0].mLoopMin, 2);
+        EXPECT_EQ(records[0].mLoopMax, 5);
     }
 
     TEST(ESM4IdleAnimationTest, skipsWhatItDoesNotKnow)

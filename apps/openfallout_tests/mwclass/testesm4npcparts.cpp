@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include <components/esm4/loadarma.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadhair.hpp>
 #include <components/esm4/loadhdpt.hpp>
@@ -30,10 +31,13 @@ namespace OFClass
                 { "male\\righthand.nif", "" }, { "", "male\\skin.dds" } };
             race.mBodyPartsFemale = { { "female\\upperbody.nif", "" }, { "female\\lefthand.nif", "" },
                 { "female\\righthand.nif", "" }, { "", "female\\skin.dds" } };
-            race.mHeadParts = { { "male\\head.nif", "" }, { "", "" }, { "male\\mouth.nif", "" }, { "", "" }, { "", "" },
-                { "", "" }, { "eyes\\left.nif", "" }, { "eyes\\right.nif", "" } };
-            race.mHeadPartsFemale = { { "female\\head.nif", "" }, { "", "" }, { "female\\mouth.nif", "" }, { "", "" },
-                { "", "" }, { "", "" }, { "eyes\\left.nif", "" }, { "eyes\\right.nif", "" } };
+            // (as in the games, the head and the mouth have a picture, the ears only a picture, the eyes none)
+            race.mHeadParts = { { "male\\head.nif", "male\\head.dds" }, { "", "male\\ears.dds" },
+                { "male\\mouth.nif", "male\\mouth.dds" }, { "", "" }, { "", "" }, { "", "" }, { "eyes\\left.nif", "" },
+                { "eyes\\right.nif", "" } };
+            race.mHeadPartsFemale = { { "female\\head.nif", "female\\head.dds" }, { "", "female\\ears.dds" },
+                { "female\\mouth.nif", "female\\mouth.dds" }, { "", "" }, { "", "" }, { "", "" },
+                { "eyes\\left.nif", "" }, { "eyes\\right.nif", "" } };
             return race;
         }
 
@@ -48,6 +52,14 @@ namespace OFClass
         {
             ESM4::HeadPart part;
             part.mModel = model;
+            return part;
+        }
+
+        ESM4::ArmorAddon addOnOf(std::uint32_t slots, const char* model)
+        {
+            ESM4::ArmorAddon part;
+            part.mModelMale = model;
+            part.mBodyTemplate.bodyPart = slots;
             return part;
         }
 
@@ -76,15 +88,33 @@ namespace OFClass
                     "female\\mouth.nif", "eyes\\left.nif", "eyes\\right.nif" }));
         }
 
-        TEST(OFClassNpcPartsTest, theHairAndTheHeadPartsOfTheCharacterComeAfterTheHeadOfTheRace)
+        // FalloutNV.exe 0x654720: the race's parts but the eyes, the hair, the eyes, the character's head parts
+        TEST(OFClassNpcPartsTest, theHairComesBeforeTheEyesAndTheHeadPartsOfTheCharacterLast)
         {
             const ESM4::Race race = humanRace();
             const ESM4::Hair hair = hairOf("hair\\bob.nif");
             const ESM4::HeadPart beard = headPartOf("hair\\beard.nif");
-            const Models models = falloutNpcModels(race, false, &hair, { &beard }, {});
-            ASSERT_EQ(models.size(), 9u);
-            EXPECT_EQ(models[7], "hair\\beard.nif");
-            EXPECT_EQ(models[8], "hair\\bob.nif");
+            EXPECT_EQ(falloutNpcModels(race, false, &hair, { &beard }, {}),
+                (Models{ "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif", "male\\head.nif",
+                    "male\\mouth.nif", "hair\\bob.nif", "eyes\\left.nif", "eyes\\right.nif", "hair\\beard.nif" }));
+        }
+
+        // 0x654801 to 0x654FA9: a part of the 8 needs a model and a picture; the eyes come after the hair from
+        // 0x6558B0, and only when both have a model (0x65500C, 0x655018)
+        TEST(OFClassNpcPartsTest, aRacePartNeedsAModelAndAPictureAndTheEyesComeAsAPair)
+        {
+            ESM4::Race race = humanRace();
+            race.mHeadParts[2].texture.clear();
+            race.mHeadParts[6].texture = "eyes\\left.dds";
+            const ESM4::Hair hair = hairOf("hair\\bob.nif");
+            EXPECT_EQ(falloutNpcModels(race, false, &hair, {}, {}),
+                (Models{ "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif", "male\\head.nif",
+                    "eyes\\left.nif", "hair\\bob.nif", "eyes\\left.nif", "eyes\\right.nif" }));
+            race.mHeadParts[6].texture.clear();
+            race.mHeadParts[7].mesh.clear();
+            EXPECT_EQ(falloutNpcModels(race, false, &hair, {}, {}),
+                (Models{ "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif", "male\\head.nif",
+                    "hair\\bob.nif" }));
         }
 
         TEST(OFClassNpcPartsTest, aPartThatHasNoModelIsLeftOut)
@@ -101,9 +131,10 @@ namespace OFClass
             const ESM4::Race race = humanRace();
             const ESM4::Armor suit = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\jumpsuit.nif");
             const Models models = falloutNpcModels(race, false, nullptr, {}, { &suit });
+            // in its slot, 2, before the hands and the head (0x4AC1E0 goes through the slots in order)
             EXPECT_EQ(models,
-                (Models{ "male\\lefthand.nif", "male\\righthand.nif", "male\\head.nif", "male\\mouth.nif",
-                    "eyes\\left.nif", "eyes\\right.nif", "suit\\jumpsuit.nif" }));
+                (Models{ "suit\\jumpsuit.nif", "male\\lefthand.nif", "male\\righthand.nif", "male\\head.nif",
+                    "male\\mouth.nif", "eyes\\left.nif", "eyes\\right.nif" }));
         }
 
         TEST(OFClassNpcPartsTest, aGloveTakesThePlaceOfTheHandItCoversOnly)
@@ -114,7 +145,8 @@ namespace OFClass
             EXPECT_EQ(std::count(models.begin(), models.end(), "male\\righthand.nif"), 0);
             EXPECT_EQ(std::count(models.begin(), models.end(), "male\\lefthand.nif"), 1);
             EXPECT_EQ(std::count(models.begin(), models.end(), "male\\upperbody.nif"), 1);
-            EXPECT_EQ(models.back(), "suit\\glove.nif");
+            ASSERT_GE(models.size(), 3u);
+            EXPECT_EQ(models[2], "suit\\glove.nif");
         }
 
         TEST(OFClassNpcPartsTest, aWomanWearsTheFemaleModelOfAPieceAndTheMaleOneWhenItHasNoOtherModel)
@@ -122,9 +154,10 @@ namespace OFClass
             const ESM4::Race race = humanRace();
             const ESM4::Armor dress = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\male.nif", "suit\\female.nif");
             const ESM4::Armor hat = armorOf(ESM4::Armor::FO3_Hat, "suit\\hat.nif");
-            EXPECT_EQ(falloutNpcModels(race, true, nullptr, {}, { &dress, &hat }).back(), "suit\\hat.nif");
-            EXPECT_EQ(falloutNpcModels(race, true, nullptr, {}, { &dress }).back(), "suit\\female.nif");
-            EXPECT_EQ(falloutNpcModels(race, false, nullptr, {}, { &dress }).back(), "suit\\male.nif");
+            const Models models = falloutNpcModels(race, true, nullptr, {}, { &dress, &hat });
+            EXPECT_EQ(std::count(models.begin(), models.end(), "suit\\hat.nif"), 1);
+            EXPECT_EQ(falloutNpcModels(race, true, nullptr, {}, { &dress }).front(), "suit\\female.nif");
+            EXPECT_EQ(falloutNpcModels(race, false, nullptr, {}, { &dress }).front(), "suit\\male.nif");
         }
 
         TEST(OFClassNpcPartsTest, aPieceThatCoversWhatAnotherCoversIsNotWorn)
@@ -149,7 +182,7 @@ namespace OFClass
             const ESM4::Armor noModel = armorOf(ESM4::Armor::FO3_UpperBody, "");
             const ESM4::Armor suit = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\jumpsuit.nif");
             const Models models = falloutNpcModels(race, false, nullptr, {}, { nullptr, &noSlots, &noModel, &suit });
-            EXPECT_EQ(models.back(), "suit\\jumpsuit.nif");
+            EXPECT_EQ(models.front(), "suit\\jumpsuit.nif");
             EXPECT_EQ(std::count(models.begin(), models.end(), "suit\\nothing.nif"), 0);
             EXPECT_EQ(std::count(models.begin(), models.end(), "male\\upperbody.nif"), 0);
         }
@@ -160,21 +193,74 @@ namespace OFClass
             const ESM4::Hair hair = hairOf("hair\\bob.nif");
             const ESM4::HeadPart beard = headPartOf("hair\\beard.nif");
             const ESM4::Armor helmet = armorOf(ESM4::Armor::FO3_Head, "suit\\helmet.nif");
-            // the hair is the hair of a slot of its own: the helmet does not hide it unless it covers it too
+            // NV 0x606371: the hair is on the head that the helmet hides
             EXPECT_EQ(falloutNpcModels(race, false, &hair, { &beard }, { &helmet }),
-                (Models{ "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif", "hair\\bob.nif",
-                    "suit\\helmet.nif" }));
+                (Models{ "suit\\helmet.nif", "male\\upperbody.nif", "male\\lefthand.nif", "male\\righthand.nif" }));
+            // an add-on part of a suit that covers the head does the same (0x4C8D7A)
+            ESM4::Armor suit = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\stealth.nif");
+            suit.mBipedModels = ESM::FormId{ 1, 0 };
+            const ESM4::ArmorAddon hood = addOnOf(ESM4::Armor::FO3_Head, "suit\\hood.nif");
+            const FalloutNpcParts inSuit = falloutNpcParts(
+                race, false, &hair, { &beard }, { &suit }, false, [&](ESM::FormId) { return std::vector{ &hood }; });
+            EXPECT_EQ(inSuit.mParts.front().mModel, "suit\\hood.nif");
+            EXPECT_TRUE(inSuit.mParts.front().mForHead);
+            EXPECT_EQ(std::count_if(inSuit.mParts.begin(), inSuit.mParts.end(),
+                          [](const FalloutNpcPart& part) {
+                              return part.mKind == FalloutPartKind::Hair || part.mKind == FalloutPartKind::Head;
+                          }),
+                0);
+        }
+
+        // NV 0x606050, 0x6061B0 and 0x4ABAD0
+        TEST(OFClassNpcPartsTest, theAddOnPartsOfASuitAndAWeaponTakeTheHandsAndAnotherPieceTakesTheirs)
+        {
+            const ESM4::Race race = humanRace();
+            const ESM::FormId suitList{ 1, 0 };
+            const ESM::FormId weaponList{ 2, 0 };
+            ESM4::Armor suit = armorOf(
+                ESM4::Armor::FO3_UpperBody | ESM4::Armor::FO3_LeftHand | ESM4::Armor::FO3_RightHand, "suit\\space.nif");
+            suit.mBipedModels = suitList;
+            const ESM4::ArmorAddon left = addOnOf(ESM4::Armor::FO3_LeftHand, "suit\\left.nif");
+            ESM4::ArmorAddon right = addOnOf(ESM4::Armor::FO3_RightHand, "suit\\right.nif");
+            right.mModelFemale = "suit\\right_f.nif";
+            const ESM4::ArmorAddon fist = addOnOf(ESM4::Armor::FO3_RightHand, "hand\\powerfist.nif");
+            using Parts = std::vector<const ESM4::ArmorAddon*>;
+            const FalloutAddOns addOns = [&](ESM::FormId list) {
+                return list == suitList ? Parts{ &left, &right } : Parts{ &fist };
+            };
+            const auto models = [&](bool female, const std::vector<const ESM4::Armor*>& armor, ESM::FormId weapon) {
+                Models result;
+                for (const FalloutNpcPart& part :
+                    falloutNpcParts(race, female, nullptr, {}, armor, false, addOns, weapon).mParts)
+                    if (part.mSlot >= 0)
+                        result.push_back(part.mModel);
+                return result;
+            };
+            // the suit is in its lowest slot only, so its gloves do not take it off
+            EXPECT_EQ(models(false, { &suit }, {}), (Models{ "suit\\space.nif", "suit\\left.nif", "suit\\right.nif" }));
+            EXPECT_EQ(
+                models(true, { &suit }, {}), (Models{ "suit\\space.nif", "suit\\left.nif", "suit\\right_f.nif" }));
+            // the weapon comes last
+            EXPECT_EQ(models(false, { &suit }, weaponList),
+                (Models{ "suit\\space.nif", "suit\\left.nif", "hand\\powerfist.nif" }));
+            EXPECT_EQ(models(false, {}, weaponList),
+                (Models{ "male\\upperbody.nif", "male\\lefthand.nif", "hand\\powerfist.nif" }));
+            // and the left hand after the rest: the glove of the Pip-Boy goes over that of a suit
+            suit.mArmorFlags = ESM4::Armor::FO3_UpperBody;
+            const ESM4::Armor glove = armorOf(ESM4::Armor::FO3_LeftHand, "pipboyglove.nif");
+            EXPECT_EQ(models(false, { &glove, &suit }, {}),
+                (Models{ "suit\\space.nif", "pipboyglove.nif", "suit\\right.nif" }));
         }
 
         TEST(OFClassNpcPartsTest, aHatThatCoversTheHairTakesTheHairAway)
         {
             const ESM4::Race race = humanRace();
             const ESM4::Hair hair = hairOf("hair\\bob.nif");
-            const ESM4::Armor hat = armorOf(ESM4::Armor::FO3_Hat | ESM4::Armor::FO3_Hair, "suit\\hat.nif");
+            const ESM4::Armor hat = armorOf(ESM4::Armor::FO3_Hair, "suit\\hat.nif");
             const Models models = falloutNpcModels(race, false, &hair, {}, { &hat });
             EXPECT_EQ(std::count(models.begin(), models.end(), "hair\\bob.nif"), 0);
             EXPECT_EQ(std::count(models.begin(), models.end(), "male\\head.nif"), 1);
-            EXPECT_EQ(models.back(), "suit\\hat.nif");
+            EXPECT_EQ(models.front(), "suit\\hat.nif");
         }
 
         TEST(OFClassNpcPartsTest, theHairAndTheHeadPartsOfTheCharacterAreMarkedForTheHead)
@@ -215,6 +301,37 @@ namespace OFClass
             EXPECT_EQ(worn, 3u);
         }
 
+        // FalloutNV.exe 0x4AC66A: a piece whose model has flag bit 0 waits for the head (0x43FB80), but on the player
+        TEST(OFClassNpcPartsTest, aPieceWhoseModelHasFlagOneComesAfterTheHeadButOnThePlayer)
+        {
+            const ESM4::Race race = humanRace();
+            ESM4::Armor glasses = armorOf(ESM4::Armor::FO3_EyeGlasses, "suit\\glasses.nif");
+            glasses.mModelFlagsMale = 1;
+            ESM4::Armor hat = armorOf(ESM4::Armor::FO3_Hat, "suit\\hat.nif");
+            hat.mModelFlagsMale = 1;
+            const ESM4::Armor suit = armorOf(ESM4::Armor::FO3_UpperBody, "suit\\jumpsuit.nif");
+            const auto models = [&](bool player) {
+                Models result;
+                for (const FalloutNpcPart& part :
+                    falloutNpcParts(race, false, nullptr, {}, { &glasses, &hat, &suit }, player).mParts)
+                    result.push_back(part.mModel);
+                return result;
+            };
+            EXPECT_EQ(models(false),
+                (Models{ "suit\\jumpsuit.nif", "male\\lefthand.nif", "male\\righthand.nif", "male\\head.nif",
+                    "male\\mouth.nif", "eyes\\left.nif", "eyes\\right.nif", "suit\\hat.nif", "suit\\glasses.nif" }));
+            EXPECT_EQ(models(true),
+                (Models{ "suit\\jumpsuit.nif", "male\\lefthand.nif", "male\\righthand.nif", "suit\\hat.nif",
+                    "suit\\glasses.nif", "male\\head.nif", "male\\mouth.nif", "eyes\\left.nif", "eyes\\right.nif" }));
+            // the flag of the female model goes with that model
+            glasses.mModelFlagsMale = 0;
+            glasses.mModelFemale = "suit\\glasses_f.nif";
+            glasses.mModelFlagsFemale = 1;
+            const FalloutNpcParts female = falloutNpcParts(race, true, nullptr, {}, { &glasses });
+            ASSERT_FALSE(female.mParts.empty());
+            EXPECT_EQ(female.mParts.back().mModel, "suit\\glasses_f.nif");
+        }
+
         TEST(OFClassNpcPartsTest, aRaceWithNoPartsGivesOnlyWhatTheCharacterWears)
         {
             const ESM4::Race race{};
@@ -251,15 +368,15 @@ namespace OFClass
                 EXPECT_EQ(parts.mParts[i].mKind, kind) << i;
             };
             // the suit takes the place of the upper body of the race
-            expect(0, "male\\lefthand.nif", "textures/Characters/Male/HandMale.dds", FalloutPartKind::Hand);
-            expect(1, "male\\righthand.nif", "", FalloutPartKind::Hand);
-            expect(2, "male\\head.nif", "textures/Characters/Male/HeadHumanOld.dds", FalloutPartKind::Head);
-            expect(3, "male\\mouth.nif", "textures/Characters/Mouth/MouthHuman.dds", FalloutPartKind::Face);
-            expect(4, "eyes\\left.nif", "", FalloutPartKind::Eye);
-            expect(5, "eyes\\right.nif", "", FalloutPartKind::Eye);
-            expect(6, "hair\\beard.nif", "", FalloutPartKind::HeadPart);
-            expect(7, "hair\\bob.nif", "textures/Characters/Hair/Bob.dds", FalloutPartKind::Hair);
-            expect(8, "suit\\jumpsuit.nif", "", FalloutPartKind::Worn);
+            expect(0, "suit\\jumpsuit.nif", "", FalloutPartKind::Worn);
+            expect(1, "male\\lefthand.nif", "textures/Characters/Male/HandMale.dds", FalloutPartKind::Hand);
+            expect(2, "male\\righthand.nif", "", FalloutPartKind::Hand);
+            expect(3, "male\\head.nif", "textures/Characters/Male/HeadHumanOld.dds", FalloutPartKind::Head);
+            expect(4, "male\\mouth.nif", "textures/Characters/Mouth/MouthHuman.dds", FalloutPartKind::Face);
+            expect(5, "hair\\bob.nif", "textures/Characters/Hair/Bob.dds", FalloutPartKind::Hair);
+            expect(6, "eyes\\left.nif", "", FalloutPartKind::Eye);
+            expect(7, "eyes\\right.nif", "", FalloutPartKind::Eye);
+            expect(8, "hair\\beard.nif", "", FalloutPartKind::HeadPart);
         }
 
         TEST(OFClassNpcPartsTest, theSkinOfTheUpperBodyMayBeTheFourthEntryThatHasOnlyAPicture)
@@ -292,7 +409,7 @@ namespace OFClass
                 0);
         }
 
-        TEST(OFClassNpcPartsTest, aHatOrAHeadbandPutsTheHairUnderIt)
+        TEST(OFClassNpcPartsTest, aHatPutsTheHairUnderItAndAHeadbandDoesNot)
         {
             const ESM4::Race race = humanRace();
             const ESM4::Hair hair = hairOf("hair\\bob.nif");
@@ -309,13 +426,14 @@ namespace OFClass
             EXPECT_EQ(std::count_if(underCap.mParts.begin(), underCap.mParts.end(),
                           [](const FalloutNpcPart& part) { return part.mKind == FalloutPartKind::Hair; }),
                 1);
-            EXPECT_TRUE(falloutNpcParts(race, false, &hair, {}, { &band }).mHatOn);
-            // a helmet that covers the hair takes it away
+            EXPECT_FALSE(falloutNpcParts(race, false, &hair, {}, { &band }).mHatOn);
+            // one that covers the hair too shows the hair under it all the same, when the hair has one (NV 0x6064BA)
             const FalloutNpcParts underHelmet = falloutNpcParts(race, false, &hair, {}, { &helmet });
             EXPECT_TRUE(underHelmet.mHatOn);
+            EXPECT_TRUE(underHelmet.mHairCovered);
             EXPECT_EQ(std::count_if(underHelmet.mParts.begin(), underHelmet.mParts.end(),
                           [](const FalloutNpcPart& part) { return part.mKind == FalloutPartKind::Hair; }),
-                0);
+                1);
         }
 
         // The head parts of the test: the records by form ID, the way the store has them

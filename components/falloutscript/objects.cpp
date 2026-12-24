@@ -51,19 +51,14 @@ namespace FalloutScript
         return script;
     }
 
-    Instance* ObjectScripts::add(FormId reference, FormId script)
+    bool ObjectScripts::make(Object& object, FormId owner, FormId script)
     {
-        if (reference == 0)
-            return nullptr;
-        if (const auto found = mObjects.find(reference); found != mObjects.end())
-            return found->second.mInstance.get();
-
         const ESM4::Script* record = script != 0 && mFinder ? mFinder(script) : nullptr;
         if (record == nullptr)
         {
             if (mReported.insert(script).second)
                 mInterpreter.host().log("The script " + hex(script) + " of an object is not known");
-            return nullptr;
+            return false;
         }
         std::shared_ptr<const Script> prepared = this->prepared(record->mScript, script);
         if (!prepared->usable())
@@ -71,14 +66,27 @@ namespace FalloutScript
             if (mReported.insert(script).second)
                 mInterpreter.host().log(
                     "The script " + hex(script) + " of an object cannot be run: " + prepared->problemText());
-            return nullptr;
+            return false;
         }
 
-        Object& object = mObjects[reference];
         object.mHasGameMode = hasBlockOfType(*prepared, BlockType::GameMode);
         object.mHasMenuMode = hasBlockOfType(*prepared, BlockType::MenuMode);
-        object.mInstance = std::make_shared<Instance>(std::move(prepared), reference);
+        object.mInstance = std::make_shared<Instance>(std::move(prepared), owner);
         object.mScript = script;
+        return true;
+    }
+
+    Instance* ObjectScripts::add(FormId reference, FormId script)
+    {
+        if (reference == 0)
+            return nullptr;
+        if (const auto found = mObjects.find(reference); found != mObjects.end())
+            return found->second.mInstance.get();
+
+        Object made;
+        if (!make(made, reference, script))
+            return nullptr;
+        Object& object = mObjects[reference] = std::move(made);
         if (const auto saved = mSaved.find(reference); saved != mSaved.end())
         {
             applySaved(*object.mInstance, script, saved->second);
@@ -163,8 +171,76 @@ namespace FalloutScript
         // The script keeps living while it runs, even if a command it calls makes the object forget it
         const std::shared_ptr<Instance> instance = found->second.mInstance;
         const ActionScope scope(mActionReference, actionReference);
+        const ActionScope running(mRunningCopy, 0);
         mInterpreter.run(*instance, blockType, filter);
         return true;
+    }
+
+    ObjectScripts::CopyRun ObjectScripts::runCopy(std::uint32_t copy, FormId item, FormId script,
+        std::uint16_t blockType, FormId actionReference, const BlockFilter& filter)
+    {
+        if (copy == 0 || item == 0)
+            return {};
+        auto found = mCopies.find(copy);
+        if (found == mCopies.end())
+        {
+            Object made;
+            if (!make(made, item, script))
+                return {};
+            found = mCopies.emplace(copy, std::move(made)).first;
+            if (const auto saved = mSavedCopies.find(copy); saved != mSavedCopies.end())
+            {
+                applySaved(*found->second.mInstance, script, saved->second);
+                mSavedCopies.erase(saved);
+            }
+        }
+        const std::shared_ptr<Instance> instance = found->second.mInstance;
+        if (!hasBlockOfType(instance->script(), blockType, filter))
+            return {};
+        const ActionScope action(mActionReference, actionReference);
+        const ActionScope running(mRunningCopy, copy);
+        return { true, mInterpreter.run(*instance, blockType, filter).mStirred };
+    }
+
+    void ObjectScripts::forgetCopy(std::uint32_t copy)
+    {
+        mCopies.erase(copy);
+        mSavedCopies.erase(copy);
+    }
+
+    void ObjectScripts::copyToReference(std::uint32_t copy, FormId reference)
+    {
+        if (reference == 0)
+            return;
+        if (const auto saved = mSavedCopies.find(copy); saved != mSavedCopies.end())
+        {
+            mSaved[reference] = std::move(saved->second);
+            mSavedCopies.erase(saved);
+        }
+        const auto found = mCopies.find(copy);
+        if (found == mCopies.end() || mObjects.contains(reference))
+            return;
+        found->second.mInstance->setOwner(reference);
+        mObjects[reference] = std::move(found->second);
+        mCopies.erase(found);
+    }
+
+    void ObjectScripts::referenceToCopy(FormId reference, std::uint32_t copy, FormId item)
+    {
+        if (copy == 0)
+            return;
+        if (const auto saved = mSaved.find(reference); saved != mSaved.end())
+        {
+            mSavedCopies[copy] = std::move(saved->second);
+            mSaved.erase(saved);
+        }
+        const auto found = mObjects.find(reference);
+        if (found == mObjects.end())
+            return;
+        setLoaded(reference, false);
+        found->second.mInstance->setOwner(item);
+        mCopies[copy] = std::move(found->second);
+        mObjects.erase(found);
     }
 
     bool ObjectScripts::runEffect(FormId character, FormId script, std::uint16_t blockType, std::uint64_t effect)
@@ -251,21 +327,21 @@ namespace FalloutScript
         return true;
     }
 
-    void ObjectScripts::update()
+    bool ObjectScripts::update(const std::vector<FormId>& order, bool stops)
     {
-        run(mUpdating, BlockType::GameMode);
+        return run(order, mUpdating, BlockType::GameMode, {}, stops);
     }
 
-    void ObjectScripts::updateMenu(const BlockFilter& filter)
+    bool ObjectScripts::updateMenu(const std::vector<FormId>& order, const BlockFilter& filter, bool stops)
     {
-        run(mMenuUpdating, BlockType::MenuMode, filter);
+        return run(order, mMenuUpdating, BlockType::MenuMode, filter, stops);
     }
 
-    void ObjectScripts::run(const std::set<FormId>& references, std::uint16_t blockType, const BlockFilter& filter)
+    bool ObjectScripts::run(const std::vector<FormId>& order, const std::set<FormId>& references,
+        std::uint16_t blockType, const BlockFilter& filter, bool stops)
     {
-        // What runs can load and unload references, so what is run is a copy, and each is checked before its turn
-        const std::vector<FormId> running(references.begin(), references.end());
-        for (const FormId reference : running)
+        // What runs can load and unload references, so each is checked before its turn
+        for (const FormId reference : order)
         {
             if (references.count(reference) == 0)
                 continue;
@@ -273,8 +349,10 @@ namespace FalloutScript
             if (found == mObjects.end())
                 continue;
             const std::shared_ptr<Instance> instance = found->second.mInstance;
-            mInterpreter.run(*instance, blockType, filter);
+            if (mInterpreter.run(*instance, blockType, filter).mStirred && stops)
+                return true;
         }
+        return false;
     }
 
     void ObjectScripts::clear()
@@ -283,6 +361,8 @@ namespace FalloutScript
         mEffects.clear();
         mSavedEffects.clear();
         mSaved.clear();
+        mCopies.clear();
+        mSavedCopies.clear();
         mUpdating.clear();
         mMenuUpdating.clear();
         mLoaded.clear();

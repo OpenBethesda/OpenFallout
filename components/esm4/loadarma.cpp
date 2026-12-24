@@ -37,6 +37,8 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
     mFlags = reader.hdr().record.flags;
 
     std::uint32_t esmVer = reader.esmVersion();
+    // FO3 and FONV have a BMDT, before the models. The version does not tell: that of FO3 is one of TES5's
+    bool isFallout = false;
 
     while (reader.getSubRecordHeader())
     {
@@ -47,7 +49,10 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
                 reader.getZString(mEditorId);
                 break;
             case ESM::fourCC("MOD2"):
-                reader.getZString(mModelMale);
+                if (isFallout) // the model on the ground
+                    reader.skipSubRecordData();
+                else
+                    reader.getZString(mModelMale);
                 break;
             case ESM::fourCC("MOD3"):
                 reader.getZString(mModelFemale);
@@ -69,11 +74,12 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
                 reader.getFormId(mRacePrimary);
                 break;
             case ESM::fourCC("MODL"):
-                if ((esmVer == ESM::VER_094 || esmVer == ESM::VER_170) && subHdr.dataSize == 4) // TES5
+                if (isFallout) // the model on the body of a man
+                    reader.getZString(mModelMale);
+                else if ((esmVer == ESM::VER_094 || esmVer == ESM::VER_170) && subHdr.dataSize == 4) // TES5
                     reader.getFormId(mRaces.emplace_back());
                 else
-                    reader.skipSubRecordData(); // FIXME: this should be mModelMale for FO3/FONV
-
+                    reader.skipSubRecordData();
                 break;
             case ESM::fourCC("BODT"): // body template
                 reader.get(mBodyTemplate.bodyPart);
@@ -82,6 +88,24 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
                 reader.get(mBodyTemplate.unknown2); // probably padding
                 reader.get(mBodyTemplate.unknown3); // probably padding
                 reader.get(mBodyTemplate.type);
+                break;
+            case ESM::fourCC("MODD"): // FO3, FONV: the flags of the male model
+            case ESM::fourCC("MOSD"): // and of the female one
+                if (subHdr.dataSize == 1)
+                    reader.get(subHdr.typeId == ESM::fourCC("MODD") ? mModelFlagsMale : mModelFlagsFemale);
+                else
+                    reader.skipSubRecordData();
+                break;
+            case ESM::fourCC("BMDT"): // FO3, FONV: the biped slots and the general flags
+                isFallout = true;
+                if (subHdr.dataSize == 8)
+                {
+                    reader.get(mBodyTemplate.bodyPart);
+                    reader.get(mBodyTemplate.flags);
+                    reader.skipSubRecordData(3);
+                }
+                else
+                    reader.skipSubRecordData();
                 break;
             case ESM::fourCC("BOD2"): // TES5+
                 reader.get(mBodyTemplate.bodyPart);
@@ -119,7 +143,6 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
             case ESM::fourCC("MO3S"): // FIXME: should group with MOD3
             case ESM::fourCC("MO3C"): // FIXME: should group with MOD3
             case ESM::fourCC("MO3F"): // FIXME: should group with MOD3
-            case ESM::fourCC("MOSD"): // FO3 // FIXME: should group with MOD3
             case ESM::fourCC("MO4T"): // FIXME: should group with MOD4
             case ESM::fourCC("MO4S"): // FIXME: should group with MOD4
             case ESM::fourCC("MO4C"): // FIXME: should group with MOD4
@@ -131,7 +154,6 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
             case ESM::fourCC("NAM2"): // txst formid male
             case ESM::fourCC("NAM3"): // txst formid female
             case ESM::fourCC("SNDD"): // footset sound formid
-            case ESM::fourCC("BMDT"): // FO3
             case ESM::fourCC("DATA"): // FO3
             case ESM::fourCC("ETYP"): // FO3
             case ESM::fourCC("FULL"): // FO3
@@ -139,7 +161,6 @@ void ESM4::ArmorAddon::load(ESM4::Reader& reader)
             case ESM::fourCC("ICON"): // FO3 // male
             case ESM::fourCC("MODT"): // FO3 // FIXME: should group with MODL
             case ESM::fourCC("MODS"): // FO3 // FIXME: should group with MODL
-            case ESM::fourCC("MODD"): // FO3 // FIXME: should group with MODL
             case ESM::fourCC("OBND"): // FO3
             case ESM::fourCC("BSMB"): // FO4
             case ESM::fourCC("BSMP"): // FO4

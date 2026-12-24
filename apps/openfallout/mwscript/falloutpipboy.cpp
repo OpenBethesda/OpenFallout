@@ -275,8 +275,7 @@ namespace OFScript
                         else if (copy.mCategory == FalloutScript::Pipboy::ItemCategory::Apparel)
                         {
                             const FalloutScript::Wear::Settings& wear = wearSettings();
-                            const double condition = static_cast<double>(stack.mCondition)
-                                / FalloutScript::ActorState::fullCondition;
+                            const double condition = FalloutScript::conditionShare(stack.mCondition);
                             copy.mRating = FalloutScript::Wear::armorShown(wear, row.mRating, condition);
                             // The executable cuts the threshold of the record to a whole number and the product again (0x646360), as the
                             // repair screen does
@@ -615,8 +614,7 @@ namespace OFScript
             }
             if (mEquipment.isEquippedCopy(mPlayer, item, condition))
             {
-                mEquipment.unequip(mPlayer, item);
-                return "unequipped";
+                return mEquipment.unequip(mPlayer, item) ? "unequipped" : std::string();
             }
             // Ammunition is put on only while the weapon in hand takes it
             if (info.mKind == FalloutScript::ItemKind::Ammo)
@@ -670,17 +668,55 @@ namespace OFScript
         if (count <= 0)
             return 0;
         // The copy that is on goes off when the last copy like it leaves
-        if (mEquipment.isEquippedCopy(mPlayer, item, condition) && have <= count)
+        const bool takesOff = mEquipment.isEquippedCopy(mPlayer, item, condition) && have <= count;
+        // NV 0x780A6D to 0x780AAF: one that is locked on is not dropped
+        if (takesOff && mEquipment.isLocked(mPlayer, item))
+        {
+            tellPlayer(gameSettingText("sCantRemoveWornItem"), 2, 2.f);
+            return 0;
+        }
+        // 0x8929C6-0x892A17: nor one that is worn, in furniture
+        if (takesOff && currentFurnitureKind(mPlayer) != 0)
+        {
+            tellPlayer(gameSettingText("sAnimationCanNotUnequip"), 2, 2.f);
+            return 0;
+        }
+        if (takesOff)
             mEquipment.unequip(mPlayer, item);
+        std::map<FalloutScript::FormId, int> owned = mActors.owners(mPlayer, item);
         const int removed = mActors.removeCopy(mPlayer, item, count, condition);
         if (removed > 0)
         {
+            for (const auto& [owner, left] : mActors.owners(mPlayer, item))
+                owned[owner] -= left;
             // Each copy is an object of its own in the world and keeps how worn it is
-            const FalloutScript::FormId first = placeAtMe(mPlayer, item, removed, dropDistance, 0);
+            // (what is told is the last of the numbers, which go up by one)
+            const FalloutScript::FormId last = placeAtMe(mPlayer, item, removed, dropDistance, 0);
+            const FalloutScript::FormId first = last != 0 ? last - (removed - 1) : 0;
             if (first != 0 && condition != FalloutScript::ActorState::fullCondition)
                 for (int i = 0; i < removed; ++i)
                     mReferenceState.setCondition(
                         first + i, FalloutScript::copyCondition(condition), FalloutScript::copyMods(condition));
+            // 0x8929A0: a copy that belongs to someone stays theirs; in a place with an owner another one that is worth
+            // little is the player's from then on
+            const FalloutScript::FormId cell = cellOf(mPlayer);
+            const FalloutScript::FormId own = cell != 0
+                    && cellOwnerOf(mStore.get<ESM4::Cell>().search(ESM::FormId::fromUint32(cell))).mForm != 0
+                    && itemValue(item) <= gameSettingOr("fValueofItemForNoOwnership", 45.0)
+                ? playerBase()
+                : 0;
+            auto stolen = owned.begin();
+            for (int i = 0; first != 0 && i < removed; ++i)
+            {
+                while (stolen != owned.end() && stolen->second <= 0)
+                    ++stolen;
+                const FalloutScript::FormId owner = stolen != owned.end() ? stolen->first : own;
+                if (stolen != owned.end())
+                    --stolen->second;
+                if (owner != 0)
+                    mObjectState.setOwner(first + i, owner);
+                mObjects.copyToReference(mActors.takeMoved(item), first + i);
+            }
         }
         return removed;
     }
@@ -714,7 +750,10 @@ namespace OFScript
                     if (held.copy() == stack.copy())
                         here = held.mCount;
                 if (here <= stack.mCount)
+                {
+                    mEquipment.setLocked(from, item, false); // a locked stack moves all the same (0x4CE380)
                     mEquipment.unequip(from, item);
+                }
             }
             const int taken = mActors.removeCopy(from, item, stack.mCount, stack.copy());
             if (taken > 0)

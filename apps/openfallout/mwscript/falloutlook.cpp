@@ -11,6 +11,7 @@
 #include <components/esm4/loadhdpt.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadrace.hpp>
+#include <components/esm4/loadweap.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/vfs/manager.hpp>
@@ -422,7 +423,32 @@ namespace OFScript
         return true;
     }
 
-    bool FalloutScripts::playerBody(LookPreview& preview, std::vector<const ESM4::Armor*>& armor)
+    ESM::FormId FalloutScripts::weaponPartsOf(FormId actor)
+    {
+        const FormId weapon = mEquipment.weapon(actor);
+        const ESM4::Weapon* record = weapon != 0 ? mStore.get<ESM4::Weapon>().search(refId(weapon)) : nullptr;
+        return record != nullptr ? record->mBipedModels : ESM::FormId();
+    }
+
+    bool FalloutScripts::characterGear(const OFWorld::Ptr& actor, std::optional<std::uint32_t>& revision,
+        std::vector<const ESM4::Armor*>& armor, ESM::FormId& weaponParts)
+    {
+        const FormId self = scriptReferenceOf(actor);
+        if (self == 0 || self == mPlayer || actor.getType() != ESM4::Npc::sRecordId)
+            return false;
+        weaponParts = weaponPartsOf(self);
+        const std::uint32_t now = mEquipment.revision(self) * 2654435761u ^ weaponParts.toUint32();
+        if (revision == now)
+            return false;
+        revision = now;
+        for (const FormId item : mEquipment.armor(self))
+            if (const ESM4::Armor* piece = mStore.get<ESM4::Armor>().search(refId(item)))
+                armor.push_back(piece);
+        return true;
+    }
+
+    bool FalloutScripts::playerBody(
+        LookPreview& preview, std::vector<const ESM4::Armor*>& armor, ESM::FormId& weaponParts)
     {
         if (!lookPreview(preview))
             return false;
@@ -430,12 +456,14 @@ namespace OFScript
         for (const FormId item : mEquipment.armor(mPlayer))
             if (const ESM4::Armor* piece = mStore.get<ESM4::Armor>().search(refId(item)))
                 armor.push_back(piece);
+        weaponParts = weaponPartsOf(mPlayer);
         return true;
     }
 
     std::uint64_t FalloutScripts::playerBodyRevision()
     {
-        return (static_cast<std::uint64_t>(mChargen.revision()) << 32) | mEquipment.revision(mPlayer);
+        return ((static_cast<std::uint64_t>(mChargen.revision()) << 32) | mEquipment.revision(mPlayer))
+            ^ (static_cast<std::uint64_t>(weaponPartsOf(mPlayer).toUint32()) << 24);
     }
 
     const FalloutScript::FaceControlFile& FalloutScripts::faceControls()

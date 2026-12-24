@@ -57,6 +57,20 @@ namespace
         return builder;
     }
 
+    TEST(FalloutScriptInterpreterTest, aHandlerCanBeTakenToBeWrapped)
+    {
+        Runner setup;
+        EXPECT_FALSE(static_cast<bool>(setup.mInterpreter.handlerOf("NoSuchCommand")));
+        const FalloutScript::Handler twice = setup.mInterpreter.handlerOf("Twice");
+        ASSERT_TRUE(static_cast<bool>(twice));
+        setup.mInterpreter.setHandler("Twice", [twice](FalloutScript::CallContext& call) { return twice(call) + 100; });
+        ScriptBuilder builder = block(setTo(var('f', 1), callToken(OpTwice, arguments(1).add(intArg(4)))));
+        builder.variable(1, 0);
+        Instance instance = setup.instance(builder);
+        setup.mInterpreter.run(instance, GameMode);
+        EXPECT_EQ(instance.variable(1), 108.0);
+    }
+
     TEST(FalloutScriptInterpreterTest, assignsToVariablesInTheirOwnKind)
     {
         Runner setup;

@@ -5,6 +5,7 @@
 #include <thread>
 
 #include <components/debug/debuglog.hpp>
+#include <components/esm4/loadacti.hpp>
 #include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadrefr.hpp>
@@ -70,6 +71,7 @@ namespace OFScript
         radio.mRoomInReach.clear();
         radio.mRest = 0.f;
         radio.mUntilLook = 0.f;
+        radio.mLookNow = false;
         radio.mSinceLook = 0.f;
         radio.mDialogueOnly = false;
         radio.mLastTuned = 0;
@@ -84,8 +86,19 @@ namespace OFScript
 
     void FalloutScripts::setRadioBroadcast(FalloutScript::FormId station, bool on)
     {
+        // NV 0x8359E0: the state is a flag of the base form (0x511370), so of every station of it
+        ESM::FormId base;
+        const FalloutScript::FormId form = baseOf(station, base) ? base.toUint32() : 0;
         const std::lock_guard lock(mRadioMutex);
+        if (!mRadioPlayback.mBuilt)
+            buildRadioStations();
         mRadioBroadcast[station] = on;
+        for (const RadioStation& entry : mRadioPlayback.mStations)
+            if (form != 0 && entry.mBase == form)
+                mRadioBroadcast[entry.mReference] = on;
+        // One that goes off stops at once
+        if (!on)
+            runOnMainThread([this] { mRadioPlayback.mLookNow = true; });
     }
 
     bool FalloutScripts::radioBroadcast(FalloutScript::FormId station)
@@ -121,6 +134,7 @@ namespace OFScript
                 continue;
             RadioStation station;
             station.mReference = reference.mId.toUint32();
+            station.mBase = reference.mBaseObj.toUint32();
             station.mPositionReference = reference.mRadio.posReference.toUint32();
             station.mName = base->mFullName.empty() ? base->mEditorId : base->mFullName;
             station.mNonProxy = (base->mFlags & radioNonProxyFlag) != 0;
@@ -307,7 +321,7 @@ namespace OFScript
     void FalloutScripts::startRadioConversationNow(FalloutScript::FormId station, FalloutScript::FormId topic)
     {
         RadioPlayback& radio = mRadioPlayback;
-        if (station == 0)
+        if (station == 0 || isDisabled(station)) // 0x835C8C
             return;
         // What is said now is cut off: the conversation is the next thing the station says, as soon as the radio is asked
         if (radio.mReceiver.tuned() == station)
@@ -349,6 +363,22 @@ namespace OFScript
         logRadio("the character " + std::to_string(actor) + " has the station " + std::to_string(station) + " on");
     }
 
+    void FalloutScripts::switchRadioStation(FalloutScript::FormId reference, bool open)
+    {
+        // NV 0x8325B0 (Fallout3.exe 0x6C3BB0): the activator is one more thing that has the station on. One that is so
+        // already stays as it is (0x83260C to 0x832632)
+        ESM::FormId base;
+        if (!baseOf(reference, base))
+            return;
+        const ESM4::Activator* activator = mStore.get<ESM4::Activator>().search(base);
+        if (activator == nullptr || activator->mRadioStation.isZeroOrUnset())
+            return;
+        runOnMainThread([this, reference, open, station = activator->mRadioStation.toUint32()] {
+            if (mRadioPlayback.mNpc.contains(reference) != open)
+                setNpcRadioNow(reference, station, open);
+        });
+    }
+
     void FalloutScripts::updateRadio(float frametime)
     {
         if (!OFBase::Environment::exists())
@@ -376,9 +406,10 @@ namespace OFScript
         radio.mUntilLook -= frametime;
 
         // ---- Which stations are in reach (every update interval) ----
-        if (radio.mUntilLook <= 0.f)
+        if (radio.mUntilLook <= 0.f || std::exchange(radio.mLookNow, false))
         {
-            radio.mUntilLook = settings.mUpdateInterval;
+            if (radio.mUntilLook <= 0.f)
+                radio.mUntilLook = settings.mUpdateInterval;
             const float seconds = radio.mSinceLook;
             radio.mSinceLook = 0.f;
             const osg::Vec3f at = player.getRefData().getPosition().asVec3();

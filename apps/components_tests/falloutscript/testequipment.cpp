@@ -58,12 +58,28 @@ namespace
         std::map<FormId, std::vector<std::pair<FormId, int>>> mItems;
         std::map<FormId, ItemInfo> mInfo;
         std::map<FormId, std::vector<FormId>> mStartingArmor;
+        std::map<FormId, FormId> mBases;
         bool mStartingKnown = true;
         std::set<FormId> mNoProcess;
 
         bool hasHighProcess(FormId reference) override { return mNoProcess.count(reference) == 0; }
         std::set<FormId> mKeys;
         bool isBoundObject(FormId form) override { return mInfo.count(form) != 0 || mKeys.count(form) != 0; }
+
+        bool isNonPlayable(FormId item) override
+        {
+            const auto found = mInfo.find(item);
+            return found != mInfo.end() && found->second.mNonPlayable;
+        }
+
+        bool baseFormOf(FormId reference, FormId& base) override
+        {
+            const auto found = mBases.find(reference);
+            if (found == mBases.end())
+                return false;
+            base = found->second;
+            return true;
+        }
 
         bool startingArmor(FormId actor, std::vector<FormId>& armor) override
         {
@@ -117,6 +133,189 @@ namespace
                 mState.addItem(guard, item, 1);
         }
     };
+
+    TEST(FalloutScriptEquipmentTest, aLockedItemStaysOnUntilAScriptLetsItGo)
+    {
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        int refused = 0;
+        setup.mEquipment.setLockRefusedListener([&] { ++refused; });
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mEquipment.setLocked(guard, pistol, true);
+        EXPECT_FALSE(setup.mEquipment.unequip(guard, pistol));
+        EXPECT_EQ(setup.mEquipment.equip(guard, rifle), Equipment::Outcome::Locked);
+        EXPECT_EQ(refused, 2);
+        EXPECT_TRUE(setup.mEquipment.isEquipped(guard, pistol));
+        setup.mEquipment.setLocked(guard, pistol, false);
+        EXPECT_TRUE(setup.mEquipment.unequip(guard, pistol));
+        // The lock goes with taking it off
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        EXPECT_FALSE(setup.mEquipment.isLocked(guard, pistol));
+    }
+
+    TEST(FalloutScriptEquipmentTest, aMendedCopyIsAStackOfItsOwn)
+    {
+        Wardrobe setup;
+        setup.mState.addItem(guard, pistol, 1);
+        setup.mState.setCondition(guard, pistol, 1000, 500, 1);
+        setup.mState.setCondition(guard, pistol, 500, FalloutScript::mendedCondition, 1);
+        ASSERT_EQ(setup.mState.conditions(guard, pistol).size(), 2u);
+        const int mended = FalloutScript::copyOf(FalloutScript::mendedCondition, 0);
+        EXPECT_EQ(setup.mEquipment.equipCopy(guard, pistol, mended), Equipment::Outcome::Equipped);
+        EXPECT_TRUE(setup.mEquipment.isEquippedCopy(guard, pistol, mended));
+        EXPECT_FALSE(setup.mEquipment.isEquippedCopy(guard, pistol, 1000));
+        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 1000);
+        // A script that makes it whole takes the health away (0x4BD2A7)
+        setup.mEquipment.setEquippedCondition(guard, pistol, 900);
+        setup.mEquipment.setEquippedCondition(guard, pistol, 1000);
+        setup.mEquipment.unequip(guard, pistol);
+        EXPECT_EQ(setup.mState.conditions(guard, pistol).size(), 1u);
+    }
+
+    // NV 0x4CE380
+    TEST(FalloutScriptEquipmentTest, remove_all_items_keeps_quest_items_of_the_player_and_non_playable_armor)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        setup.mRecords.mInfo[pistol].mQuestItem = true;
+        setup.mRecords.mInfo[helmet].mNonPlayable = true;
+        ASSERT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        setup.mState.addItem(guard, stimpak, 2);
+        setup.mState.setCondition(guard, vest, 1000, 400, 1);
+        std::vector<std::pair<FormId, int>> told;
+        setup.mEquipment.setItemAddedListener([&](FormId item, int count) { told.emplace_back(item, count); });
+
+        // from the player: the quest item stays and is taken off (0x4CE4C1), the armor with flag 0x40 stays (0x4CE580)
+        setup.mEquipment.removeAllItems(guard, crate, false, false);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 1);
+        EXPECT_EQ(setup.mEquipment.weapon(guard), 0u);
+        EXPECT_EQ(setup.mState.itemCount(guard, helmet), 1);
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 0);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(crate, vest), 1);
+        EXPECT_TRUE(told.empty());
+
+        // to the player, from a crate whose base lists nothing: each item is told, all of it when it has no stack
+        // (0x4CFA18) and the worn vest as a stack of its own (0x4CF460); a quest item of another holder moves
+        setup.mState.addItem(crate, pistol, 1);
+        setup.mEquipment.removeAllItems(crate, guard, false, false);
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 2);
+        const std::map<FormId, int> notices(told.begin(), told.end());
+        EXPECT_EQ(notices.size(), told.size());
+        EXPECT_EQ(notices.at(stimpak), 3);
+        EXPECT_EQ(notices.at(pistol), 1);
+        EXPECT_EQ(notices.at(rifle), 1);
+        EXPECT_EQ(notices.at(vest), 1);
+
+        // the third argument hides it
+        told.clear();
+        setup.mState.addItem(crate, stimpak, 1);
+        setup.mEquipment.removeAllItems(crate, guard, false, true);
+        EXPECT_TRUE(told.empty());
+        EXPECT_EQ(setup.mState.itemCount(guard, stimpak), 4);
+    }
+
+    TEST(FalloutScriptEquipmentTest, remove_all_items_stamps_the_owner_of_the_source_with_its_second_argument)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        constexpr FormId caps = 0xF;
+        constexpr FormId owner = 0x01000777;
+        constexpr FormId playerBase = 0x7;
+        FormId asked = 0;
+        setup.mEquipment.setStampOwner(
+            [&](FormId source) {
+                asked = source;
+                return owner;
+            },
+            [] { return playerBase; });
+        constexpr FormId crateBase = 0x01000888;
+        setup.mRecords.mBases[crate + 1] = crateBase;
+        setup.mEquipment.setBaseContainer(
+            [&](FormId holder) { return holder == crate + 1 ? std::vector<FormId>{ caps } : std::vector<FormId>(); });
+        setup.mState.addItem(crate, stimpak, 2);
+        setup.mState.addItem(crate, caps, 5);
+        setup.mState.setCondition(crate, caps, 1000, 500, 1);
+
+        // without it nothing is stamped (0x4CEAA9)
+        setup.mEquipment.removeAllItems(crate, crate + 1, false, true);
+        EXPECT_TRUE(setup.mState.owners(crate + 1, stimpak).empty());
+
+        // with it: an item with no stack, of the second loop, gets the source's owner (0x4CF89B); the caps of the base
+        // container, of the first loop, have a worn stack that gets none (0x4CE7EB) and plain copies that get the
+        // source's base (0x4CEA24)
+        setup.mEquipment.removeAllItems(crate + 1, guard, true, true);
+        EXPECT_EQ(asked, crate + 1);
+        EXPECT_EQ(setup.mState.owners(guard, stimpak), (std::map<FormId, int>{ { owner, 2 } }));
+        EXPECT_EQ(setup.mState.owners(guard, caps), (std::map<FormId, int>{ { crateBase, 4 } }));
+
+        // the second loop stamps the stacks of an item that has some, and not its plain copies (0x4CF353, 0x4CF690)
+        setup.mState.addItem(crate + 3, pistol, 3);
+        setup.mState.setCondition(crate + 3, pistol, 1000, 500, 1);
+        setup.mEquipment.removeAllItems(crate + 3, crate + 4, true, true);
+        EXPECT_EQ(setup.mState.owners(crate + 4, pistol), (std::map<FormId, int>{ { owner, 1 } }));
+
+        // the owner goes with the copies, without the argument too, and a copy taken away takes its owner with it
+        setup.mEquipment.removeAllItems(guard, crate, false, true);
+        EXPECT_TRUE(setup.mState.owners(guard, stimpak).empty());
+        EXPECT_EQ(setup.mState.owners(crate, stimpak), (std::map<FormId, int>{ { owner, 2 } }));
+        // (the crate has the guard's own stimpak too: three, two of them owned)
+        EXPECT_EQ(setup.mState.removeItem(crate, stimpak, 2), 2);
+        EXPECT_EQ(setup.mState.owners(crate, stimpak), (std::map<FormId, int>{ { owner, 1 } }));
+
+        // the player takes no stamp of its own base (0x892590)
+        setup.mEquipment.setPlayer(guard);
+        setup.mEquipment.setStampOwner([](FormId) { return playerBase; }, [] { return playerBase; });
+        setup.mState.addItem(crate + 2, stimpak, 1);
+        setup.mEquipment.removeAllItems(crate + 2, guard, true, true);
+        EXPECT_TRUE(setup.mState.owners(guard, stimpak).empty());
+    }
+
+    TEST(FalloutScriptEquipmentTest, remove_all_items_tells_the_base_container_first_and_each_stack_after_it)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        setup.mEquipment.setBaseContainer(
+            [&](FormId holder) { return holder == crate ? std::vector<FormId>{ rifle } : std::vector<FormId>(); });
+        setup.mState.addItem(crate, pistol, 3);
+        setup.mState.setCondition(crate, pistol, 1000, 500, 2);
+        setup.mState.addItem(crate, rifle, 3);
+        setup.mState.setCondition(crate, rifle, 1000, 500, 1);
+        std::vector<std::pair<FormId, int>> told;
+        setup.mEquipment.setItemAddedListener([&](FormId item, int count) { told.emplace_back(item, count); });
+
+        setup.mEquipment.removeAllItems(crate, guard, false, false);
+        // the rifle of the base container first, its plain copies only (0x4CEAD7); then the pistol: its stack of two
+        // as one, as one copy is left after it (0x4CF494), and the plain one (0x4CF6E5)
+        const std::vector<std::pair<FormId, int>> expected{ { rifle, 2 }, { pistol, 1 }, { pistol, 1 } };
+        EXPECT_EQ(told, expected);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 4);
+        EXPECT_EQ(setup.mState.itemCount(guard, rifle), 4);
+    }
+
+    TEST(FalloutScriptEquipmentTest, the_player_needs_the_training_for_power_armor_and_others_do_not)
+    {
+        Wardrobe setup;
+        setup.mRecords.mInfo[vest].mPowerArmor = true;
+        setup.mState.addItem(guard + 1, vest, 1);
+        setup.mEquipment.setPlayer(guard);
+        int refused = 0;
+        setup.mEquipment.setPowerArmorRefusedListener([&] { ++refused; });
+        // 0x88C8DA: the player without the training is refused, with the message
+        EXPECT_EQ(setup.mEquipment.equip(guard, vest), Equipment::Outcome::NeedsPowerArmorTraining);
+        EXPECT_EQ(refused, 1);
+        // any other character wears it
+        EXPECT_EQ(setup.mEquipment.equip(guard + 1, vest), Equipment::Outcome::Equipped);
+        // SetPCCanUsePowerArmor 1 (0x5DC6A0), and a new game forgets it
+        setup.mEquipment.setPowerArmorTraining(true);
+        EXPECT_EQ(setup.mEquipment.equip(guard, vest), Equipment::Outcome::Equipped);
+        setup.mEquipment.clear();
+        EXPECT_FALSE(setup.mEquipment.powerArmorTraining());
+        EXPECT_EQ(refused, 1);
+    }
 
     TEST(FalloutScriptEquipmentTest, a_character_holds_one_weapon_and_changes_it_for_another)
     {
@@ -254,17 +453,89 @@ namespace
         EXPECT_EQ(setup.mEquipment.equippedCondition(guard, vest), 1000);
     }
 
-    TEST(FalloutScriptEquipmentTest, when_the_copy_that_is_on_is_taken_away_another_copy_is_on)
+    TEST(FalloutScriptEquipmentTest, when_the_copy_that_is_on_is_taken_away_the_item_is_off)
     {
         Wardrobe setup;
         setup.mState.addItem(guard, pistol, 1, 400);
         setup.mEquipment.equip(guard, pistol, 400);
-        // A script takes the copy that is on
+        // NV 0x4C55CB: the copy that goes is unequipped; the plain one stays in the pack
         EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1, 400), 1);
-        EXPECT_EQ(setup.mEquipment.weapon(guard), pistol);
-        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 1000);
-        EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1, 1000), 1);
         EXPECT_EQ(setup.mEquipment.weapon(guard), 0u);
+        EXPECT_EQ(setup.mState.itemCount(guard, pistol), 1);
+    }
+
+    // NV 0x4C01E4 to 0x4C0527, 0x4C0CF0
+    TEST(FalloutScriptEquipmentTest, a_plain_copy_goes_on_first_and_else_one_of_the_front_stack)
+    {
+        Wardrobe setup;
+        setup.mState.addItem(guard, pistol, 2, 900);
+        setup.mState.addItem(guard, pistol, 2, 300);
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 1000);
+        // taken off it is a plain copy again; with none left the front stack, the last one added, gives one
+        EXPECT_TRUE(setup.mEquipment.unequip(guard, pistol));
+        EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1, 1000), 1);
+        EXPECT_EQ(setup.mEquipment.equip(guard, pistol), Equipment::Outcome::Equipped);
+        EXPECT_EQ(setup.mEquipment.equippedCondition(guard, pistol), 300);
+        EXPECT_TRUE(setup.mEquipment.setEquippedCondition(guard, pistol, 200));
+        // off again it stays a stack of its own, as nothing is like it
+        EXPECT_TRUE(setup.mEquipment.unequip(guard, pistol));
+        const std::vector<ActorState::ConditionStack> stacks = setup.mState.conditions(guard, pistol);
+        ASSERT_EQ(stacks.size(), 3u);
+        EXPECT_EQ(stacks[0].mCount, 2);
+        EXPECT_EQ(stacks[1].mCount, 1);
+        EXPECT_EQ(stacks[2].mCondition, 200);
+    }
+
+    // NV 0x5B50DA, 0x4C3D05
+    TEST(FalloutScriptEquipmentTest, a_script_that_removes_an_item_takes_the_copy_that_is_on)
+    {
+        Wardrobe setup;
+        setup.mState.addItem(guard, pistol, 1, 400);
+        setup.mEquipment.equip(guard, pistol, 400);
+        EXPECT_EQ(setup.mState.removeItemByScript(guard, pistol, 1), 1);
+        EXPECT_EQ(setup.mEquipment.weapon(guard), 0u);
+        ASSERT_EQ(setup.mState.conditions(guard, pistol).size(), 1u);
+        EXPECT_EQ(setup.mState.conditions(guard, pistol)[0].mCondition, 1000);
+        // what the game itself takes is a plain copy, and the one that is on stays
+        setup.mState.addItem(guard, pistol, 1);
+        setup.mEquipment.equip(guard, pistol);
+        EXPECT_EQ(setup.mState.removeItem(guard, pistol, 1), 1);
+        EXPECT_EQ(setup.mEquipment.weapon(guard), pistol);
+    }
+
+    // NV 0x4C4D57 (a plain removal leaves an owned stack alone), 0x4CF454 (each stack goes with its own count)
+    TEST(FalloutScriptEquipmentTest, an_owned_stack_moves_whole_after_plain_copies_were_taken)
+    {
+        constexpr FormId crate = 0x01000200;
+        constexpr FormId owner = 0x01000777;
+        Wardrobe setup;
+        setup.mState.addOwned(crate, stimpak, 3, 1000, owner);
+        EXPECT_EQ(setup.mState.removeItem(crate, stimpak, 2), 2);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 1);
+        setup.mEquipment.removeAllItems(crate, crate + 1, false, true);
+        EXPECT_EQ(setup.mState.itemCount(crate + 1, stimpak), 3);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 0);
+        EXPECT_EQ(setup.mState.scriptItemCount(crate, stimpak), 2);
+        // and what is added after counts from nothing (0x4C323A)
+        setup.mState.addItem(crate, stimpak, 1);
+        EXPECT_EQ(setup.mState.itemCount(crate, stimpak), 1);
+    }
+
+    TEST(FalloutScriptEquipmentTest, remove_all_items_goes_in_the_order_the_items_came)
+    {
+        constexpr FormId crate = 0x01000200;
+        Wardrobe setup;
+        setup.mEquipment.setPlayer(guard);
+        for (const FormId item : { stimpak, pistol, vest, cartridge })
+            setup.mState.addItem(crate, item, 1);
+        // one that leaves and comes back is at the end (0x4C2D67)
+        setup.mState.removeItem(crate, pistol, 1);
+        setup.mState.addItem(crate, pistol, 1);
+        std::vector<FormId> told;
+        setup.mEquipment.setItemAddedListener([&](FormId item, int) { told.push_back(item); });
+        setup.mEquipment.removeAllItems(crate, guard, false, false);
+        EXPECT_EQ(told, (std::vector<FormId>{ stimpak, vest, cartridge, pistol }));
     }
 
     TEST(FalloutScriptEquipmentTest, ammunition_is_chosen_apart_from_the_weapon)
@@ -756,6 +1027,12 @@ namespace
             .variable(2, integerVariable, "pistolAfter")
             .variable(3, integerVariable, "rifleOn")
             .variable(4, integerVariable, "rifleAfter");
+        setup.mSetup.mEquipment.setPlayer(guard);
+        std::vector<std::pair<FormId, bool>> told;
+        setup.mSetup.mState.setItemNotice([&told](FormId, FormId item, int, ActorState::ItemNotice what) {
+            if (what == ActorState::ItemNotice::Equipped || what == ActorState::ItemNotice::Unequipped)
+                told.emplace_back(item, what == ActorState::ItemNotice::Equipped);
+        });
 
         setup.run(builder);
 
@@ -764,6 +1041,28 @@ namespace
         EXPECT_EQ(setup.variable(3), 1);
         EXPECT_EQ(setup.variable(4), 0);
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
+        // NV 0x5D0215, 0x5D0422: the player hears of each equip and of the take-off of what was worn
+        EXPECT_THAT(told, ElementsAre(std::pair{ pistol, true }, std::pair{ rifle, true }, std::pair{ rifle, false }));
+    }
+
+    // NV 0x5A2CE0 with 0x514410; Fallout 3 0x4B4F80
+    TEST(FalloutScriptEquipmentTest, the_upper_body_class_is_0_1_or_2_by_the_general_flags_of_the_armor_on_it)
+    {
+        Wardrobe setup;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 0);
+        setup.mEquipment.equip(guard, helmet);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 0);
+        setup.mEquipment.equip(guard, vest);
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x80;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
+        setup.mRecords.mInfo[vest].mGeneralFlags = 0x08;
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 2);
+
+        FalloutScript::Wear::Settings fallout3;
+        fallout3.mFallout3 = true;
+        setup.mEquipment.setWearSettings([&fallout3]() -> const FalloutScript::Wear::Settings& { return fallout3; });
+        EXPECT_EQ(setup.mEquipment.upperBodyClass(guard), 1);
     }
 
     TEST(FalloutScriptEquipmentWearTest, an_item_that_is_on_loses_health_a_fraction_of_a_tenth_at_a_time)

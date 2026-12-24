@@ -3,6 +3,9 @@
 
 #include "interpreter.hpp"
 
+#include <map>
+#include <vector>
+
 namespace FalloutScript
 {
     /// What UseWeapon tells a character to do: shoot `mAttacks` times at the target from the place, with the weapon.
@@ -33,15 +36,16 @@ namespace FalloutScript
     public:
         virtual ~PackageWorld() = default;
 
-        /// The character follows the package before all its own, whatever the time or the conditions say, until a
-        /// script removes it
+        /// The package becomes the one the character follows, at once and whatever the time or the conditions say,
+        /// until it is done or replaced (NV 0x5CC4F0). Nothing for a form that is no package (0x5AD713).
         virtual void addScriptPackage(FormId actor, FormId package) = 0;
-        /// Removes the package that a script gave the character last
+        /// The character leaves its fight and the package it follows, whichever that is, and chooses again (NV
+        /// 0x5CC7C0)
         virtual void removeScriptPackage(FormId actor) = 0;
         /// The character looks at its packages again, now and not at the next time it does
         virtual void evaluatePackage(FormId actor) = 0;
-        /// The character's AI starts over: it drops what it was doing (it gets up from the furniture it uses) and looks
-        /// at its packages again
+        /// The character's AI starts over (NV 0x5C9530, 0x8A6CE0): it leaves its fight, the package it follows and the
+        /// furniture it uses, and chooses again. Not the player, nor one that is deleted or disabled.
         virtual void resetAI(FormId actor) { evaluatePackage(actor); }
 
         /// The character drops what it does and attacks as the order says (UseWeapon); it goes back to its packages

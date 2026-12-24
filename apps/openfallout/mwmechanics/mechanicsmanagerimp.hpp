@@ -29,10 +29,13 @@ namespace OFMechanics
         void drop(const OFWorld::CellStore* cellStore) override;
         void update(float duration, bool paused) override;
         void playerLoaded() override;
+        void setGameLoading(bool loading) override { mProcessLists.setGameLoading(loading); }
 
         Actor* getActor(const OFWorld::Ptr& ptr) override;
         PlayerCharacter* getPlayerCharacter() override;
         int countHighActors() const override;
+        std::vector<OFWorld::Ptr> highActors() const override { return mProcessLists.highActors(); }
+        ProcessLevel renewProcess(const ESM::RefNum& actor, const OFWorld::Ptr& ptr) override;
 
         bool isRunning(const OFWorld::Ptr& ptr) override;
         bool isSneaking(const OFWorld::Ptr& ptr) override;
@@ -41,9 +44,18 @@ namespace OFMechanics
         bool isAIActive() override;
 
         void startFalloutFollowing(const OFWorld::Ptr& actor, const OFWorld::Ptr& target, float distance) override;
+        void startFalloutConversation(
+            const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack) override;
         void stopFalloutFollowing(const OFWorld::Ptr& actor) override;
+        void playerMoves(PlayerMoveKind kind) override;
+        void playerMoved() override;
+        void playerLoadEnded() override;
+        void finishFollowerArrivals() override;
         void evaluateFalloutPackages(const OFWorld::Ptr& actor) override;
+        void restartFalloutPackages(const OFWorld::Ptr& actor, bool tell) override;
         void knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds) override;
+        void fadeInFallout(const OFWorld::Ptr& actor) override;
+        bool fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move) override;
         ESM::FormId falloutPackageOf(const OFWorld::Ptr& actor) const override;
         void setFalloutPackageDuration(const OFWorld::Ptr& actor, double hundredths) override;
 

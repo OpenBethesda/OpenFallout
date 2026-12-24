@@ -38,16 +38,17 @@ namespace FalloutScript
         CellLoad mCell = CellLoad::None;
         /// The cell has the flag that keeps its actors in Middle Low with no 3D (bit 9, FalloutNV.exe 0x551620)
         bool mCellKeepsActors = false;
-        /// The actor's 3D is loaded
+        /// The actor's 3D is loaded (FalloutNV.exe 0x43FCD0 at 0x93350A)
         bool mHas3D = false;
-        /// The actor is a follower of the player (the third test of FalloutNV.exe 0x9334b0, 0x445750)
-        bool mTeammate = false;
-        /// The world is attaching cells in bulk: every actor is taken to be interesting
-        bool mBulkLoading = false;
+        /// The actor's 3D waits in the background loader's queue (0x445750 on [0x11C3B3C] at 0x93351D)
+        bool mQueued3D = false;
+        /// A save is being loaded ([0x11DDF38]+0x244 bit 2, 0x42CE10 at 0x9334FB): every actor is taken to be
+        /// interesting
+        bool mSaveLoading = false;
     };
 
     /// The level an actor should have (FalloutNV.exe 0x9334b0, Fallout3.exe 0x766d80): it is about cells, not
-    /// distance. An interesting actor (its 3D loaded, a follower, or a bulk load) is High in an attached cell and
+    /// distance. An interesting actor (its 3D loaded or queued, or a save loading) is High in an attached cell and
     /// Middle High in a loaded one; any other actor in a loaded or attached cell, or in a cell with the keep flag, is
     /// Middle Low; everything else, an actor with no cell among them, is Low (the cell-state helper 0x4511e0 says no
     /// for a null cell).

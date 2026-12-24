@@ -1,8 +1,10 @@
 #include "falloutscripts.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <memory>
+#include <mutex>
 
 #include <SDL_gamecontroller.h>
 #include <SDL_joystick.h>
@@ -13,20 +15,23 @@
 #include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadrefr.hpp>
 #include <components/esm4/loadwatr.hpp>
 #include <components/esm4/loadwrld.hpp>
-#include <components/esm4/loadrefr.hpp>
 #include <components/falloutscript/arguments.hpp>
 #include <components/falloutscript/worldcommands.hpp>
 #include <components/falloutscript/worldmath.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
+#include <components/settings/values.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
+#include "../mwbase/soundmanager.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwmechanics/falloutpackages.hpp"
 #include "../mwrender/camera.hpp"
 #include "../mwworld/cell.hpp"
 #include "../mwworld/cellstore.hpp"
@@ -49,33 +54,6 @@ namespace OFScript
                 return 0;
             return form.toUint32();
         }
-
-        /// The plugins that the games call a DLC: what GetDLCCount counts is the entries of a list of the executable
-        /// that is filled while the data files are read (FalloutNV.exe 0x5DF930 counts them), which is the add-on
-        /// plugins that are loaded
-        bool isAddOn(const std::string& file)
-        {
-            static constexpr std::string_view names[] = {
-                // New Vegas
-                "deadmoney.esm",
-                "honesthearts.esm",
-                "oldworldblues.esm",
-                "lonesomeroad.esm",
-                "gunrunnersarsenal.esm",
-                "classicpack.esm",
-                "mercenarypack.esm",
-                "tribalpack.esm",
-                "caravanpack.esm",
-                // Fallout 3
-                "anchorage.esm",
-                "thepitt.esm",
-                "brokensteel.esm",
-                "pointlookout.esm",
-                "zeta.esm",
-            };
-            const std::string lower = Misc::StringUtils::lowerCase(file);
-            return std::find(std::begin(names), std::end(names), lower) != std::end(names);
-        }
     }
 
     /// What the commands about the world ask of the game (components/falloutscript/worldcommands.hpp), answered from
@@ -83,6 +61,21 @@ namespace OFScript
     class WorldHost final : public FalloutScript::WorldWorld
     {
     public:
+        // The engine's own settings file keeps the codes, as the INI file of FalloutNV.exe does. Scripts may run off
+        // the main thread, so the mask is read once and written to the settings there.
+        std::uint32_t redeemedContent() const override
+        {
+            std::call_once(mRedeemedRead,
+                [this] { mRedeemed = static_cast<std::uint32_t>(Settings::game().mRedeemedContent.get()); });
+            return mRedeemed;
+        }
+        void setRedeemedContent(std::uint32_t mask) override
+        {
+            redeemedContent();
+            mRedeemed = mask & 0xF;
+            mHost.runOnMainThread([mask] { Settings::game().mRedeemedContent.set(static_cast<int>(mask & 0xF)); });
+        }
+
         explicit WorldHost(FalloutScripts& host)
             : mHost(host)
         {
@@ -162,20 +155,9 @@ namespace OFScript
             return reach >= apart - 1.f - static_cast<float>(inside);
         }
 
-        std::optional<std::string> cellNameOfReference(FalloutScript::FormId reference) override
+        bool inCell(FalloutScript::FormId reference, FalloutScript::FormId cell) override
         {
-            FalloutScripts::Place place;
-            if (!mHost.whereIs(reference, place))
-                return std::nullopt;
-            const ESM::FormId* id = place.mCell.getIf<ESM::FormId>();
-            if (id == nullptr)
-                return std::nullopt;
-            return cellNameOfRecord(*id);
-        }
-
-        std::optional<std::string> cellNameOfCell(FalloutScript::FormId cell) override
-        {
-            return cellNameOfRecord(ESM::FormId::fromUint32(cell));
+            return mHost.inCell(reference, cell);
         }
 
         std::optional<std::uint32_t> baseRecordType(FalloutScript::FormId reference) override
@@ -232,10 +214,11 @@ namespace OFScript
             return poseOf(ptr.getRefData().getPosition());
         }
 
-        /// IsInDangerousWater (eval 0x5A36B0): an actor that is in water (the flag at +0x14C of the actor) whose water type
-        /// (the one of its cell, else that of its worldspace) has the first bit of its flags, "causes damage" (0x580060,
-        /// the byte at +0x71 of the water record, FNAM). The place of the actor stands for the flag: its feet are below
-        /// the water level of its cell. The water type the executable falls back on (0x11CA53C) is not looked for.
+        /// IsInDangerousWater (eval 0x5A36B0): an actor that is in water (the flag at +0x14C of the actor) whose water
+        /// type (the one of its cell, else that of its worldspace) has the first bit of its flags, "causes damage"
+        /// (0x580060, the byte at +0x71 of the water record, FNAM). The place of the actor stands for the flag: its
+        /// feet are below the water level of its cell. With no type the water is the form 0x18 of the first plugin
+        /// (0x11CA53C, 0x46ABB6).
         bool inDangerousWater(FalloutScript::FormId actor) override
         {
             if (!onMainThread())
@@ -261,6 +244,8 @@ namespace OFScript
                 if (worldspace != nullptr)
                     water = worldspace->mWater;
             }
+            if (water.isZeroOrUnset())
+                water = ESM::FormId{ 0x18, OFMechanics::falloutFirstPlugin(world->getContentFiles()) };
             const ESM4::Water* record = water.isZeroOrUnset() ? nullptr : mHost.mStore.get<ESM4::Water>().search(water);
             return record != nullptr && (record->mWaterFlags & 0x01) != 0;
         }
@@ -284,13 +269,11 @@ namespace OFScript
         }
 
         bool isActor(FalloutScript::FormId reference) override { return mHost.isActor(reference); }
-        bool isWaterActivator(FalloutScript::FormId reference) override
+        double heightFactor(FalloutScript::FormId reference) override
         {
-            ESM::FormId base;
-            if (!mHost.baseOf(reference, base) || base.isZeroOrUnset())
-                return false;
-            const ESM4::Activator* record = mHost.mStore.get<ESM4::Activator>().search(base);
-            return record != nullptr && !record->mWaterType.isZeroOrUnset();
+            const OFWorld::Ptr ptr = onMainThread() ? mHost.findReference(reference) : OFWorld::Ptr();
+            const double scale = ptr.isEmpty() ? 0.0 : ptr.getCellRef().getScale();
+            return scale > 0.0 ? mHost.sizeOf(ptr) / scale : 1.0;
         }
         bool isDeadActor(FalloutScript::FormId reference) override { return mHost.mActors.isDead(reference); }
 
@@ -364,12 +347,14 @@ namespace OFScript
             return mHost.mRest.mActive;
         }
 
-        void setTimeMultiplier(double multiplier) override
+        void setTimeMultiplier(double multiplier, bool keepsPitch) override
         {
             const float scale = static_cast<float>(std::max(multiplier, 0.0));
-            mHost.runOnMainThread([scale] {
-                if (OFBase::World* world = OFBase::Environment::get().getWorld())
-                    world->getTimeManager()->setSimulationTimeScale(scale);
+            mHost.runOnMainThread([scale, keepsPitch] {
+                OFBase::Environment::get().getWorld()->getTimeManager()->setSimulationTimeScale(scale);
+                // 0xADDDD0: the pitch follows the time, but not below a quarter
+                OFBase::Environment::get().getSoundManager()->setSimulationTimeScale(
+                    keepsPitch ? 1.f : std::max(scale, 0.25f));
             });
         }
 
@@ -400,11 +385,6 @@ namespace OFScript
                 if (SDL_IsGameController(index) == SDL_TRUE)
                     return true;
             return false;
-        }
-
-        int dlcCount() override
-        {
-            return static_cast<int>(std::count_if(mHost.mContentFiles.begin(), mHost.mContentFiles.end(), isAddOn));
         }
 
         std::uint8_t playerControlsDisabled() override
@@ -489,7 +469,12 @@ namespace OFScript
             mHost.swapTexture(reference, shape, texture);
         }
 
-        void addCardToPlayer(FalloutScript::FormId card) override { mHost.givePlayerItem(card, 1); }
+        void addCardToPlayer(FalloutScript::FormId card) override
+        {
+            // NV 0x969BC0: a card the player has is not added again
+            if (mHost.mActors.itemCount(mHost.mPlayer, card) <= 0)
+                mHost.givePlayerItem(card, 1);
+        }
 
         void setGodMode(bool on) override
         {
@@ -516,16 +501,6 @@ namespace OFScript
     private:
         bool onMainThread() const { return std::this_thread::get_id() == mHost.mMainThread; }
 
-        std::optional<std::string> cellNameOfRecord(ESM::FormId id)
-        {
-            if (id.isZeroOrUnset())
-                return std::nullopt;
-            const ESM4::Cell* record = mHost.mStore.get<ESM4::Cell>().search(id);
-            if (record == nullptr)
-                return std::nullopt;
-            return record->mFullName;
-        }
-
         static FalloutScript::World::Pose poseOf(const ESM::Position& position)
         {
             FalloutScript::World::Pose pose;
@@ -537,6 +512,8 @@ namespace OFScript
             return pose;
         }
 
+        mutable std::once_flag mRedeemedRead;
+        mutable std::atomic<std::uint32_t> mRedeemed{ 0 };
         FalloutScripts& mHost;
         std::mutex mMutex;
         int mPersistent = -1;
@@ -554,4 +531,15 @@ namespace OFScript
     }
 
     void FalloutScripts::updateWorldRules(float frametime) { mWorldState.update(frametime); }
+
+    bool FalloutScripts::hasLineOfSight(const OFWorld::Ptr& viewer, const OFWorld::Ptr& target)
+    {
+        FalloutScript::World::SightFacts facts;
+        if (mWorldHost == nullptr || !mWorldHost->sightFacts(referenceOf(viewer), referenceOf(target), facts))
+            return false;
+        return FalloutScript::World::seesTarget(
+            facts, [this](const FalloutScript::World::Vec3& from, const FalloutScript::World::Vec3& to) {
+                return mWorldHost->rayReaches(from, to);
+            });
+    }
 }

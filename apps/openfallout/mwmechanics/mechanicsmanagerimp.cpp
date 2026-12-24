@@ -39,6 +39,16 @@ namespace OFMechanics
         mFalloutActors.remove(ptr);
     }
 
+    ProcessLevel MechanicsManager::renewProcess(const ESM::RefNum& actor, const OFWorld::Ptr& ptr)
+    {
+        mFalloutActors.forgetCommand(actor);
+        if (ptr.isEmpty())
+            return ProcessLevel::None;
+        // Out of the lists and in again: a new actor, process, mind and body, and nothing of the old ones goes over
+        OFBase::Environment::get().getWorld()->rebuildObject(ptr);
+        return mProcessLists.levelOf(ptr);
+    }
+
     void MechanicsManager::updateCell(const OFWorld::Ptr& old, const OFWorld::Ptr& ptr)
     {
         mProcessLists.updatePtr(old, ptr);
@@ -61,12 +71,22 @@ namespace OFMechanics
             mProcessLists.setPlayer(getPlayer());
         }
         mProcessLists.updateLevels();
+        // NV 0x881D30: an actor that got a High process is placed as it gets it
+        mFalloutActors.place(mProcessLists.takeToPlace());
         if (PlayerCharacter* player = mProcessLists.getPlayer())
         {
-            // The player is on character physics: its physics actor takes part in each step of the simulation (the
-            // characters and creatures stay kinematic, moved by their packages)
+            // The player is on character physics: its physics actor takes part in each step of the simulation
             OFBase::Environment::get().getWorld()->setActorActive(player->getPtr(), true);
             player->update(duration, paused);
+        }
+        // The characters and creatures of the High and Middle High tiers are on it too; one that a blow throws is
+        // moved by FalloutActors in the meantime
+        mProcessLists.updateBodies(
+            duration, paused, [this](const OFWorld::Ptr& ptr) { return mFalloutActors.isThrown(ptr); });
+        if (!paused)
+        {
+            mFalloutActors.placeArrivedFollowers();
+            mFalloutActors.playerOnElevator();
         }
         if (!paused && mAI)
             mFalloutActors.update(duration, mProcessLists);
@@ -101,11 +121,8 @@ namespace OFMechanics
 
     int MechanicsManager::countHighActors() const
     {
-        // The player is not on the list of the High actors: the executables update it on their own (0x96d520)
-        std::size_t count = mProcessLists.count(ProcessLevel::High);
-        if (count > 0 && mProcessLists.getPlayer() != nullptr)
-            --count;
-        return static_cast<int>(count);
+        // The size of section 0, which has the player (0x5A5AB0; it is put there at 0x950789)
+        return static_cast<int>(mProcessLists.count(ProcessLevel::High));
     }
 
     bool MechanicsManager::isRunning(const OFWorld::Ptr& ptr)
@@ -150,6 +167,34 @@ namespace OFMechanics
         mFalloutActors.follow(actor, target, distance);
     }
 
+    void MechanicsManager::startFalloutConversation(
+        const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack)
+    {
+        mFalloutActors.startConversation(speaker, target, topic, headTrack);
+    }
+
+    void MechanicsManager::playerMoves(PlayerMoveKind kind)
+    {
+        mFalloutActors.playerMoves(getPlayer(), kind);
+    }
+
+    void MechanicsManager::playerMoved()
+    {
+        mFalloutActors.playerMoved();
+    }
+
+    void MechanicsManager::playerLoadEnded()
+    {
+        // 0x4541D8, 0x454889: not while a save is being loaded (0x42CE10)
+        if (!mProcessLists.isGameLoading())
+            mFalloutActors.playerLoadEnded();
+    }
+
+    void MechanicsManager::finishFollowerArrivals()
+    {
+        mFalloutActors.placeArrivedFollowers();
+    }
+
     void MechanicsManager::stopFalloutFollowing(const OFWorld::Ptr& actor)
     {
         mFalloutActors.stopFollowing(actor);
@@ -160,9 +205,24 @@ namespace OFMechanics
         mFalloutActors.evaluate(actor);
     }
 
+    void MechanicsManager::restartFalloutPackages(const OFWorld::Ptr& actor, bool tell)
+    {
+        mFalloutActors.restart(actor, tell);
+    }
+
     void MechanicsManager::knockFallout(const OFWorld::Ptr& actor, const osg::Vec3f& velocity, float seconds)
     {
         mFalloutActors.knock(actor, velocity, seconds);
+    }
+
+    void MechanicsManager::fadeInFallout(const OFWorld::Ptr& actor)
+    {
+        mFalloutActors.fadeIn(actor, mProcessLists);
+    }
+
+    bool MechanicsManager::fadeOutFallout(const OFWorld::Ptr& actor, std::function<void()> move)
+    {
+        return mFalloutActors.moveAfterFade(actor, mProcessLists, std::move(move));
     }
 
     ESM::FormId MechanicsManager::falloutPackageOf(const OFWorld::Ptr& actor) const

@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <set>
 
+#include <components/esm4/loadarma.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadclot.hpp>
 #include <components/esm4/loadhair.hpp>
@@ -21,6 +23,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
+#include "../mwphysics/actor.hpp"
 #include "../mwphysics/physicssystem.hpp"
 #include "../mwworld/customdata.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -32,16 +35,6 @@
 
 namespace OFClass
 {
-    osg::Vec3f npcBodyHalfExtents(float raceHeight)
-    {
-        // A race that is a quarter as tall, or four times, is the limit of what the data has meant
-        constexpr float sSmallest = 0.25f;
-        constexpr float sLargest = 4.f;
-        const float scale
-            = std::isfinite(raceHeight) && raceHeight > 0.f ? std::clamp(raceHeight, sSmallest, sLargest) : 1.f;
-        return osg::Vec3f(20.f, 20.f, 64.f) * scale;
-    }
-
     std::vector<const ESM4::HeadPart*> expandHeadParts(
         const std::vector<ESM::FormId>& ids, const std::function<const ESM4::HeadPart*(ESM::FormId)>& find)
     {
@@ -74,65 +67,171 @@ namespace OFClass
     }
 
     FalloutNpcParts falloutNpcParts(const ESM4::Race& race, bool isFemale, const ESM4::Hair* hair,
-        const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor)
+        const std::vector<const ESM4::HeadPart*>& headParts, const std::vector<const ESM4::Armor*>& armor, bool player,
+        const FalloutAddOns& addOns, ESM::FormId weaponList)
     {
         // Which of the pieces show, and the parts of the body they cover
         const ESM4::WornPieces worn = ESM4::wornPieces(armor, isFemale);
-        const std::uint32_t covered = worn.mCovered;
+        const auto addOnsOf = [&](ESM::FormId list) {
+            return addOns && !list.isZeroOrUnset() ? addOns(list) : std::vector<const ESM4::ArmorAddon*>();
+        };
+
+        // What is in each biped slot: a form, with the model it shows (16 bytes from biped+0x2C)
+        constexpr int slotCount = 20;
+        struct InSlot
+        {
+            const void* mForm = nullptr;
+            const ESM::Path* mModel = nullptr;
+            std::uint32_t mSlots = 0;
+            std::uint8_t mModelFlags = 0; // bit 0: of a character that is not the player it waits for the head
+        };
+        std::array<InSlot, slotCount> biped{};
+
+        // First the race's parts of the body: the upper body, left hand and right hand (0x4AB250; the fourth is only
+        // the texture of the upper body)
+        constexpr int sFirstBodySlot = 2;
+        constexpr int sBodySlotCount = 3;
+        for (int i = 0; i < sBodySlotCount; ++i)
+            biped[sFirstBodySlot + i].mForm = &race;
+
+        // 0x4ABAD0: a form empties the slots it covers, the whole of another form that is in one of them but only that
+        // slot of the race, and goes into the lowest of them
+        const auto put = [&](const InSlot& form) {
+            for (int slot = 0; slot < slotCount; ++slot)
+            {
+                const void* const old = biped[slot].mForm;
+                if ((form.mSlots & (1u << slot)) == 0 || old == nullptr || old == form.mForm)
+                    continue;
+                if (old == &race)
+                    biped[slot] = {};
+                else
+                    for (InSlot& other : biped)
+                        if (other.mForm == old)
+                            other = {};
+            }
+            if (form.mSlots != 0)
+                biped[std::countr_zero(form.mSlots)] = form;
+        };
+        const auto putAddOns = [&](ESM::FormId list) {
+            for (const ESM4::ArmorAddon* part : addOnsOf(list))
+            {
+                const bool female = isFemale && !part->mModelFemale.empty();
+                put({ part, female ? &part->mModelFemale : &part->mModelMale,
+                    part->mBodyTemplate.bodyPart & ESM4::bipedSlotMask,
+                    female ? part->mModelFlagsFemale : part->mModelFlagsMale });
+            }
+        };
+        // 0x4C8C10: the piece that covers a slot. Its add-on parts count for the head, the hair and the hat only
+        const auto coveringPiece = [&](int slot) -> const ESM4::WornPiece* {
+            const std::uint32_t bit = 1u << slot;
+            for (const ESM4::WornPiece& piece : worn.mPieces)
+            {
+                if ((piece.mSlots & bit) != 0)
+                    return &piece;
+                if ((bit & (ESM4::Armor::FO3_Head | ESM4::Armor::FO3_Hair | ESM4::Armor::FO3_Hat)) != 0)
+                    for (const ESM4::ArmorAddon* part : addOnsOf(piece.mArmor->mBipedModels))
+                        if ((part->mBodyTemplate.bodyPart & bit) != 0)
+                            return &piece;
+            }
+            return nullptr;
+        };
+        // 0x606050: what is worn in each slot goes on with its add-on parts (0x6061B0), the left hand last but for the
+        // weapon, so that the glove of the Pip-Boy comes over that of a suit
+        const auto wearIn = [&](int slot) {
+            if (const ESM4::WornPiece* piece = coveringPiece(slot))
+            {
+                put({ piece->mArmor, piece->mModel, piece->mSlots, piece->mModelFlags });
+                putAddOns(piece->mArmor->mBipedModels);
+            }
+        };
+        constexpr int sLeftHand = 3;
+        constexpr int sWeapon = 5;
+        for (int slot = 0; slot < slotCount; ++slot)
+            if (slot != sLeftHand && slot != sWeapon)
+                wearIn(slot);
+        wearIn(sLeftHand);
+        putAddOns(weaponList);
 
         FalloutNpcParts result;
-        // A hat, or a headband, that does not take the hair away shows the hair that fits under it
-        result.mHatOn = (covered & (ESM4::Armor::FO3_Hat | ESM4::Armor::FO3_Headband)) != 0;
-
-        // The index of a part of the body in the race, and the biped slot that hides it: the upper body, left hand and
-        // right hand (the fourth is only the texture of the upper body)
-        constexpr std::array<std::uint32_t, 3> sBodySlots{ ESM4::Armor::FO3_UpperBody, ESM4::Armor::FO3_LeftHand,
-            ESM4::Armor::FO3_RightHand };
-        const std::vector<ESM4::Race::BodyPart>& body = isFemale ? race.mBodyPartsFemale : race.mBodyPartsMale;
-        for (std::size_t i = 0; i < body.size() && i < sBodySlots.size(); ++i)
-            if (!body[i].mesh.empty() && (covered & sBodySlots[i]) == 0)
-            {
-                // The picture of the upper body may be the one of its own entry, or the fourth entry that has only a
-                // picture
-                std::string_view texture = body[i].texture;
-                if (i == 0 && texture.empty() && body.size() > sBodySlots.size())
-                    texture = body[sBodySlots.size()].texture;
-                result.mParts.push_back({ body[i].mesh, falloutTexturePath(texture),
-                    i == 0 ? FalloutPartKind::Body : FalloutPartKind::Hand });
-            }
-
-        // Everything of the face goes with the head: it is not there under a piece that covers the head
-        if ((covered & ESM4::Armor::FO3_Head) == 0)
-        {
-            // The parts of the head of the race are, in order, the head, the ears (a picture only), the mouth, the
-            // upper and lower teeth, the tongue, and the left and right eye
-            const std::vector<ESM4::Race::BodyPart>& face = isFemale ? race.mHeadPartsFemale : race.mHeadParts;
-            constexpr std::size_t sFirstEye = 6;
-            for (std::size_t i = 0; i < face.size(); ++i)
-            {
-                if (face[i].mesh.empty())
-                    continue;
-                const FalloutPartKind kind = i == 0 ? FalloutPartKind::Head
-                    : i >= sFirstEye                ? FalloutPartKind::Eye
-                                                    : FalloutPartKind::Face;
-                result.mParts.push_back({ face[i].mesh, falloutTexturePath(face[i].texture), kind });
-            }
-            for (const ESM4::HeadPart* part : headParts)
-                if (part != nullptr && !part->mModel.empty())
-                    result.mParts.push_back(
-                        { part->mModel.getOriginal(), std::string(), FalloutPartKind::HeadPart, true });
-        }
-        if (hair != nullptr && !hair->mModel.empty() && (covered & ESM4::Armor::FO3_Hair) == 0)
-            result.mParts.push_back(
-                { hair->mModel.getOriginal(), falloutTexturePath(hair->mIcon), FalloutPartKind::Hair, true });
+        // FalloutNV.exe 0x6062E0 (Fallout3.exe 0x556210): the head slot hides the whole head with its hair (0x606371),
+        // the hat slot changes the hair for the one that fits under a hat (0x6064BA), and the hair slot hides the hair
+        // but not that one (0x60646C). The headband slot is not asked about.
+        result.mHatOn = coveringPiece(std::countr_zero(ESM4::Armor::FO3_Hat + 0u)) != nullptr;
+        result.mHairCovered = coveringPiece(std::countr_zero(ESM4::Armor::FO3_Hair + 0u)) != nullptr;
 
         // The slots of the head: what is worn there hangs on the head bone when its file does not say where it goes
         constexpr std::uint32_t headSlots = ESM4::Armor::FO3_Head | ESM4::Armor::FO3_Hair | ESM4::Armor::FO3_Headband
             | ESM4::Armor::FO3_Hat | ESM4::Armor::FO3_EyeGlasses | ESM4::Armor::FO3_NoseRing | ESM4::Armor::FO3_Earrings
             | ESM4::Armor::FO3_Mask | ESM4::Armor::FO3_MouthObject;
-        for (const ESM4::WornPiece& piece : worn.mPieces)
+        // Of a character that is not the player, one whose model has flag bit 0 waits for the head (0x4AC66A to
+        // 0x4AC6CF, 0x4ABE05; the settings bLoadHelmetsInBackground, bUseMultiThreadedFaceGen and bUseFaceGenHeads
+        // are 1). A form with no model shows nothing.
+        const auto show = [&](int slot, bool afterHead) {
+            const InSlot& in = biped[slot];
+            if (in.mModel == nullptr || in.mModel->empty() || (!player && (in.mModelFlags & 1) != 0) != afterHead)
+                return;
             result.mParts.push_back(
-                { piece.mModel->getOriginal(), std::string(), FalloutPartKind::Worn, (piece.mSlots & headSlots) != 0 });
+                { in.mModel->getOriginal(), std::string(), FalloutPartKind::Worn, (in.mSlots & headSlots) != 0, slot });
+        };
+
+        const std::vector<ESM4::Race::BodyPart>& body = isFemale ? race.mBodyPartsFemale : race.mBodyPartsMale;
+        // First the slots in their order (the loop of 0x4AC1E0 at the load of the 3D, 0x605E0F)
+        for (int slot = 0; slot < slotCount; ++slot)
+        {
+            const std::size_t i = static_cast<std::size_t>(slot - sFirstBodySlot);
+            if (biped[slot].mForm != &race)
+                show(slot, false);
+            else if (i < body.size() && !body[i].mesh.empty())
+            {
+                // The picture of the upper body may be the one of its own entry, or the fourth entry that has only a
+                // picture
+                std::string_view texture = body[i].texture;
+                if (i == 0 && texture.empty() && body.size() > sBodySlotCount)
+                    texture = body[sBodySlotCount].texture;
+                result.mParts.push_back({ body[i].mesh, falloutTexturePath(texture),
+                    i == 0 ? FalloutPartKind::Body : FalloutPartKind::Hand, false, slot });
+            }
+        }
+
+        // Then the head (0x441744: 0x4418B0 runs 0x43ED90 after the load, then 0x43FB80). Its parts go in the order of
+        // 0x654720: those of the race but the eyes, the hair (0x655320), the eyes (0x6558B0), and the head parts of the
+        // character, each followed by its extra parts (0x6144D8 to 0x614528)
+        const bool face = coveringPiece(std::countr_zero(ESM4::Armor::FO3_Head + 0u)) == nullptr;
+        const std::vector<ESM4::Race::BodyPart>& parts = isFemale ? race.mHeadPartsFemale : race.mHeadParts;
+        // The parts of the head of the race are, in order, the head, the ears (a picture only), the mouth, the upper
+        // and lower teeth, the tongue, and the left and right eye
+        constexpr std::size_t sFirstEye = 6;
+        const auto racePart = [&](std::size_t i) {
+            result.mParts.push_back({ parts[i].mesh, falloutTexturePath(parts[i].texture),
+                i == 0               ? FalloutPartKind::Head
+                    : i >= sFirstEye ? FalloutPartKind::Eye
+                                     : FalloutPartKind::Face });
+        };
+        // The loop of the 8 parts takes one only when it has both a model and a picture (0x654801 to 0x654FA9: 0x48CEE0
+        // on lists +0x94 and +0xA4). No race of the games gives the ears a model or the eyes a picture, so the ears are
+        // never shown and the eyes come after the hair, from 0x6558B0: left then right, when both have a model
+        // (0x65500C, 0x655018).
+        if (face)
+            for (std::size_t i = 0; i < 8 && i < parts.size(); ++i)
+                if (!parts[i].mesh.empty() && !parts[i].texture.empty())
+                    racePart(i);
+        if (face && hair != nullptr && !hair->mModel.empty() && (!result.mHairCovered || result.mHatOn))
+            result.mParts.push_back(
+                { hair->mModel.getOriginal(), falloutTexturePath(hair->mIcon), FalloutPartKind::Hair, true });
+        if (face && parts.size() >= 8 && !parts[6].mesh.empty() && !parts[7].mesh.empty())
+        {
+            racePart(6);
+            racePart(7);
+        }
+        if (face)
+            for (const ESM4::HeadPart* part : headParts)
+                if (part != nullptr && !part->mModel.empty())
+                    result.mParts.push_back(
+                        { part->mModel.getOriginal(), std::string(), FalloutPartKind::HeadPart, true });
+
+        // Last the pieces that waited, in the order of their slots (0x43FB80)
+        for (int slot = 0; slot < slotCount; ++slot)
+            show(slot, true);
         return result;
     }
 
@@ -201,6 +300,7 @@ namespace OFClass
 
         // TODO: Use InventoryStore instead (currently doesn't support ESM4 objects)
         std::vector<const ESM4::Armor*> mEquippedArmor;
+        ESM::FormId mWeaponParts;
         std::vector<const ESM4::Clothing*> mEquippedClothing;
         std::vector<const ESM4::AIPackage*> mPackages;
 
@@ -332,9 +432,23 @@ namespace OFClass
         return getCustomData(ptr).mRace;
     }
 
+    namespace
+    {
+        /// The sex of the record, or the one SexChange gave the base (NV 0x5C66D6 sets the flag of the base); a look
+        /// that was given (the player's body, the face screen) keeps its own
+        bool femaleOf(const OFWorld::ConstPtr& ptr, const ESM4NpcCustomData& data)
+        {
+            if (!data.mLookGiven)
+                if (const OFScript::FalloutScripts* scripts = OFBase::Environment::get().getFalloutScripts())
+                    if (const std::optional<bool> given = scripts->femaleGivenToBase(ptr.get<ESM4::Npc>()->mBase->mId))
+                        return *given;
+            return data.mIsFemale;
+        }
+    }
+
     bool ESM4Npc::isFemale(const OFWorld::Ptr& ptr)
     {
-        return getCustomData(ptr).mIsFemale;
+        return femaleOf(ptr, getCustomData(ptr));
     }
 
     bool ESM4Npc::isLookGiven(const OFWorld::Ptr& ptr)
@@ -354,14 +468,22 @@ namespace OFClass
                                         : (traits.mBaseConfig.tes5.flags & ESM4::Npc::TES5_Female) != 0;
         // The screen shows the head and the body of the race, not what the character was dressed in
         data.mEquippedArmor.clear();
+        data.mWeaponParts = {};
         data.mEquippedClothing.clear();
     }
 
-    void ESM4Npc::setWornArmor(const OFWorld::Ptr& ptr, const std::vector<const ESM4::Armor*>& armor)
+    void ESM4Npc::setWornArmor(
+        const OFWorld::Ptr& ptr, const std::vector<const ESM4::Armor*>& armor, ESM::FormId weaponParts)
     {
         ESM4NpcCustomData& data = getCustomData(ptr);
         data.mEquippedArmor = armor;
+        data.mWeaponParts = weaponParts;
         data.mEquippedClothing.clear();
+    }
+
+    ESM::FormId ESM4Npc::getWeaponParts(const OFWorld::Ptr& ptr)
+    {
+        return getCustomData(ptr).mWeaponParts;
     }
 
     VFS::Path::NormalizedView ESM4Npc::getModel(const OFWorld::ConstPtr& ptr) const
@@ -371,7 +493,7 @@ namespace OFClass
             return {};
         if (data.mTraits->mIsTES4)
             return data.mTraits->mModel.getNormalized();
-        const ESM::Path& raceModel = data.mIsFemale ? data.mRace->mModelFemale : data.mRace->mModelMale;
+        const ESM::Path& raceModel = femaleOf(ptr, data) ? data.mRace->mModelFemale : data.mRace->mModelMale;
         if (!raceModel.empty())
             return raceModel.getNormalized();
         // Fallout: the skeleton is in the record of the character
@@ -383,14 +505,8 @@ namespace OFClass
     void ESM4Npc::insertObjectPhysics(const OFWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
         OFPhysics::PhysicsSystem& physics) const
     {
-        physics.addActorBody(ptr, getBodyHalfExtents(ptr), rotation);
-    }
-
-    osg::Vec3f ESM4Npc::getBodyHalfExtents(const OFWorld::Ptr& ptr)
-    {
-        const ESM4::Race* race = getRace(ptr);
-        const float raceHeight = race == nullptr ? 1.f : (isFemale(ptr) ? race->mHeightFemale : race->mHeightMale);
-        return npcBodyHalfExtents(raceHeight);
+        // The character controller, as the player's (the process tier says whether it moves the character)
+        ESM4Impl::insertCharacterBody(ptr, physics);
     }
 
     std::unique_ptr<OFWorld::Action> ESM4Npc::activate(const OFWorld::Ptr& ptr, const OFWorld::Ptr& actor) const

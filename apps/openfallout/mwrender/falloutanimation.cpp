@@ -52,9 +52,17 @@ namespace OFRender
         return result;
     }
 
-    bool falloutIsFirstPersonPart(bool hand, std::string_view model)
+    bool falloutIsFirstPersonPart(int slot)
     {
-        return hand || Misc::StringUtils::lowerCase(model).find("pipboyglove") != std::string::npos;
+        return slot >= 2 && slot <= 6;
+    }
+
+    bool falloutKeepsShape(std::string_view name, bool firstPerson, bool pipBoy)
+    {
+        const std::string lower = Misc::StringUtils::lowerCase(name);
+        if (firstPerson && lower.starts_with("upperbody"))
+            return false;
+        return lower.find(pipBoy ? "pipboyoff" : "pipboyon") == std::string::npos;
     }
 
     std::string chooseFalloutIdle(std::string_view folder, const std::vector<std::string>& files)
@@ -115,10 +123,17 @@ namespace OFRender
             const std::string* mPath;
             std::string_view mName;
             int mRank;
+            bool mBesideSkeleton = false;
         };
         std::vector<Candidate> candidates;
         for (const std::string& path : files)
         {
+            // NV 0x447330 (FO3 0x42D160) reads the files beside the skeleton and then those of locomotion
+            if (const std::string_view stem = stemInFolder(folder, path); !stem.empty())
+            {
+                candidates.push_back({ &path, stem, 1, true });
+                continue;
+            }
             if (!path.starts_with(base) || !path.ends_with(sExtension))
                 continue;
             // What is left is "name.kf" or "folder/name.kf"
@@ -160,7 +175,8 @@ namespace OFRender
             }
             const Candidate* best = nullptr;
             for (const Candidate& candidate : candidates)
-                if (fits(candidate.mName) && (best == nullptr || better(candidate, *best)))
+                if (!candidate.mBesideSkeleton && fits(candidate.mName)
+                    && (best == nullptr || better(candidate, *best)))
                     best = &candidate;
             return best == nullptr ? std::string() : *best->mPath;
         };
@@ -255,6 +271,13 @@ namespace OFRender
             }
             return "forward";
         }
+    }
+
+    bool hasFalloutPlainMove(
+        std::string_view folder, FalloutDirection direction, bool female, const std::vector<std::string>& files)
+    {
+        return !folder.empty()
+            && !findMoveFile(folder, "mt" + std::string(directionName(direction)), female, files).empty();
     }
 
     std::string chooseFalloutMove(std::string_view folder, std::string_view prefix, bool sneak,

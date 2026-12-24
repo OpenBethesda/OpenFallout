@@ -106,36 +106,81 @@ namespace FalloutScript
         mSelected = 0;
     }
 
+    std::set<FormId>& Magic::changedList(FormId list, const std::vector<FormId>& records)
+    {
+        return mSpells.try_emplace(list, records.begin(), records.end()).first->second;
+    }
+
     bool Magic::addSpell(FormId actor, FormId spell)
     {
         SpellInfo info;
         if (actor == 0 || !mRecords.spell(spell, info))
             return false;
+        const FormId list = mRecords.spellListOf(actor);
+        const std::vector<FormId> records = mRecords.recordSpells(actor);
+        bool added = false;
+        {
+            const std::lock_guard lock(mMutex);
+            // The base's list gets the spell once (0x48D170); the effects start on this reference only
+            const auto found = mSpells.find(list);
+            added = found != mSpells.end() ? found->second.count(spell) == 0
+                                           : std::find(records.begin(), records.end(), spell) == records.end();
+            if (added)
+                changedList(list, records).insert(spell);
+        }
+        if (!appliedWhenAdded(info.mType))
+            return added;
+        // One listed already goes on again when it is kept for good and none of its effects but the usage monitor's
+        // runs on this reference, enabled or not (0x8C3334-0x8C33E6)
+        return start(actor, spell, info, added);
+    }
+
+    void Magic::startListed(FormId actor)
+    {
+        if (actor == 0)
+            return;
+        std::vector<FormId> listed = spells(actor);
+        const std::vector<FormId> race = mRecords.raceSpells(actor);
+        listed.insert(listed.end(), race.begin(), race.end());
+        const auto kept = [this](FormId spell, SpellInfo& info) {
+            return spell != 0 && mRecords.spell(spell, info)
+                && (info.mType == typeAbility || info.mType == typeDisease);
+        };
+        for (const FormId spell : listed)
+            if (SpellInfo info; kept(spell, info))
+            {
+                dispel(actor, spell);
+                start(actor, spell, info, true);
+            }
+        // 0x822B90 at the end of 0x8C26E0
+        const FormId every = mRecords.everyActorAbility();
+        if (SpellInfo info; kept(every, info))
+            start(actor, every, info, false);
+    }
+
+    void Magic::resetList(FormId list)
+    {
+        const std::lock_guard lock(mMutex);
+        mSpells.erase(list);
+    }
+
+    bool Magic::start(FormId actor, FormId spell, const SpellInfo& info, bool again)
+    {
         // The effects that an ability or a disease keeps are all on the list; those whose conditions do not hold do
         // nothing until the conditions are asked again and hold (0x8043F0), and are asked again while the spell lasts
         std::vector<bool> enabled;
-        if (appliedWhenAdded(info.mType))
-            for (const SpellEffect& effect : info.mEffects)
-                enabled.push_back(holds(actor, effect));
+        for (const SpellEffect& effect : info.mEffects)
+            enabled.push_back(holds(actor, effect));
         Modifier modifier;
         ScriptRunner scripts;
         std::vector<std::pair<int, double>> changes;
         std::vector<std::pair<FormId, EffectId>> started;
-        const FormId list = mRecords.spellListOf(actor);
         {
             const std::lock_guard lock(mMutex);
-            // The base's list gets the spell once (0x48D170); the effects start on this reference only. One listed
-            // already goes on again when it is kept for good and none of its effects but the usage monitor's runs on
-            // this reference, enabled or not (0x8C3334-0x8C33E6)
-            if (!mSpells[list].insert(spell).second
-                && (!appliedWhenAdded(info.mType)
-                    || std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
-                           return running.mActor == actor && running.mSource == spell
-                               && running.mEffect != usageMonitorEffect;
-                       })))
+            if (!again && std::any_of(mRunning.begin(), mRunning.end(), [&](const Running& running) {
+                    return running.mActor == actor && running.mSource == spell && running.mEffect != usageMonitorEffect;
+                }))
                 return false;
-            if (!appliedWhenAdded(info.mType))
-                return true;
             modifier = mModifier;
             scripts = mScripts;
             for (std::size_t i = 0; i < info.mEffects.size(); ++i)
@@ -186,14 +231,15 @@ namespace FalloutScript
         std::vector<std::pair<int, double>> changes;
         std::vector<std::pair<FormId, EffectId>> finished;
         const FormId list = mRecords.spellListOf(actor);
+        const std::vector<FormId> records = mRecords.recordSpells(actor);
         bool removed = false;
         {
             const std::lock_guard lock(mMutex);
             // Off the base's list if it is there (0x48D830 -> 0x48D8D0); what runs on this reference goes either way,
             // so one whose base lost the spell through another reference still loses its effects (0x8C3460-0x8C34DB).
             // Other references of the base keep theirs.
-            if (const auto found = mSpells.find(list); found != mSpells.end())
-                removed = found->second.erase(spell) != 0;
+            if (mSpells.contains(list) || std::find(records.begin(), records.end(), spell) != records.end())
+                removed = changedList(list, records).erase(spell) != 0;
             modifier = mModifier;
             scripts = mScripts;
             for (auto it = mRunning.begin(); it != mRunning.end();)
@@ -227,19 +273,19 @@ namespace FalloutScript
 
     bool Magic::hasSpell(FormId actor, FormId spell)
     {
-        const FormId list = mRecords.spellListOf(actor);
-        const std::lock_guard lock(mMutex);
-        const auto found = mSpells.find(list);
-        return found != mSpells.end() && found->second.count(spell) != 0;
+        const std::vector<FormId> listed = spells(actor);
+        return std::find(listed.begin(), listed.end(), spell) != listed.end();
     }
 
     std::vector<FormId> Magic::spells(FormId actor)
     {
         const FormId list = mRecords.spellListOf(actor);
-        const std::lock_guard lock(mMutex);
-        const auto found = mSpells.find(list);
-        return found == mSpells.end() ? std::vector<FormId>()
-                                      : std::vector<FormId>(found->second.begin(), found->second.end());
+        {
+            const std::lock_guard lock(mMutex);
+            if (const auto found = mSpells.find(list); found != mSpells.end())
+                return std::vector<FormId>(found->second.begin(), found->second.end());
+        }
+        return mRecords.recordSpells(actor);
     }
 
     void Magic::castOnSelf(FormId actor, FormId spell, double magnitudeScale)
@@ -711,8 +757,16 @@ namespace FalloutScript
                         held.insert(*spell);
                 // A list goes to the base that holds it, joined with what is there: before version 4 the lists were the
                 // references', and so they were in version 4 until the host told the bases. A base is its own holder
-                if (actor)
-                    spells[magic.mRecords.spellListOf(*actor)].insert(held.begin(), held.end());
+                if (!actor)
+                    continue;
+                std::set<FormId>& list = spells[magic.mRecords.spellListOf(*actor)];
+                list.insert(held.begin(), held.end());
+                // Before version 5 a list had only what scripts added; now it is whole once a script changed it
+                if (version < 5)
+                {
+                    const std::vector<FormId> records = magic.mRecords.recordSpells(*actor);
+                    list.insert(records.begin(), records.end());
+                }
             }
             std::vector<Magic::Running> running;
             // The effects of one source that are the same magic effect (an ability can have two, with conditions of their

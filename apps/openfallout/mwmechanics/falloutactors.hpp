@@ -2,16 +2,22 @@
 #define OPENFALLOUT_MWMECHANICS_FALLOUTACTORS_H
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <vector>
 
 #include <components/esm/formid.hpp>
+#include <components/esm/position.hpp>
+#include <components/esm/refid.hpp>
 #include <components/esm3/refnum.hpp>
 
 #include <osg/Vec3f>
 
 #include "../mwworld/ptr.hpp"
+#include "falloutnavmeshes.hpp"
+#include "falloutpackages.hpp"
 namespace OFWorld
 {
     class CellStore;
@@ -60,19 +66,40 @@ namespace OFMechanics
         /// the usual distance). Whatever the packages say, until stopFollowing.
         void follow(const OFWorld::Ptr& ptr, const OFWorld::Ptr& target, float distance);
         void stopFollowing(const OFWorld::Ptr& ptr);
+        /// Forgets the follow command that outlives the cell (ResurrectActor: it went with the old process)
+        void forgetCommand(const ESM::RefNum& actor) { mCommands.erase(actor); }
+
+        /// StartConversation (NV 0x8B2170): the speaker walks up to the target (empty for the player) and talks of
+        /// `topic` (0 for the greeting); a target that is a character waits for it, and faces the speaker when
+        /// `headTrack`
+        void startConversation(
+            const OFWorld::Ptr& speaker, const OFWorld::Ptr& target, std::uint32_t topic, bool headTrack);
 
         /// A blow throws the character back: it goes along the ground at `velocity` (units a second), which falls to
         /// nothing over `seconds`, is stopped by what is in its way, and falls (and is hurt by the fall) when the ground
         /// ends under it
         void knock(const OFWorld::Ptr& ptr, const osg::Vec3f& velocity, float seconds);
 
-        /// Looks at the packages again at the next update: the packages that scripts gave the actor are read anew, and
+        /// Looks at the packages again at the next update: the package that a script gave the actor is read anew, and
         /// so are the conditions of its own
         void evaluate(const OFWorld::Ptr& ptr);
+        /// See OFBase::MechanicsManager::restartFalloutPackages
+        void restart(const OFWorld::Ptr& ptr, bool tell);
+
+        /// PlaceAtMe made the actor (NV 0x5C4F9A, 0x8BCD20): it is unseen, and fades in over
+        /// fActorTeleportFadeSeconds while its process is High (0x8FE8F0 with 0; the ramp of 0x8FEC10)
+        void fadeIn(const OFWorld::Ptr& ptr, const ProcessLists& tiers);
+        /// MoveToMarkerWithFade (NV 0x8FE9E0): an actor with a High process stops walking, and `move` runs when the
+        /// fade timer (1 s, kept when one runs already) has run down by the frame time (0x8FED76). False for any other
+        /// actor, for which `move` is not kept.
+        bool moveAfterFade(const OFWorld::Ptr& ptr, const ProcessLists& tiers, std::function<void()> move);
 
         /// The package the actor follows now: the id of the record, unset for an actor that follows none (or has no
         /// mind)
         ESM::FormId currentPackage(const OFWorld::Ptr& ptr) const;
+        /// Whether a blow threw the actor and it is not on its feet again (it is moved by the force of the blow, not by
+        /// its character controller)
+        bool isThrown(const OFWorld::Ptr& ptr) const;
         /// SetPackDuration: the package that the actor follows is done once this many hundredths of a game hour have gone
         /// (0 for no limit), counted from now; nothing happens for an actor that follows none
         void setPackageDuration(const OFWorld::Ptr& ptr, double hundredths);
@@ -91,6 +118,21 @@ namespace OFMechanics
         /// space is for the caller to check)
         void getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<OFWorld::Ptr>& objects) const;
 
+        /// The player is about to be moved, by a load door, a script or fast travel: the actors that may come along
+        /// are taken
+        void playerMoves(const OFWorld::Ptr& player, PlayerMoveKind kind);
+        /// That move has ended
+        void playerMoved() { mPlayerMove.end(); }
+        /// The cells of the player's move, or of a new game, are loaded: the next update seats characters
+        void playerLoadEnded() { mLoadEnded = true; }
+        /// When the player's move has ended, those actors are put where the player is (NV 0x973DE0)
+        void placeArrivedFollowers();
+        /// The actors that got a High process are put on the navmesh and out of the player's way (NV 0x881860)
+        void place(const std::vector<OFWorld::Ptr>& actors);
+        /// The player's update (NV 0x93F3F8 to 0x93F448): standing on the Havok material ELEVATOR puts its followers by
+        /// it, once each time it steps on
+        void playerOnElevator();
+
         /// What the game keeps of one actor
         struct Mind;
 
@@ -105,12 +147,40 @@ namespace OFMechanics
         };
 
         Mind& makeMind(const OFWorld::Ptr& ptr);
+        /// The fade in of the actors with no mind (those with one fade in their Mind), by their alpha
+        std::map<const OFWorld::LiveCellRefBase*, float> mFadingIn;
+        void fadeInUnminded(float duration, const ProcessLists& tiers);
+        /// The moves of MoveToMarkerWithFade for the actors with no mind (those with one keep it in their Mind)
+        struct MoveLater
+        {
+            float mTimer = 0.f;
+            std::function<void()> mMove;
+        };
+        std::map<const OFWorld::LiveCellRefBase*, MoveLater> mMovingLater;
+        void moveUnmindedLater(float duration, const ProcessLists& tiers);
+        /// NV 0x8AD1C0 for the actors behind `leader`, put at `base` with `heading`
+        void placeLine(
+            const OFWorld::Ptr& leader, const std::vector<ESM::RefNum>& line, osg::Vec3f base, float heading);
         static void obey(Mind& mind, const Command& command);
 
         std::map<const OFWorld::LiveCellRefBase*, std::unique_ptr<Mind>> mMinds;
         /// The characters of the cells that are loaded and that have no mind: they are there to be seen, and to see
         std::map<const OFWorld::LiveCellRefBase*, OFWorld::Ptr> mUnminded;
         std::map<ESM::RefNum, Command> mCommands;
+        /// The navmeshes of the cells that are loaded, with what the actors marked on them
+        FalloutNavMeshes mNavMeshes;
+        std::mt19937 mPlaceRandom{ std::random_device{}() };
+
+        PlayerMove mPlayerMove;
+        bool mLoadEnded = false;
+        /// NV 0x973DE0's choice of the actors that go with the player, each with its line; `waiting`: also those
+        /// whose package waits (0x954A70 has no test of the step)
+        std::vector<PlayerFollower> takeFollowers(bool waiting = false) const;
+        /// NV 0x973DE0's move of them to the player
+        void placeFollowers(const std::vector<PlayerFollower>& followers, PlayerMoveKind kind);
+        /// The controller's flag 0x20000 (a contact on ELEVATOR) and [player+0x205] (the pass ran for it)
+        bool mElevatorFlag = false;
+        bool mElevatorPlaced = false;
     };
 }
 

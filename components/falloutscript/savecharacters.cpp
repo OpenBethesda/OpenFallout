@@ -97,7 +97,30 @@ namespace FalloutScript
                 out.form(id);
                 out.boolean(holder.mItemsKnown);
                 out.boolean(holder.mFactionsKnown);
-                writeCounts(out, holder.mItems);
+                // Version 4: the base container's items and the list of changes from its front (0x4D3B5E), in the place
+                // of the counts
+                out.count(holder.mBase.size());
+                for (const auto& [item, base] : holder.mBase)
+                {
+                    out.form(item);
+                    out.i32(base);
+                }
+                out.count(holder.mEntries.size());
+                for (const ActorState::Entry& entry : holder.mEntries)
+                {
+                    out.form(entry.mItem);
+                    out.i64(entry.mDelta);
+                    out.count(entry.mStacks.size());
+                    for (const ActorState::Stack& stack : entry.mStacks)
+                    {
+                        out.i32(stack.mKey);
+                        out.form(stack.mOwner);
+                        out.i32(stack.mCount);
+                        out.boolean(stack.mWorn);
+                        out.boolean(stack.mLocked);
+                        out.u32(stack.mScript);
+                    }
+                }
                 out.count(holder.mItemEdits.size());
                 for (const auto& [item, edit] : holder.mItemEdits)
                 {
@@ -126,6 +149,9 @@ namespace FalloutScript
                 out.form(change.mHolder);
                 out.form(change.mItem);
                 out.i32(change.mCount);
+                out.count(change.mScripts.size());
+                for (const std::uint32_t number : change.mScripts)
+                    out.u32(number);
             }
             state.settleDeadCounts();
             out.count(state.mDeadCounts.size());
@@ -158,6 +184,7 @@ namespace FalloutScript
         static void read(ActorState& state, SaveReader& in, std::uint32_t version)
         {
             std::map<FormId, ActorState::Holder> holders;
+            std::uint32_t lastScript = 0;
             const std::size_t count = in.count(22);
             for (std::size_t i = 0; i < count; ++i)
             {
@@ -165,7 +192,47 @@ namespace FalloutScript
                 ActorState::Holder holder;
                 holder.mItemsKnown = in.boolean();
                 holder.mFactionsKnown = in.boolean();
-                holder.mItems = readCounts(in);
+                if (version >= 4)
+                {
+                    const std::size_t listed = in.count(8);
+                    for (std::size_t j = 0; j < listed; ++j)
+                    {
+                        const std::optional<FormId> item = in.form();
+                        const int base = in.i32();
+                        if (item && base > 0)
+                            holder.mBase.emplace_back(*item, base);
+                    }
+                    const std::size_t entries = in.count(16);
+                    for (std::size_t j = 0; j < entries; ++j)
+                    {
+                        const std::optional<FormId> item = in.form();
+                        ActorState::Entry entry;
+                        entry.mDelta = in.i64();
+                        const std::size_t stacks = in.count(18);
+                        for (std::size_t k = 0; k < stacks; ++k)
+                        {
+                            ActorState::Stack stack;
+                            stack.mKey = in.i32();
+                            stack.mOwner = in.form().value_or(0);
+                            stack.mCount = in.i32();
+                            stack.mWorn = in.boolean();
+                            stack.mLocked = in.boolean();
+                            stack.mScript = in.u32();
+                            lastScript = std::max(lastScript, stack.mScript);
+                            if (stack.mKey >= 0 && ActorState::keyCondition(stack.mKey) <= mendedCondition
+                                && ActorState::keyMods(stack.mKey) <= ActorState::allMods && stack.mCount > 0)
+                                entry.mStacks.push_back(stack); // in the order of the file (0x4BEB69)
+                        }
+                        if (!item)
+                            continue;
+                        entry.mItem = *item;
+                        // each in front of the others (0x4D3E60): the list comes back the other way round
+                        holder.mEntries.insert(holder.mEntries.begin(), std::move(entry));
+                    }
+                }
+                else // a save of before the list: the counts, in the order of the forms
+                    for (const auto& [item, held] : readCounts(in))
+                        holder.mEntries.push_back({ item, held, {} });
                 const std::size_t edits = in.count(28);
                 for (std::size_t j = 0; j < edits; ++j)
                 {
@@ -204,8 +271,11 @@ namespace FalloutScript
                 const std::optional<FormId> holder = in.form();
                 const std::optional<FormId> item = in.form();
                 const int amount = in.i32();
+                std::vector<std::uint32_t> scripts;
+                for (std::size_t j = 0, copies = version >= 4 ? in.count(4) : 0; j < copies; ++j)
+                    scripts.push_back(in.u32());
                 if (holder && item)
-                    changes.push_back({ *holder, *item, amount });
+                    changes.push_back({ *holder, *item, amount, std::move(scripts) });
             }
             // (version 2 and older counted the dead that were dead at the time of the question)
             std::map<FormId, std::int16_t> deadCounts;
@@ -250,6 +320,17 @@ namespace FalloutScript
 
             const std::lock_guard lock(state.mMutex);
             state.mHolders = std::move(holders);
+            state.mScriptHolders.clear();
+            state.mMoved.clear();
+            state.mGone.clear();
+            state.mTakenOff.clear();
+            state.mLastScript = lastScript;
+            for (const auto& [id, holder] : state.mHolders)
+                if (std::any_of(holder.mEntries.begin(), holder.mEntries.end(), [](const ActorState::Entry& entry) {
+                        return std::any_of(entry.mStacks.begin(), entry.mStacks.end(),
+                            [](const ActorState::Stack& stack) { return stack.mScript != 0; });
+                    }))
+                    state.mScriptHolders.insert(id);
             state.mDead = std::move(dead);
             state.mStartKnown = std::move(startKnown);
             state.mKillers = std::move(killers);
@@ -286,9 +367,11 @@ namespace FalloutScript
                 out.form(change.mItem);
                 out.boolean(change.mWorn);
             }
+            // The exe saves the byte at player+0x7C7 too (0x959798) and reads it back from save version 0x10 (0x95AA52)
+            out.boolean(equipment.mPowerArmorTraining);
         }
 
-        static void read(Equipment& equipment, SaveReader& in, std::uint32_t)
+        static void read(Equipment& equipment, SaveReader& in, std::uint32_t version)
         {
             std::map<FormId, Equipment::Worn> all;
             const std::size_t count = in.count(18);
@@ -318,10 +401,12 @@ namespace FalloutScript
                 if (actor && item)
                     changes.push_back({ *actor, *item, worn });
             }
+            const bool powerArmorTraining = version >= 2 && in.boolean();
 
             const std::lock_guard lock(equipment.mMutex);
             equipment.mWorn = std::move(all);
             equipment.mChanges = std::move(changes);
+            equipment.mPowerArmorTraining = powerArmorTraining;
         }
     };
 
@@ -1003,33 +1088,8 @@ namespace FalloutScript
     template <>
     struct SaveAccess<ItemWearSection>
     {
-        static void write(ActorState& state, Equipment& equipment, ReferenceState& references, SaveWriter& out)
+        static void write(Equipment& equipment, ReferenceState& references, SaveWriter& out)
         {
-            {
-                const std::lock_guard lock(state.mMutex);
-                std::size_t holders = 0;
-                for (const auto& [id, holder] : state.mHolders)
-                    if (!holder.mWorn.empty())
-                        ++holders;
-                out.count(holders);
-                for (const auto& [id, holder] : state.mHolders)
-                {
-                    if (holder.mWorn.empty())
-                        continue;
-                    out.form(id);
-                    out.count(holder.mWorn.size());
-                    for (const auto& [item, stacks] : holder.mWorn)
-                    {
-                        out.form(item);
-                        out.count(stacks.size());
-                        for (const auto& [condition, number] : stacks)
-                        {
-                            out.i32(condition);
-                            out.i32(number);
-                        }
-                    }
-                }
-            }
             {
                 const std::lock_guard lock(equipment.mMutex);
                 out.count(equipment.mWorn.size());
@@ -1056,10 +1116,11 @@ namespace FalloutScript
         }
 
         static void read(
-            ActorState& state, Equipment& equipment, ReferenceState& references, SaveReader& in, std::uint32_t)
+            ActorState& state, Equipment& equipment, ReferenceState& references, SaveReader& in, std::uint32_t version)
         {
             std::map<FormId, std::map<FormId, std::map<int, int>>> worn;
-            const std::size_t holders = in.count(8);
+            // (version 1 kept the condition of the copies here; they are in the list of changes since)
+            const std::size_t holders = version == 1 ? in.count(8) : 0;
             for (std::size_t i = 0; i < holders; ++i)
             {
                 const std::optional<FormId> id = in.form();
@@ -1073,8 +1134,7 @@ namespace FalloutScript
                         const int condition = in.i32();
                         const int number = in.i32();
                         // A stack is kept under its condition and the mods over it (a save of before the mods has none)
-                        if (id && item && condition >= 0
-                            && ActorState::keyCondition(condition) <= ActorState::fullCondition
+                        if (id && item && condition >= 0 && ActorState::keyCondition(condition) <= mendedCondition
                             && ActorState::keyMods(condition) <= ActorState::allMods
                             && condition != ActorState::fullCondition && number > 0)
                             worn[*id][*item][condition] += number;
@@ -1094,19 +1154,22 @@ namespace FalloutScript
                 {
                     const std::optional<FormId> item = in.form();
                     const int condition = in.i32();
-                    if (item && condition >= 0 && condition < ActorState::fullCondition)
+                    if (item && condition >= 0 && condition <= mendedCondition)
                         armor[*item] = condition;
                 }
                 if (actor)
-                    conditions[*actor] = { std::clamp(weapon & 1023, 0, int(ActorState::fullCondition))
+                    conditions[*actor] = { std::min(weapon & 1023, mendedCondition)
                             | (std::clamp(weapon >> 10, 0, int(ActorState::allMods)) << 10),
                         std::move(armor) };
             }
 
             {
                 const std::lock_guard lock(state.mMutex);
-                for (auto& [id, items] : worn)
-                    state.mHolders[id].mWorn = std::move(items);
+                for (const auto& [id, items] : worn)
+                    for (const auto& [item, stacks] : items)
+                        for (const auto& [key, number] : stacks)
+                            ActorState::findOrAdd(state.mHolders[id], item)
+                                .mStacks.push_back({ key, 0, number, false });
             }
             std::map<FormId, int> dropped;
             const std::size_t placed = in.count(8);
@@ -1114,7 +1177,7 @@ namespace FalloutScript
             {
                 const std::optional<FormId> reference = in.form();
                 const int condition = in.i32();
-                if (reference && condition >= 0 && ActorState::keyCondition(condition) <= ActorState::fullCondition
+                if (reference && condition >= 0 && ActorState::keyCondition(condition) <= mendedCondition
                     && ActorState::keyMods(condition) <= ActorState::allMods && condition != ActorState::fullCondition)
                     dropped[*reference] = condition;
             }
@@ -1133,9 +1196,9 @@ namespace FalloutScript
         }
     };
 
-    void writeItemWear(ActorState& state, Equipment& equipment, ReferenceState& references, SaveWriter& out)
+    void writeItemWear(ActorState&, Equipment& equipment, ReferenceState& references, SaveWriter& out)
     {
-        SaveAccess<ItemWearSection>::write(state, equipment, references, out);
+        SaveAccess<ItemWearSection>::write(equipment, references, out);
     }
 
     void readItemWear(

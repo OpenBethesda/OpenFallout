@@ -126,12 +126,13 @@ namespace FalloutScript
 
     void WorldState::setMinimalUse(FormId doorBase, bool minimal)
     {
-        mSwitches.set(keyOf("MinimalUse", doorBase), minimal ? 1 : 0);
+        mSwitches.set(keyOf("MinimalUse", doorBase), minimal ? 1 : -1);
     }
 
-    bool WorldState::minimalUse(FormId doorBase) const
+    bool WorldState::minimalUse(FormId doorBase, bool recorded) const
     {
-        return mSwitches.get(keyOf("MinimalUse", doorBase)) != 0;
+        const auto value = mSwitches.get(keyOf("MinimalUse", doorBase));
+        return value == 0 ? recorded : value > 0;
     }
 
     void WorldState::setLastExteriorDoor(FormId door)
@@ -162,30 +163,6 @@ namespace FalloutScript
     bool WorldState::demigod() const
     {
         return mSwitches.get("World.Demigod") != 0;
-    }
-
-    bool WorldState::redeemCode(std::string_view code)
-    {
-        const std::string key = World::codeKey(code);
-        if (key.empty())
-            return false;
-        mSwitches.set("World.Code." + key, 1);
-        return true;
-    }
-
-    bool WorldState::revokeCode(std::string_view code)
-    {
-        const std::string key = World::codeKey(code);
-        if (key.empty())
-            return false;
-        mSwitches.set("World.Code." + key, 0);
-        return true;
-    }
-
-    bool WorldState::codeRedeemed(std::string_view code) const
-    {
-        const std::string key = World::codeKey(code);
-        return !key.empty() && mSwitches.get("World.Code." + key) != 0;
     }
 
     void WorldState::remapWater(FormId from, FormId to)
@@ -284,9 +261,8 @@ namespace FalloutScript
                 reference = call.mReference;
             if (cell == 0 || reference == 0)
                 return 0.0;
-            const std::optional<std::string> name = world.cellNameOfReference(reference);
-            const std::optional<std::string> asked = world.cellNameOfCell(cell);
-            return name && asked && World::cellNameMatches(*name, *asked) ? 1.0 : 0.0;
+            // GetInCell's own function (NV 0x59EF60, FO3 0x5100C0), with the answer it keeps
+            return world.inCell(reference, cell) ? 1.0 : 0.0;
         });
         interpreter.setHandler("IsInDangerousWater", [&world](CallContext& call) {
             return call.mReference != 0 && world.isActor(call.mReference) && world.inDangerousWater(call.mReference)
@@ -310,41 +286,45 @@ namespace FalloutScript
             const std::optional<std::uint32_t> type = world.baseRecordType(call.mReference);
             if (!type)
                 return 0.0;
-            return World::formTypeNumber(wanted) == World::formTypeNumber(World::signatureOfRecordType(*type))
-                    && World::formTypeNumber(wanted) >= 0
-                ? 1.0
-                : 0.0;
+            // strcmp (NV 0x5C4940): the case counts
+            const std::string signature = World::signatureOfRecordType(*type);
+            return wanted == signature && World::formTypeNumber(signature) >= 0 ? 1.0 : 0.0;
         });
-        // The executable asks the reference's own function (eval 0x5A45C0, "IsWaterActivator" in its log): the activators
-        // that have a water type
-        interpreter.setHandler("IsWaterObject", [&world](CallContext& call) {
-            return call.mReference != 0 && world.isWaterActivator(call.mReference) ? 1.0 : 0.0;
-        });
+        // Not about a reference: whether the object that is being activated is water (eval 0x5A45C0, the global
+        // 0x11CB6A4). An activator sets it only while it picks the idle of who activates it (0x4FCA38 to 0x4FCB0E), so
+        // it is 0 for every script
+        interpreter.setHandler("IsWaterObject", [](CallContext&) { return 0.0; });
         interpreter.setHandler("GetParentRef", [&world](CallContext& call) {
             return call.mReference == 0 ? 0.0 : static_cast<double>(world.enableParentOf(call.mReference));
         });
-        // The pose of a reference when it was loaded; positions in units, angles in degrees
-        interpreter.setHandler("GetStartingPos", [&state, &world](CallContext& call) {
+        // The pose of a reference when it was loaded; positions in units, angles in degrees (57.2957763671875 at
+        // 0x102F248). The getters vf 0x170 and 0x16C of a reference make its start from where it is when it has none
+        // (0x572B30, 0x572B00); those of an actor read its own fields (0x87D600, 0x8A8290), which are 0 until it has
+        // one
+        const auto startOf = [&state, &world](FormId reference) {
+            if (world.isActor(reference))
+                return state.starts().find(reference);
+            return state.starts().poseOf(
+                reference, world.recordedPose(reference), [&world, reference] { return world.currentPose(reference); });
+        };
+        interpreter.setHandler("GetStartingPos", [startOf](CallContext& call) {
             const int axis = axisOf(call, 0);
             if (call.mReference == 0 || axis < 0)
                 return 0.0;
-            const FormId reference = call.mReference;
-            const std::optional<World::Pose> pose = state.starts().poseOf(
-                reference, world.recordedPose(reference), [&world, reference] { return world.currentPose(reference); });
+            const std::optional<World::Pose> pose = startOf(call.mReference);
             return pose ? pose->mPosition[static_cast<std::size_t>(axis)] : 0.0;
         });
-        interpreter.setHandler("GetStartingAngle", [&state, &world](CallContext& call) {
+        interpreter.setHandler("GetStartingAngle", [startOf](CallContext& call) {
             const int axis = axisOf(call, 0);
             if (call.mReference == 0 || axis < 0)
                 return 0.0;
-            const FormId reference = call.mReference;
-            const std::optional<World::Pose> pose = state.starts().poseOf(
-                reference, world.recordedPose(reference), [&world, reference] { return world.currentPose(reference); });
+            const std::optional<World::Pose> pose = startOf(call.mReference);
             return pose ? World::degreesOf(pose->mAngle[static_cast<std::size_t>(axis)]) : 0.0;
         });
-        // The start of the executable's own SetAtStart is the pose the reference has now
+        // The start of the executable's own SetAtStart is the pose the reference has now (0x5C0BF0, vf 0x174). An actor
+        // keeps that in an extra its own getters never read (vf 0x174 is not overridden), so nothing changes for it.
         interpreter.setHandler("SetAtStart", [&state, &world](CallContext& call) {
-            if (call.mReference != 0)
+            if (call.mReference != 0 && !world.isActor(call.mReference))
                 if (const std::optional<World::Pose> now = world.currentPose(call.mReference))
                     state.starts().setToNow(call.mReference, *now);
             return 0.0;
@@ -369,10 +349,12 @@ namespace FalloutScript
                 world.setActorSize(call.mReference, World::actorSizeResult(argument(call, 0)));
             return 0.0;
         });
-        interpreter.setHandler("ModScale", [&placement](CallContext& call) {
+        interpreter.setHandler("ModScale", [&placement, &world](CallContext& call) {
             Placement where;
             if (call.mReference != 0 && placement.placement(call.mReference, where))
-                placement.setScale(call.mReference, World::modScaleResult(where.mScale, argument(call, 0)));
+                // The sum starts at the size it has with the height of its record (NV 0x567400, FO3 0x4E6D80)
+                placement.setScale(call.mReference,
+                    World::modScaleResult(where.mScale * world.heightFactor(call.mReference), argument(call, 0)));
             return 0.0;
         });
         interpreter.setHandler("SetRigidBodyMass", [&world](CallContext& call) {
@@ -436,9 +418,10 @@ namespace FalloutScript
             return 0.0;
         });
         interpreter.setHandler("IsTimePassing", [&world](CallContext&) { return world.timePasses() ? 1.0 : 0.0; });
-        // The multiplier of the time of the whole game: 1 when the script gives none
+        // The multiplier of the time of the whole game: 1 when the script gives none; with the second argument sounds
+        // keep their pitch (0x5D5560, 0x5D5610)
         interpreter.setHandler("SetGlobalTimeMultiplier", [&world](CallContext& call) {
-            world.setTimeMultiplier(call.mArguments.empty() ? 1.0 : argument(call, 0));
+            world.setTimeMultiplier(call.mArguments.empty() ? 1.0 : argument(call, 0), intArgument(call, 1) != 0);
             return 0.0;
         });
         interpreter.setHandler("RemapWaterType", [&state](CallContext& call) {
@@ -459,11 +442,17 @@ namespace FalloutScript
         // ---- The machine ---------------------------------------------------------------------------------------------
         interpreter.setHandler("IsWin32",
             [&world](CallContext&) { return World::isWin32(world.padConnected(), world.padDisabled()) ? 1.0 : 0.0; });
+        // NV 0x5A37B0 answers 0x709D40, which 0x5A3870 turns over for IsWin32
+        interpreter.setHandler("IsXBox",
+            [&world](CallContext&) { return World::isWin32(world.padConnected(), world.padDisabled()) ? 0.0 : 1.0; });
         interpreter.setHandler("ExitGame", [&world](CallContext&) {
             world.exitGame();
             return 0.0;
         });
-        interpreter.setHandler("GetDLCCount", [&world](CallContext&) { return static_cast<double>(world.dlcCount()); });
+        // GetDLCCount has no parameter list in the command table, so the parser fails (0x5ACCB9) and the exec gives 0
+        // and returns false (0x5DF970-0x5DF974): the count after it is never reached
+        // (the false return reaches the script with the exe's runner, ae6cc01816)
+        interpreter.setHandler("GetDLCCount", [](CallContext&) { return 0.0; });
         interpreter.setHandler("IsGoreDisabled", [&world](CallContext&) { return world.goreDisabled() ? 1.0 : 0.0; });
         interpreter.setHandler("GetPlayerControlsDisabled", [&world](CallContext& call) {
             // Seven flags, each 1 when the call leaves it out
@@ -594,10 +583,11 @@ namespace FalloutScript
 
         // ---- Odd corners ---------------------------------------------------------------------------------------------
         interpreter.setHandler("SetSecuritronExpression", [&state, &world](CallContext& call) {
-            const FormId reference = formArgument(call, 0) != 0 ? formArgument(call, 0) : call.mReference;
+            // NV 0x5CF680: the reference is the argument alone, and both words must be there (0x437F90)
+            const FormId reference = formArgument(call, 0);
             const std::string_view first = textOf(call, 1);
             const std::string_view second = textOf(call, 2);
-            if (reference == 0)
+            if (reference == 0 || first.empty() || second.empty())
                 return 0.0;
             state.setExpression(reference, first, second);
             world.showTexture(reference, World::securitronScreenShape(), World::securitronTexture(first, second));
@@ -637,15 +627,20 @@ namespace FalloutScript
                     world.addCardToPlayer(card);
             return 0.0;
         });
-        interpreter.setHandler("RedeemCode", [&state](CallContext& call) {
-            return state.redeemCode(textOf(call, 0)) ? 1.0 : 0.0;
+        // 0x5DD960 -> 0xA26090: the code's bit is added; true when it is one of the four
+        interpreter.setHandler("RedeemCode", [&world](CallContext& call) {
+            const std::uint32_t bit = World::codeBit(textOf(call, 0));
+            world.setRedeemedContent(world.redeemedContent() | bit);
+            return bit != 0 ? 1.0 : 0.0;
         });
-        interpreter.setHandler("IsCodeRedeemed", [&state](CallContext& call) {
-            return state.codeRedeemed(textOf(call, 0)) ? 1.0 : 0.0;
+        // 0x5DD870 -> 0xA26020
+        interpreter.setHandler("IsCodeRedeemed", [&world](CallContext& call) {
+            return (world.redeemedContent() & World::codeBit(textOf(call, 0))) != 0 ? 1.0 : 0.0;
         });
-        interpreter.setHandler("RevokeCode", [&state](CallContext& call) {
-            state.revokeCode(textOf(call, 0));
-            return 1.0;
+        // 0x5DDA00 -> 0xA26120: the bit is cleared; it writes no result
+        interpreter.setHandler("RevokeCode", [&world](CallContext& call) {
+            world.setRedeemedContent(world.redeemedContent() & ~World::codeBit(textOf(call, 0)));
+            return 0.0;
         });
 
         // ---- The commands that are a dummy in the executables ---------------------------------------------------------

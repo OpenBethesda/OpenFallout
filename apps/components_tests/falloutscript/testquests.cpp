@@ -267,6 +267,8 @@ namespace
         ASSERT_NE(state, nullptr);
         EXPECT_GT(state->mStagesDone.size(), 240u);
         EXPECT_LT(state->mStagesDone.size(), static_cast<std::size_t>(length));
+        // the stage that was refused left nothing behind
+        EXPECT_EQ(state->mStage, state->mStagesDone.back());
         EXPECT_THAT(setup.mHost.mLog, Not(IsEmpty()));
     }
 

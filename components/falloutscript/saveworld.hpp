@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "ragdollrules.hpp"
 #include "savestate.hpp"
 
 namespace FalloutScript
@@ -45,9 +46,10 @@ namespace FalloutScript
     void restoreTrigger(TriggerVolumes& triggers, FormId trigger, const SavedTrigger& saved);
 
     /// The section of the references (what scripts changed in the world and what it has not made yet) is written by the
-    /// host. Version 2 adds the count of a stack that a drop asked to put into the world; version 3 adds what is needed to
-    /// give such a stack back to the holder when no object can be made after a load.
-    constexpr std::uint32_t referencesSectionVersion = 3;
+    /// host. Version 2 adds the count of a stack that a drop asked to put into the world; version 3 adds what is needed
+    /// to give such a stack back to the holder when no object can be made after a load; version 4 adds the point of the
+    /// ring of PlaceAtMe that the object goes to and the angle that ring starts at.
+    constexpr std::uint32_t referencesSectionVersion = 4;
 
     /// What a request for an object keeps of the stack that a Drop or DropMe took out of the holder it is made next to: how
     /// worn the copies were and the mods in them, to give the stack back if the world makes no object. Not a drop (an
@@ -68,6 +70,12 @@ namespace FalloutScript
     constexpr std::uint32_t openStatesSectionVersion = 2;
     void writeOpenStates(OpenStates& states, SaveWriter& out);
     void readOpenStates(OpenStates& states, SaveReader& in, std::uint32_t version);
+
+    /// Where the bodies of the dead lie, by reference, each body in the order of the skeleton file
+    using BodyPoses = std::map<FormId, std::vector<Ragdoll::BodyPose>>;
+    constexpr std::uint32_t bodyPosesSectionVersion = 1;
+    void writeBodyPoses(const BodyPoses& poses, SaveWriter& out);
+    BodyPoses readBodyPoses(SaveReader& in, std::uint32_t version);
 }
 
 #endif

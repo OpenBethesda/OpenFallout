@@ -42,7 +42,7 @@ namespace
     class FakeActors : public FalloutScript::PackageWorld
     {
     public:
-        std::map<FormId, std::vector<FormId>> mPackages;
+        std::map<FormId, FormId> mPackages;
         std::vector<FormId> mEvaluated;
         std::vector<FormId> mReset;
         std::map<FormId, FormId> mCurrent;
@@ -54,12 +54,8 @@ namespace
         {
             mOrders.emplace_back(actor, order);
         }
-        void addScriptPackage(FormId actor, FormId package) override { mPackages[actor].push_back(package); }
-        void removeScriptPackage(FormId actor) override
-        {
-            if (std::vector<FormId>& packages = mPackages[actor]; !packages.empty())
-                packages.pop_back();
-        }
+        void addScriptPackage(FormId actor, FormId package) override { mPackages[actor] = package; }
+        void removeScriptPackage(FormId actor) override { mPackages.erase(actor); }
         void evaluatePackage(FormId actor) override { mEvaluated.push_back(actor); }
         void resetAI(FormId actor) override { mReset.push_back(actor); }
         FormId currentPackage(FormId actor) override
@@ -111,8 +107,7 @@ namespace
 
         setup.mObjects.trigger(guard, BlockType::OnActivate);
 
-        EXPECT_THAT(setup.mActors.mPackages,
-            UnorderedElementsAre(Pair(guard, ElementsAre(patrol)), Pair(otherGuard, ElementsAre(patrol))));
+        EXPECT_THAT(setup.mActors.mPackages, UnorderedElementsAre(Pair(guard, patrol), Pair(otherGuard, patrol)));
         EXPECT_THAT(setup.mActors.mEvaluated, ElementsAre(guard));
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
@@ -132,7 +127,7 @@ namespace
         EXPECT_THAT(setup.mHost.mLog, IsEmpty());
     }
 
-    TEST(FalloutScriptPackageCommandsTest, remove_script_package_takes_away_the_last_package_given)
+    TEST(FalloutScriptPackageCommandsTest, a_script_package_takes_the_place_of_another_and_none_comes_back)
     {
         Runner setup;
         ScriptBuilder builder;
@@ -146,10 +141,10 @@ namespace
         setup.mObjects.add(guard, scriptOfGuards);
 
         setup.mObjects.trigger(guard, BlockType::OnActivate);
-        EXPECT_THAT(setup.mActors.mPackages[guard], ElementsAre(patrol, rest));
+        EXPECT_THAT(setup.mActors.mPackages, ElementsAre(Pair(guard, rest)));
 
         setup.mObjects.trigger(guard, BlockType::OnLoad);
-        EXPECT_THAT(setup.mActors.mPackages[guard], ElementsAre(patrol));
+        EXPECT_THAT(setup.mActors.mPackages, IsEmpty());
     }
 
     TEST(FalloutScriptPackageCommandsTest, a_package_that_is_not_a_form_is_left_out)
@@ -198,7 +193,7 @@ namespace
         Runner run;
         const auto kind
             = [&run](FormId actor) { return run.mInterpreter.call(OpGetCurrentAIPackage, actor, true, {}); };
-        EXPECT_EQ(kind(guard), -1.0);
+        EXPECT_EQ(kind(guard), 0.0); // no package
         run.mActors.mTypes[guard] = 0;
         EXPECT_EQ(kind(guard), 0.0);
         run.mActors.mTypes[guard] = 5;
@@ -211,7 +206,7 @@ namespace
         EXPECT_EQ(kind(guard), 32.0);
         run.mActors.mTypes[guard] = 32;
         EXPECT_EQ(kind(guard), -1.0);
-        EXPECT_EQ(run.mInterpreter.call(OpGetCurrentAIPackage, 0, false, {}), -1.0);
+        EXPECT_EQ(run.mInterpreter.call(OpGetCurrentAIPackage, 0, false, {}), 0.0);
     }
 
     TEST(FalloutScriptPackageCommandsTest, a_character_offers_its_services_when_its_package_does)

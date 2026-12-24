@@ -15,12 +15,10 @@ namespace FalloutScript::Interaction
 
     int lockLevel(int level, bool leveled, int characterLevel, const Setting& setting)
     {
-        if (level >= keyOnlyLevel)
-            return keyOnlyLevel;
-        int result = level;
-        if (leveled)
-            result += static_cast<int>(get(setting, "fLeveledLockMult", 1.5)) * characterLevel;
-        return std::min(result, 99);
+        // 0x430A10: only a lock that follows the level stops at 99
+        if (!leveled)
+            return level;
+        return std::min(level + static_cast<int>(get(setting, "fLeveledLockMult", 1.5)) * characterLevel, 99);
     }
 
     LockClass lockClass(int level, const Setting& setting)

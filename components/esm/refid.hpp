@@ -140,10 +140,14 @@ namespace ESM
         std::string serializeText() const;
 
         template <class T>
-        const T* getIf() const
+        const T* getIf() const&
         {
             return std::get_if<T>(&mValue);
         }
+
+        // The pointer would outlive a temporary
+        template <class T>
+        const T* getIf() const&& = delete;
 
         template <class T>
         bool is() const

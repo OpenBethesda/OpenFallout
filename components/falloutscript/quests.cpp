@@ -78,17 +78,19 @@ namespace FalloutScript
         // repeats its stages (0x60F4B6-0x60F4CB); the call says it found the stage either way (0x5C71AC)
         const bool done = stageDone(id, index);
         const bool repeats = (quest->mRecord->mData.flags & ESM4::Quest::Flag_AllowRepeatStages) != 0;
-        if (!(quest->mCompleted || quest->mFailed) || repeats)
-            quest->mRunning = true;
-        quest->mStage = std::max(quest->mStage, index);
-        if (done && !repeats)
-            return true;
-        if (mNesting >= maxNesting)
+        // Our limit, not the games': refused before anything is written, or the quest would stand at a stage that never
+        // ran
+        if (mNesting >= maxNesting && (!done || repeats))
         {
             log("SetStage: the stage " + std::to_string(index) + " of the quest " + hex(id)
                 + " is too deep inside other stages, it is not run");
             return false;
         }
+        if (!(quest->mCompleted || quest->mFailed) || repeats)
+            quest->mRunning = true;
+        quest->mStage = std::max(quest->mStage, index);
+        if (done && !repeats)
+            return true;
 
         // Whatever ends the stage, the depth is given back
         struct Nesting

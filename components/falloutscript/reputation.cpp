@@ -295,10 +295,11 @@ namespace FalloutScript
                     call.mFailed = true;
                     return 0.0;
                 }
-                const Reputation::Bump bump = step ? (loss ? reputation.removeStep(form, side, intArgument(call, 2))
-                                                           : reputation.add(form, side, intArgument(call, 2)))
-                                                   : (loss ? reputation.removeExact(form, side, argument(call, 2))
-                                                           : reputation.addExact(form, side, argument(call, 2)));
+                Reputation::Bump bump = step ? (loss ? reputation.removeStep(form, side, intArgument(call, 2))
+                                                     : reputation.add(form, side, intArgument(call, 2)))
+                                             : (loss ? reputation.removeExact(form, side, argument(call, 2))
+                                                     : reputation.addExact(form, side, argument(call, 2)));
+                bump.mStep = step;
                 if (bump.mApplied && message)
                     message(bump);
                 return 0.0;

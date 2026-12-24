@@ -46,7 +46,7 @@ namespace FalloutScript
         if (state == OpenState::none || (open ? state <= OpenState::opening : state >= OpenState::closed))
             return false;
         rest(reference, open);
-        world.playGroup(reference, open ? openGroup : closeGroup, true);
+        world.playGroup(reference, open ? openGroup : closeGroup, std::nullopt);
         return true;
     }
 
@@ -282,12 +282,10 @@ namespace FalloutScript
     void addAnimationCommands(Interpreter& interpreter, OpenStates& states, AnimationWorld& world, Game game)
     {
         interpreter.setHandler("PlayGroup", [&world, game](CallContext& call) {
-            // The group is a number of the table of the executable. The flag that follows it starts the group over when
-            // it plays already (and the executable eases it in over a tenth of a second for each point of it, which
-            // this does not)
+            // The group is a number of the table of the executable; the flag that follows it eases it in
             const std::string_view group = animationGroupName(game, intArgument(call, 0));
             if (call.mReference != 0 && !group.empty())
-                world.playGroup(call.mReference, group, intArgument(call, 1) != 0);
+                world.playGroup(call.mReference, group, intArgument(call, 1));
             return 0.0;
         });
         interpreter.setHandler("IsAnimPlaying", [&world, game](CallContext& call) {

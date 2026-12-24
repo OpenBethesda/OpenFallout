@@ -59,6 +59,27 @@ namespace
         EXPECT_EQ(addon.mBodyTemplate.type, 1u);
     }
 
+    TEST(ESM4ArmorAddonTest, readsTheBipedSlotsOfFallout3AndNewVegas)
+    {
+        const ESM4::ArmorAddon addon
+            = load(subRecord("BMDT", std::string("\x19\x04\0\0\x20\0\0\0", 8)) + zString("EDID", "Helmet"));
+        EXPECT_EQ(addon.mBodyTemplate.bodyPart, 0x419u);
+        EXPECT_EQ(addon.mBodyTemplate.flags, 0x20);
+        EXPECT_EQ(addon.mEditorId, "Helmet");
+    }
+
+    // MOD2 is the model on the ground there, and the MODD and MOSD are the flags of the models on the body
+    TEST(ESM4ArmorAddonTest, readsTheModelsOfFallout3AndNewVegas)
+    {
+        const ESM4::ArmorAddon addon = load(subRecord("BMDT", std::string("\x10\0\0\0\0\0\0\0", 8))
+            + zString("MODL", "male.nif") + subRecord("MODD", std::string("\x01", 1)) + zString("MOD2", "ground.nif")
+            + zString("MOD3", "female.nif") + subRecord("MOSD", std::string("\x04", 1)));
+        EXPECT_EQ(addon.mModelMale.getOriginal(), "male.nif");
+        EXPECT_EQ(addon.mModelFemale.getOriginal(), "female.nif");
+        EXPECT_EQ(addon.mModelFlagsMale, 1);
+        EXPECT_EQ(addon.mModelFlagsFemale, 4);
+    }
+
     TEST(ESM4ArmorAddonTest, readsTheBodyTemplateOfSkyrimWithTheTypeOnlyWhenThereIsOne)
     {
         std::string parts;

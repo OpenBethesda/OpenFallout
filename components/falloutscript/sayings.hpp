@@ -15,6 +15,15 @@
 
 namespace FalloutScript
 {
+    /// The emotion of the line a character said last (NV the actor's +0x1A4 and +0x1A8, and the byte +0x86 of whether
+    /// the response asks for the animation of its emotion)
+    struct LineEmotion
+    {
+        std::uint32_t mType = 0;
+        std::int32_t mValue = 0;
+        bool mAnimation = false;
+    };
+
     /// A line said to the player outside of a conversation (Say, SayTo, a radio), one after the other for a character
     struct SaidLine
     {
@@ -40,6 +49,8 @@ namespace FalloutScript
         /// volume, and a song of it is left out when the radio is set to dialogue only
         bool mRadio = false;
         bool mSong = false;
+        /// The emotion of the response, which the one who says it keeps (GetDialogueEmotion)
+        LineEmotion mEmotion;
     };
 
     /// What a character says outside of a conversation: the lines, the one it is at, and how long that one has left

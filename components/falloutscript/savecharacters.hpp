@@ -24,20 +24,22 @@ namespace FalloutScript
 
     /// The items and factions that scripts gave or took, who is dead and who killed them, and the deaths and item
     /// changes that the game has not raised the events of yet. Version 2 keeps the weapon of each death that is
-    /// waiting, version 3 the dead counts and the characters whose factions a script changed.
-    constexpr std::uint32_t actorsSectionVersion = 3;
+    /// waiting, version 3 the dead counts and the characters whose factions a script changed, version 4 the list
+    /// of changes to what the base container lists, with its stacks, in place of the counts.
+    constexpr std::uint32_t actorsSectionVersion = 4;
     void writeActors(ActorState& state, SaveWriter& out);
     void readActors(ActorState& state, SaveReader& in, std::uint32_t version);
 
-    /// What each character holds in its hands and wears
-    constexpr std::uint32_t equipmentSectionVersion = 1;
+    /// What each character holds in its hands and wears. Version 2 keeps whether the player may wear power armor.
+    constexpr std::uint32_t equipmentSectionVersion = 2;
     void writeEquipment(Equipment& equipment, SaveWriter& out);
     void readEquipment(Equipment& equipment, SaveReader& in, std::uint32_t version);
 
     /// The condition of the items that characters carry, and of the weapon and the armor that are on: the copies that
     /// are below full health (read after the actors and the equipment, which it adds to; a save made before items wore
-    /// out has no such section, and all its items are at full health)
-    constexpr std::uint32_t itemWearSectionVersion = 1;
+    /// out has no such section, and all its items are at full health) Version 2 leaves the copies out, which are in the
+    /// list of changes of the actors.
+    constexpr std::uint32_t itemWearSectionVersion = 2;
     void writeItemWear(ActorState& state, Equipment& equipment, ReferenceState& references, SaveWriter& out);
     void readItemWear(
         ActorState& state, Equipment& equipment, ReferenceState& references, SaveReader& in, std::uint32_t version);

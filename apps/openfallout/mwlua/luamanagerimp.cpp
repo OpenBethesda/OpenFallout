@@ -24,6 +24,7 @@
 #include <components/esm4/loaddoor.hpp>
 #include <components/esm4/loadfurn.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadproj.hpp>
 #include <components/esm4/loadterm.hpp>
 
 #include <components/settings/values.hpp>
@@ -35,15 +36,18 @@
 #include <components/lua_ui/util.hpp>
 
 #include "../mwbase/environment.hpp"
+#include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwgui/menuscenes.hpp"
+#include "../mwmechanics/falloutpackages.hpp"
 
 #include "../mwscript/falloutscripts.hpp"
 
 #include "../mwrender/bonegroup.hpp"
 #include "../mwrender/postprocessor.hpp"
 
+#include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/datetimemanager.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -621,11 +625,20 @@ namespace OFLua
             {
                 if (!object.getCellRef().getTeleport())
                     scripts->activateDoor(object);
+                // A load door (the door handler of the scripts moves the player): the followers are told before the
+                // cell they are in is left
+                else if (actor == OFBase::Environment::get().getWorld()->getPlayerPtr() && actor.isInCell()
+                    && OFBase::Environment::get().getWorldModel()->findCell(object.getCellRef().getDestCell())
+                        != nullptr)
+                    OFBase::Environment::get().getMechanicsManager()->playerMoves(OFMechanics::PlayerMoveKind::Door);
             }
             // A container of Fallout, or a character that is dead, opens for the player to take things from
             else if (object.getType() == ESM4::Container::sRecordId || object.getType() == ESM4::Npc::sRecordId
                 || object.getType() == ESM4::Creature::sRecordId)
                 scripts->openContainer(object, actor);
+            // A placed grenade is disarmed, or picked up once it is
+            else if (object.getType() == ESM4::Projectile::sRecordId)
+                scripts->activatePlacedProjectile(object, actor);
             // An item of Fallout that an actor activates goes into its inventory
             else
                 scripts->pickUp(object, actor);

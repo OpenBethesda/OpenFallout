@@ -29,6 +29,9 @@ namespace FalloutScript::Explosives
         double experience = result.mDisarmExperience;
         read("iMineDisarmExperience", experience);
         result.mDisarmExperience = static_cast<int>(experience);
+        read("fMinesBlinkMax", result.mBlinkMax);
+        read("fMinesBlinkSlow", result.mBlinkSlow);
+        read("fMinesBlinkFast", result.mBlinkFast);
         return result;
     }
 
@@ -44,6 +47,13 @@ namespace FalloutScript::Explosives
         if ((kind.mAltTrigger && kind.mProximity > 0.0) || kind.mDetonates)
             return rules.mMineAgeMax;
         return rules.mGrenadeAgeMax;
+    }
+
+    double blinkInterval(const Rules& rules, double countdown)
+    {
+        if (countdown > rules.mBlinkMax)
+            return rules.mBlinkSlow;
+        return rules.mBlinkFast + (rules.mBlinkSlow - rules.mBlinkFast) * (countdown / rules.mBlinkMax);
     }
 
     bool triggers(const Rules& rules, std::uint32_t character, const Layer& layer)
@@ -73,6 +83,8 @@ namespace FalloutScript::Explosives
         copy.mId = mNext++;
         copy.mAge = 0;
         copy.mState = 0;
+        copy.mBlink = 0;
+        copy.mLightOn = true;
         // A mine waits to be set off; a charge with no proximity counts its record's timer down from the start
         copy.mTimer = copy.mKind.mProximity > 0.0 ? waiting : copy.mKind.mFuseTimer;
         mPlaced.push_back(copy);
@@ -86,6 +98,7 @@ namespace FalloutScript::Explosives
             if (isMine(laid.mKind) && laid.mKind.mCanBeDisabled && (laid.mState & stateDisabled) == 0)
             {
                 laid.mState |= stateDisabled;
+                laid.mLightOn = false;
                 ++count;
             }
         return count;
@@ -103,7 +116,7 @@ namespace FalloutScript::Explosives
         return count;
     }
 
-    Laid::Disarm Laid::disable(const Rules& rules, std::uint32_t id, bool silent, bool byPlayer, bool wouldTrigger)
+    Laid::Disarm Laid::disable(const Rules& rules, std::uint32_t id, bool silent, bool wouldTrigger)
     {
         Disarm result;
         for (Placed& laid : mPlaced)
@@ -113,10 +126,13 @@ namespace FalloutScript::Explosives
             if (!laid.mKind.mCanBeDisabled || (laid.mState & stateDisabled) != 0)
                 return result;
             laid.mState |= stateDisabled;
+            laid.mLightOn = false;
             result.mDisabled = true;
-            // The experience: a disarm that is not silent, by the player, of a mine that had not been set off or one that
-            // the disarming character would have set off
-            if (!silent && byPlayer && (laid.mTimer == waiting || wouldTrigger) && rules.mDisarmExperience > 0)
+            // A disarm that is not silent counts for a mine that was set off already, and for one that waits when the
+            // disarming character would set it off (the jump at 0x9C455F is taken when the countdown is not the
+            // maximum)
+            result.mCounted = !silent && (laid.mTimer != waiting || wouldTrigger);
+            if (result.mCounted && rules.mDisarmExperience > 0)
                 result.mExperience = rules.mDisarmExperience;
             return result;
         }
@@ -194,6 +210,18 @@ namespace FalloutScript::Explosives
                             explode = true;
                             cause = laid.mCause;
                         }
+                        else
+                        {
+                            // The lights blink, faster as the end comes near, and the countdown sound plays at each
+                            // blink (0x9C32AB to 0x9C33CB); the first blink is in the frame it was set off
+                            laid.mBlink -= seconds;
+                            if (laid.mBlink <= 0.0)
+                            {
+                                laid.mLightOn = !laid.mLightOn;
+                                laid.mBlink = blinkInterval(rules, laid.mTimer);
+                                events.push_back({ Event::Kind::Blink, laid.mId, laid.mCause, laid });
+                            }
+                        }
                     }
                 }
             }
@@ -214,6 +242,31 @@ namespace FalloutScript::Explosives
         return found == mPlaced.end() ? nullptr : &*found;
     }
 
+    const Placed* Laid::modelMade(std::uint32_t reference)
+    {
+        for (Placed& laid : mPlaced)
+            if (reference != 0 && laid.mReference == reference)
+            {
+                laid.mLightOn = (laid.mState & stateDisabled) == 0;
+                return &laid;
+            }
+        return nullptr;
+    }
+
+    void Laid::remove(std::uint32_t id)
+    {
+        std::erase_if(mPlaced, [id](const Placed& p) { return p.mId == id; });
+    }
+
+    const Placed* Laid::findReference(std::uint32_t reference) const
+    {
+        if (reference == 0)
+            return nullptr;
+        const auto found = std::find_if(
+            mPlaced.begin(), mPlaced.end(), [reference](const Placed& p) { return p.mReference == reference; });
+        return found == mPlaced.end() ? nullptr : &*found;
+    }
+
     void Laid::clear()
     {
         mPlaced.clear();
@@ -229,9 +282,13 @@ namespace FalloutScript::Explosives
     void writeExplosives(const Laid& laid, SaveWriter& out)
     {
         out.u32(laid.next());
-        out.count(laid.all().size());
+        const std::size_t count = static_cast<std::size_t>(
+            std::count_if(laid.all().begin(), laid.all().end(), [](const Placed& p) { return p.mReference == 0; }));
+        out.count(count);
         for (const Placed& p : laid.all())
         {
+            if (p.mReference != 0)
+                continue;
             out.u32(p.mId);
             out.form(p.mOwner);
             out.form(p.mProjectile);
@@ -251,12 +308,13 @@ namespace FalloutScript::Explosives
             out.u32(p.mCause);
             out.boolean(p.mNoDamage);
             out.form(p.mWeapon);
+            out.f64(p.mBlink);
         }
     }
 
     void readExplosives(Laid& laid, SaveReader& in, std::uint32_t version)
     {
-        // (version 1 has no flag for a blast that does no damage, versions 1 and 2 no weapon)
+        // (version 1 has no flag for a blast that does no damage, versions 1 and 2 no weapon, versions 1 to 3 no blink)
         if (version < 1 || version > explosivesSectionVersion)
             throw SaveError("explosives: unknown version");
         const std::uint32_t next = in.u32();
@@ -287,6 +345,9 @@ namespace FalloutScript::Explosives
             p.mNoDamage = version >= 2 && in.boolean();
             // (a weapon of a plugin that is no longer loaded is none)
             const std::optional<FormId> weapon = version >= 3 ? in.form() : std::nullopt;
+            p.mBlink = version >= 4 ? in.f64() : 0.0;
+            // (its model is made again and shows the lights of its state, 0x9B46C0 at 0x9BDEDA)
+            p.mLightOn = (p.mState & stateDisabled) == 0;
             // A projectile whose record is no longer loaded is dropped; the cell it lay in is only a guide
             if (!projectile)
                 continue;

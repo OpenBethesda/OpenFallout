@@ -83,8 +83,9 @@ namespace FalloutScript
 
     /// IsFacingUp (FalloutNV.exe 0x5A0710, Fallout3.exe 0x514DD0) and IsLeftUp (0x5A0800, 0x514E80): the spine bone
     /// ("Bip01 Spine", the node whose name the executable keeps at 0x11C61B4; the first is looked for by the name of
-    /// the process's own bone list, then "Bip01 Spine01") has the entry of its world rotation at +0x84 (row 2, column 1)
-    /// above 0 for IsFacingUp, and the one at +0x88 (row 2, column 2) above 0 for IsLeftUp. 0 when there is no bone.
+    /// the process's own bone list, then "Bip01 Spine01") has the entry of its world rotation at +0x84 (row 2, column
+    /// 1) above 0 for IsFacingUp, and the one at +0x88 (row 2, column 2) above 0 for IsLeftUp. 1 when there is no bone
+    /// (NaN, 0x5A078B).
     bool spineYAboveGround(float value);
 
     /// The number of the procedure that the stage of a package of the type is: the stage that is at or past the count is
@@ -120,6 +121,8 @@ namespace FalloutScript
         /// above 0). A host that finds no such bone gives NaN, which the commands answer with 1.
         float mSpineYUp = 0.f;
         float mSpineZUp = 0.f;
+        /// A group of isPowerActionGroup plays in its weapon slot (a power attack, Counter or stomp)
+        bool mPowerAction = false;
 
         bool operator==(const ActorActivity&) const = default;
     };
@@ -172,8 +175,10 @@ namespace FalloutScript
             Cannibal,
             Sandman,
         };
-        void setFeeding(Feeding kind, FormId actor, bool on);
+        void setFeeding(Feeding kind, FormId actor, bool on, FormId victim = 0);
         bool feeding(Feeding kind, FormId actor) const;
+        /// Ends it and tells the one it was done to, 0 for none
+        FormId finishFeeding(Feeding kind, FormId actor);
 
         /// What an actor does now; the last thing told stays until it is told again or forgotten. The movement and the
         /// animation are told by the animation of the actor, the package by its mind: each changes its own fields.
@@ -204,8 +209,8 @@ namespace FalloutScript
         mutable std::mutex mMutex;
         std::map<FormId, ActorOverride> mOverrides;
         std::map<FormId, ActorActivity> mActivity;
-        std::set<FormId> mCannibal;
-        std::set<FormId> mSandman;
+        std::map<FormId, FormId> mCannibal; // the actor and the one it is done to
+        std::map<FormId, FormId> mSandman;
         bool mNoAvoidance = false;
         std::vector<FormId> mDisableQueue;
     };
@@ -247,9 +252,9 @@ namespace FalloutScript
         virtual bool isTeammate(FormId actor) = 0;
         /// The actor's furniture marker (GetFurnitureMarkerID: slot 0x4C4 of the process), 0 when it is on none
         virtual int furnitureMarker(FormId /*actor*/) { return 0; }
-        /// The reference whose last target GetOwnerLastTarget tells: the actor itself, and for an item the actor that
-        /// holds it
-        virtual FormId ownerOf(FormId reference) { return reference; }
+        /// The reference whose last target GetOwnerLastTarget tells: for an item the actor that holds it (the
+        /// containing object of NV 0x5DEAA0), 0 for anything else
+        virtual FormId ownerOf(FormId /*reference*/) { return 0; }
 
         /// The current and the permanent value of the actor's fatigue (ActorValue 22), for GetFatiguePercentage
         virtual bool fatigue(FormId /*actor*/, double& /*current*/, double& /*permanent*/) { return false; }

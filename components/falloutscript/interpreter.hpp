@@ -35,6 +35,8 @@ namespace FalloutScript
         const Script& script() const { return *mScript; }
         FormId owner() const { return mOwner; }
         bool forQuest() const { return mForQuest; }
+        /// The script goes on for another object, with its variables (an item that is dropped or picked up)
+        void setOwner(FormId owner) { mOwner = owner; }
 
         /// The value of a variable by its 1-based index, 0 for one the script does not have
         double variable(std::uint32_t index) const;
@@ -119,6 +121,9 @@ namespace FalloutScript
         {
             Status mStatus = Status::Done;
             std::size_t mStatements = 0;
+            /// Whether it ran one of the commands that change the world under the lists the scripts are run from
+            /// ([runner+0xA1], NV 0x5E2304)
+            bool mStirred = false;
         };
 
         /// How many scripts may be running inside each other (a result script that sets a quest stage whose result

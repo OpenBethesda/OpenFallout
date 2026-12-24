@@ -22,6 +22,10 @@ namespace OFPhysics
 
         btScalar addSingleResult(btCollisionWorld::LocalConvexResult& convexResult, bool normalInWorldSpace) override;
 
+        /// The triangle of a mesh that was hit; a part of -1 is a convex shape
+        int mShapePart = -1;
+        int mTriangle = -1;
+
     protected:
         const btCollisionObject* mMe;
         const btVector3 mMotion;

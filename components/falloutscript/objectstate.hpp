@@ -1,6 +1,7 @@
 #ifndef OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_OBJECTSTATE_H
 #define OPENFALLOUT_COMPONENTS_FALLOUTSCRIPT_OBJECTSTATE_H
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -53,6 +54,10 @@ namespace FalloutScript
     public:
         explicit ObjectState(ObjectStateRecords& records);
 
+        /// Who is told of each reference whose state this changes, as it changes (the changes map of a save, 0x8457B0).
+        /// It is called with the state locked, so it must not ask the state. Set before scripts run.
+        void setChangeListener(std::function<void(FormId)> listener) { mChangeListener = std::move(listener); }
+
         /// Forgets everything, as for a new game
         void clear();
 
@@ -93,6 +98,7 @@ namespace FalloutScript
     private:
         ObjectStateRecords& mRecords;
         std::mutex mMutex;
+        std::function<void(FormId)> mChangeListener;
         std::map<FormId, FormId> mOwners;
         std::map<FormId, FormId> mCellOwners;
         std::map<FormId, bool> mCellPublic;

@@ -78,11 +78,10 @@ namespace FalloutScript
                 world.setDisabled(call.mReference, true);
             return 0.0;
         });
-        // A reference that a script marks for deletion is gone for the game: nothing here deletes a reference, so it
-        // is disabled
+        // 0x5D8E20: the host deletes it (ObjectWorld::markForDelete); it is not disabled
         interpreter.setHandler("MarkForDelete", [&world](CallContext& call) {
             if (call.mReference != 0)
-                world.setDisabled(call.mReference, true);
+                world.markForDelete(call.mReference);
             return 0.0;
         });
         interpreter.setHandler("GetDisabled", [&world](CallContext& call) {
@@ -121,16 +120,15 @@ namespace FalloutScript
             return call.mReference != 0 ? static_cast<double>(world.linkedRef(call.mReference, formArgument(call, 0)))
                                         : 0.0;
         });
-        // The games make the objects at once, as many as asked; none for a count of 0 or less (0x5C5087)
+        // NV 0x5C4A70 reads the count, the distance and the direction as integers (the defaults 1, 0, 0); the placer
+        // 0x5C4B30 decides what a count below 1 makes (nothing, but a leveled list takes it as 16 bits)
         interpreter.setHandler("PlaceAtMe", [&world](CallContext& call) {
             const FormId base = formArgument(call, 0);
-            const int count = call.mArguments.size() > 1 ? intArgument(call, 1) : 1;
-            if (call.mReference == 0 || base == 0 || count <= 0)
+            if (call.mReference == 0 || base == 0)
                 return 0.0;
-            // The distance is a whole number (0x5C4AC5); the result is what the placing gives
-            const int distance = intArgument(call, 2);
-            const int direction = intArgument(call, 3);
-            return static_cast<double>(world.placeAtMe(call.mReference, base, count, distance, direction));
+            const int count = call.mArguments.size() > 1 ? intArgument(call, 1) : 1;
+            return static_cast<double>(
+                world.placeAtMe(call.mReference, base, count, intArgument(call, 2), intArgument(call, 3)));
         });
         interpreter.setHandler("GetSelf", [&objects](CallContext& call) {
             const FormId owner = call.mInstance.owner();

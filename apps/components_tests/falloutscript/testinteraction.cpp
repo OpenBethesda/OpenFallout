@@ -30,7 +30,9 @@ namespace
 
     TEST(FalloutScriptInteractionTest, a_lock_that_only_its_key_opens_stays_that_way)
     {
-        EXPECT_EQ(lockLevel(keyOnlyLevel, true, 20, defaults), keyOnlyLevel);
+        EXPECT_EQ(lockLevel(keyOnlyLevel, false, 20, defaults), keyOnlyLevel);
+        // (0x430A10 stops every lock that follows the level at 99, this one too)
+        EXPECT_EQ(lockLevel(keyOnlyLevel, true, 20, defaults), 99);
         EXPECT_EQ(lockClass(keyOnlyLevel, defaults), LockClass::Impossible);
     }
 

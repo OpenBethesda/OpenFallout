@@ -100,4 +100,14 @@ namespace FalloutScript
         return group.size() > name.size() + 1 && group[name.size()] == '_'
             && equalIgnoringCase(group.substr(0, name.size()), name);
     }
+
+    bool isPowerActionGroup(std::string_view group)
+    {
+        // The entries of 0x11977D8 whose +0xC is 6 and +8 is 4
+        constexpr std::string_view powerActions[] = { "AttackPower", "AttackForwardPower", "AttackBackPower",
+            "AttackLeftPower", "AttackRightPower", "AttackCustom1Power", "AttackCustom2Power", "AttackCustom3Power",
+            "AttackCustom4Power", "AttackCustom5Power", "Counter", "stomp" };
+        return std::any_of(std::begin(powerActions), std::end(powerActions),
+            [&](std::string_view name) { return equalIgnoringCase(group, name) || isGroupVariant(group, name); });
+    }
 }

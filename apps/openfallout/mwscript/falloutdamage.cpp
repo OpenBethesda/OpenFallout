@@ -1,6 +1,8 @@
 #include "falloutdestruction.hpp"
 #include "falloutscripts.hpp"
 
+#include "falloutlaw.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -179,35 +181,6 @@ namespace OFScript
                              << " (the state is kept, the body is not changed)";
     }
 
-    namespace
-    {
-        /// The flag 0x80000000 of the base data (0x47C7F0), which a template can give
-        bool isInvulnerable(const OFWorld::ESMStore& store, FalloutScript::FormId actor, ESM::FormId base)
-        {
-            const std::uint32_t seed = OFClass::ESM4Impl::actorSeed(ESM::FormId::fromUint32(actor), base);
-            const ESM4::SpawnRoll roll
-                = ESM4::spawnRollOf(ESM::FormId::fromUint32(actor), OFClass::ESM4Impl::sDefaultLevel);
-            std::uint32_t flags = 0;
-            if (const ESM4::Npc* npc = store.get<ESM4::Npc>().search(base))
-            {
-                const OFClass::StoreWornArmorSource source(store);
-                const ESM4::Npc* owner
-                    = ESM4::templateOwner(ESM4::templateChain(source, *npc, roll.mLevel, seed, nullptr, roll.mLevelMod),
-                        ESM4::Npc::Template_UseBaseData);
-                flags = (owner != nullptr ? owner : npc)->mBaseConfig.fo3.flags;
-            }
-            else if (const ESM4::Creature* creature = store.get<ESM4::Creature>().search(base))
-            {
-                const OFClass::StoreCreatureSource source(store);
-                const ESM4::Creature* owner = ESM4::creatureTemplateOwner(
-                    ESM4::creatureTemplateChain(source, *creature, roll.mLevel, seed, roll.mLevelMod),
-                    ESM4::Creature::Template_UseBaseData);
-                flags = (owner != nullptr ? owner : creature)->mBaseConfig.fo3.flags;
-            }
-            return (flags & ESM4::Creature::FO3_Invulnerable) != 0;
-        }
-    }
-
     void FalloutScripts::setUpDamage()
     {
         FalloutScript::addDestructionCommands(mInterpreter, mDestruction);
@@ -222,11 +195,7 @@ namespace OFScript
         if (FalloutScript::Handler kill = mInterpreter.handlerOf("KillActor"))
             mInterpreter.setHandler("KillActor", [this, kill](FalloutScript::CallContext& call) {
                 ESM::FormId base;
-                FalloutScript::ActorTraits traits;
-                if (call.mReference != 0
-                    && ((baseOf(call.mReference, base) && isInvulnerable(mStore, call.mReference, base))
-                        || mObjectState.ghost(call.mReference)
-                        || (traitsOf(call.mReference, traits) && !traits.mCreature && traits.mChild)))
+                if (call.mReference != 0 && guardedFromKill(call.mReference))
                     return 0.0;
                 if (isNewVegas() && call.mReference != 0 && isActor(call.mReference) && mPlayer != 0
                     && FalloutScript::formArgument(call, 0) == mPlayer && baseOf(call.mReference, base))
@@ -417,6 +386,13 @@ namespace OFScript
             }
             runOnMainThread([this, actor = call.mReference, pile] {
                 const FalloutScript::FormId made = placeAtMe(actor, pile, 1, 0, 0);
+                // 0x5DBDA4: the pile is linked to the character (extra 0x89), which an activation of the pile passes
+                // on to (0x5731B4)
+                if (made != 0)
+                {
+                    const std::lock_guard lock(mAshPileMutex);
+                    mAshPiles[made] = actor;
+                }
                 Log(Debug::Info) << "AttachAshPile: " << FalloutScript::hex(made) << " (the form "
                                  << FalloutScript::hex(pile) << ") is put at " << FalloutScript::hex(actor);
             });
@@ -435,26 +411,41 @@ namespace OFScript
                 setDisabled(actor, true);
         mDestruction.update(frametime);
         mKnocks.advance(frametime);
-        // A teammate that lost health says how bad it is (0x898650). The other calls are made where they happen
-        if (!isNewVegas())
+        // The end of the player's two packages (0x904DA0, 0x904F50): the corpse is marked as eaten (0x8A80C0), the
+        // sleeper dies, by the player's hand only when someone notices the player (0x973710). The animations before
+        // that are picked from the tree of idles by their conditions, which is not done yet.
+        using Feeding = FalloutScript::ActorStatus::Feeding;
+        if (const FalloutScript::FormId corpse = mActorStatus.finishFeeding(Feeding::Cannibal, mPlayer); corpse != 0)
+            mWorldState.setEaten(corpse, true);
+        if (const FalloutScript::FormId sleeper = mActorStatus.finishFeeding(Feeding::Sandman, mPlayer); sleeper != 0)
+            mActors.kill(sleeper, mLaw->playerNoticed() ? mPlayer : 0);
+        // A teammate that lost health says how bad it is (0x898650)
+        if (isNewVegas())
+            for (const FalloutScript::FormId actor : mObjectState.teammates())
+                if (const auto kind = mActorStatus.barks().healthCall(actor,
+                        mActorValues.current(actor, FalloutScript::ActorValue::health),
+                        mActorValues.permanent(actor, FalloutScript::ActorValue::health)))
+                    callOut(actor, *kind);
+    }
+
+    void FalloutScripts::callOut(FalloutScript::FormId actor, FalloutScript::TeammateBarks::Kind kind)
+    {
+        // FalloutNV.exe 0x8D5CB0, for a teammate ([actor+0x18D], 0x566950); Fallout 3 has none
+        const std::vector<FalloutScript::FormId> teammates = mObjectState.teammates();
+        if (!isNewVegas() || mActors.isDead(actor)
+            || std::find(teammates.begin(), teammates.end(), actor) == teammates.end())
             return;
         const std::int64_t now
             = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
                   .count();
-        FalloutScript::TeammateBarks& barks = mActorStatus.barks();
-        for (const FalloutScript::FormId actor : mObjectState.teammates())
-        {
-            const auto kind = barks.healthCall(actor, mActorValues.current(actor, FalloutScript::ActorValue::health),
-                mActorValues.permanent(actor, FalloutScript::ActorValue::health));
-            if (!kind || mActors.isDead(actor) || !barks.call(actor, *kind, now))
-                continue;
-            const FalloutScript::FormId topic = [&] {
-                const std::lock_guard lock(mDialogueMutex);
-                return mDialogue.findTopic(std::string(FalloutScript::TeammateBarks::rule(*kind).mTopic));
-            }();
-            if (topic != 0)
-                sayTopic(actor, topic, mPlayer);
-        }
+        if (!mActorStatus.barks().call(actor, kind, now))
+            return;
+        const FalloutScript::FormId topic = [&] {
+            const std::lock_guard lock(mDialogueMutex);
+            return mDialogue.findTopic(std::string(FalloutScript::TeammateBarks::rule(kind).mTopic));
+        }();
+        if (topic != 0)
+            sayTopic(actor, topic, mPlayer);
     }
 
     void FalloutScripts::noteDeathTime(FalloutScript::FormId actor)
@@ -734,15 +725,7 @@ namespace OFScript
         // The executables walk section 0 of the process lists (0x11E0E84) with no player test and kill each as Kill
         // does (0x89D900); no path puts the player there (readers G37 to G57), the lists decide
         std::vector<FalloutScript::FormId> actors;
-        if (!highProcessActors(actors))
-        {
-            // shortcut: until the host gives the lists (#290's ProcessLists), the enabled characters and creatures of
-            // the loaded cells but the player stand for section 0
-            for (const auto& [reference, ptr] : mReferences)
-                if (reference != mPlayer && isActorRecord(ptr) && ptr.isInCell() && !leftLoadedCells(reference)
-                    && ptr.getRefData().isEnabled() && !ptr.mRef->isDeleted())
-                    actors.push_back(reference);
-        }
+        highProcessActors(actors);
         int killed = 0;
         int dead = 0;
         for (const FalloutScript::FormId reference : actors)

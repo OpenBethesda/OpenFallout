@@ -15,7 +15,7 @@ namespace Nif
         NiTimeControllerPtr mController;
         NiBlendInterpolatorPtr mBlendInterpolator;
         uint16_t mBlendIndex;
-        uint8_t mPriority;
+        uint8_t mPriority = 0;
         NiStringPalettePtr mStringPalette;
         uint32_t mNodeNameOffset;
         uint32_t mPropertyTypeOffset;

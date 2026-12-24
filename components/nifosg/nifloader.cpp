@@ -411,10 +411,25 @@ namespace NifOsg
             }
 
             if (!seq.mTextKeys.empty() && seq.mTextKeys->mRecordType == Nif::RC_NiTextKeyExtraData)
-                extractTextKeys(static_cast<const Nif::NiTextKeyExtraData*>(seq.mTextKeys.getPtr()), target.mTextKeys);
+            {
+                const auto* textKeys = static_cast<const Nif::NiTextKeyExtraData*>(seq.mTextKeys.getPtr());
+                SceneUtil::TextKeyMap own;
+                extractTextKeys(textKeys, own);
+                // A special idle of the Fallout games names the part of it that repeats (FalloutNV.exe 0x1199A50)
+                for (const auto& [time, text] : own)
+                {
+                    if (text.starts_with("startloop"))
+                        target.mTextKeys.emplace(time, name + ": loop start");
+                    else if (text.starts_with("endloop"))
+                        target.mTextKeys.emplace(time, name + ": loop stop");
+                }
+                extractTextKeys(textKeys, target.mTextKeys);
+            }
 
             for (const Nif::ControlledBlock& block : seq.mControlledBlocks)
             {
+                if (!block.mNodeName.empty())
+                    target.mPriorities.emplace(Misc::StringUtils::lowerCase(block.mNodeName), block.mPriority);
                 if (block.mInterpolator.empty() || block.mNodeName.empty())
                     continue;
 

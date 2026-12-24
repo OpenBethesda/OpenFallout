@@ -247,6 +247,9 @@ namespace FalloutScript
         /// StopCombatAlarmOnActor (0x972840): forgets the crimes that the character is the victim of or a witness to,
         /// and clears the player-enemy flags that no crime that is left holds. The factions that were cleared are given.
         std::vector<FormId> stopAlarm(FormId actor);
+        /// ResurrectActor (0x89F82E -> 0x41CF30): the character's own list of crimes goes (extra 0x35), and it is no
+        /// witness of any (0x9EBA00). The crimes stay
+        void dropCrimeList(FormId actor);
         /// GetActorCrimePlayerEnemy (0x5A4930): 1 when the list of crimes that the character holds is not empty and 0 for
         /// anyone else (a faction's flag has no part in it). The crimes that the character is the victim of or a witness
         /// to are those (that a witness is put in the list was not read, the victim's entry was: 0x8C05C8 and 0x972134).
@@ -423,6 +426,8 @@ namespace FalloutScript
             std::int64_t mValue = 0;
             std::vector<FormId> mWitnesses;
             std::vector<FormId> mFactions;
+            /// The victim has the crime in its own list (extra 0x35)
+            bool mVictimLists = true;
             /// The clock when the crime was made
             double mTime = 0;
         };
@@ -445,6 +450,7 @@ namespace FalloutScript
         void factionCrime(const std::vector<FormId>& victimFactions, bool major, bool infamy, const LawSettings& settings,
             Outcome& outcome);
         void addWitness(std::size_t crime, FormId actor);
+        static bool listedBy(const Crime& crime, FormId actor);
         /// The warnings and the attack of a theft or a pickpocket that the victim noticed
         void ladder(CrimeKind kind, FormId victim, bool warnOnly, int day, Outcome& outcome);
         /// Whether any of the factions tracks crime
@@ -479,8 +485,9 @@ namespace FalloutScript
         FormId mLineVictim = 0;
     };
 
-    /// The section of a saved game that holds the law (version 2 adds the characters that an alarm turned on the player)
-    constexpr std::uint32_t lawSectionVersion = 2;
+    /// The section of a saved game that holds the law (version 2 adds the characters that an alarm turned on the
+    /// player, version 3 whether the victim of a crime still lists it)
+    constexpr std::uint32_t lawSectionVersion = 3;
     void writeLaw(Law& law, SaveWriter& out);
     void readLaw(Law& law, SaveReader& in, std::uint32_t version);
 
@@ -510,6 +517,10 @@ namespace FalloutScript
         virtual bool alarmed(FormId actor) = 0;
         /// Whether anyone that is not fighting the character has it in plain sight (0x973460, IsActorDetected)
         virtual bool detected(FormId actor) = 0;
+        /// Whether the character's current package is a Guard package (type 14). GetTrespassWarningLevel then gives the
+        /// Guard's count of warnings ([GuardActorPackageData+0xC], 0x5A1770), which is 0 until the Guard's first
+        /// warning (its detection-driven warnings come with #293).
+        virtual bool onGuardPackage(FormId /*actor*/) { return false; }
         /// The rank in the faction that the base record of the character lists, -1 when it lists none: 0x47D680 walks
         /// the factions of the base form (+0x30), not the changes that scripts made to the reference (extra data 0x5E)
         virtual int recordFactionRank(FormId actor, FormId faction) = 0;
@@ -527,6 +538,8 @@ namespace FalloutScript
         virtual std::vector<Witness> responders(FormId caller, FormId subject) = 0;
         /// The characters that can have seen what was done to the victim
         virtual std::vector<Witness> watchers(FormId victim) = 0;
+        /// The member of the faction for which an alarm about the player is raised (0x5DA36E, 0x970B30), 0 for none
+        virtual FormId memberThatSeesThePlayer(FormId /*faction*/) { return 0; }
         /// Carries out what the rule decided: the lines, the fights, the reputations, the karma
         virtual void carryOut(const Outcome& outcome, FormId victim) = 0;
     };

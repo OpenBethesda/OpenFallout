@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "arguments.hpp"
+#include "itemcopy.hpp"
 
 namespace FalloutScript
 {
@@ -36,7 +37,8 @@ namespace FalloutScript
     void ReferenceState::setCondition(FormId reference, int condition, int mods)
     {
         const std::lock_guard lock(mMutex);
-        const int key = std::clamp(condition, 0, 1000) | (std::clamp(mods, 0, 7) << 10);
+        const int key = (condition == mendedCondition ? condition : std::clamp(condition, 0, 1000))
+            | (std::clamp(mods, 0, 7) << 10);
         if (key == 1000)
             mConditions.erase(reference);
         else

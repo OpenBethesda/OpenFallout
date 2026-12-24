@@ -72,9 +72,10 @@ namespace OFRender
     std::size_t tintHair(osg::Node& part, const osg::Vec3f& colour);
 
     /// Keeps one of the two shapes that the nif of a hair holds, "Hat" for a head with a hat on it and "NoHat"
-    /// for a bare one, and takes the other out of this part. A hair that has only one of them keeps it. Returns how
-    /// many shapes it took out.
-    std::size_t chooseHairShape(osg::Node& part, bool hat);
+    /// for a bare one, and takes the other out of this part. A hair that has only one of them keeps it, unless
+    /// something covers the hair (`covered`) and it has no shape for under a hat: then none of it shows (NV 0x606470:
+    /// the hat slot is only asked about when there is a "Hat" hair). Returns how many shapes it took out.
+    std::size_t chooseHairShape(osg::Node& part, bool hat, bool covered = false);
 
     /// The name of the node of the skeleton that a model asks to be attached to: the games put the hair, eyes, mouth
     /// and beard of a character, and the hats, on the bone "Bip01 Head" by the extra data "Prn" of the file, since

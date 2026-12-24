@@ -134,9 +134,8 @@ namespace FalloutScript
                 return 0.0;
             });
 
-        // The questions the games answer the same for every character: this is not a console, and nobody here is a
-        // vampire (the games keep that for the vampires of Fallout 3, which no record of the intros makes)
-        interpreter.setHandler("IsXBox", [](CallContext&) { return 0.0; });
+        // The questions the games answer the same for every character: this is not a PS3, and nobody here is a vampire
+        // (the games keep that for the vampires of Fallout 3, which no record of the intros makes)
         interpreter.setHandler("IsPS3", [](CallContext&) { return 0.0; });
         interpreter.setHandler("GetVampire", [](CallContext&) { return 0.0; });
     }

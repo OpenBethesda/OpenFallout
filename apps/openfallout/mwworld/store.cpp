@@ -12,6 +12,7 @@
 #include <components/esm4/loadaloc.hpp>
 #include <components/esm4/loadaspc.hpp>
 #include <components/esm4/loadclas.hpp>
+#include <components/esm4/loadcobj.hpp>
 #include <components/esm4/loaddehy.hpp>
 #include <components/esm4/loadeczn.hpp>
 #include <components/esm4/loadhung.hpp>
@@ -1095,6 +1096,19 @@ namespace OFWorld
     // ESM4 Land
     //=========================================================================
     // Needed to avoid include of ESM4::Land in header
+    void Store<ESM4::Navigation>::insertStatic(const ESM4::Navigation& navigation)
+    {
+        for (const ESM4::Navigation::FalloutInfo& info : navigation.mFalloutInfo)
+            if (mInfos.insert_or_assign(info.mNavMesh, info).second)
+                mOrder.push_back(info.mNavMesh);
+    }
+
+    const ESM4::Navigation::FalloutInfo* Store<ESM4::Navigation>::search(ESM::FormId navMesh) const
+    {
+        const auto it = mInfos.find(navMesh);
+        return it == mInfos.end() ? nullptr : &it->second;
+    }
+
     Store<ESM4::Land>::Store() {}
 
     void Store<ESM4::Land>::updateLandPositions(const Store<ESM4::Cell>& cells)
@@ -1186,6 +1200,8 @@ template class OFWorld::TypedDynamicStore<ESM4::Cell>;
 template class OFWorld::TypedDynamicStore<ESM4::Climate>;
 template class OFWorld::TypedDynamicStore<ESM4::GlobalVariable>;
 template class OFWorld::TypedDynamicStore<ESM4::Clothing>;
+template class OFWorld::TypedDynamicStore<ESM4::ConstructibleObject>;
+template class OFWorld::TypedDynamicStore<ESM4::CombatStyle>;
 template class OFWorld::TypedDynamicStore<ESM4::Container>;
 template class OFWorld::TypedDynamicStore<ESM4::Creature>;
 template class OFWorld::TypedDynamicStore<ESM4::DefaultObj>;
@@ -1226,6 +1242,7 @@ template class OFWorld::TypedDynamicStore<ESM4::Message>;
 template class OFWorld::TypedDynamicStore<ESM4::MiscItem>;
 template class OFWorld::TypedDynamicStore<ESM4::MovableStatic>;
 template class OFWorld::TypedDynamicStore<ESM4::Music>;
+template class OFWorld::TypedDynamicStore<ESM4::NavMesh>;
 template class OFWorld::TypedDynamicStore<ESM4::Note>;
 template class OFWorld::TypedDynamicStore<ESM4::Npc>;
 template class OFWorld::TypedDynamicStore<ESM4::Outfit>;
@@ -1254,6 +1271,7 @@ template class OFWorld::TypedDynamicStore<ESM4::TextureSet>;
 template class OFWorld::TypedDynamicStore<ESM4::Tree>;
 template class OFWorld::TypedDynamicStore<ESM4::VoiceType>;
 template class OFWorld::TypedDynamicStore<ESM4::Water>;
+template class OFWorld::TypedDynamicStore<ESM4::PlaceableWater>;
 template class OFWorld::TypedDynamicStore<ESM4::Weapon>;
 template class OFWorld::TypedDynamicStore<ESM4::Weather>;
 template class OFWorld::TypedDynamicStore<ESM4::World>;

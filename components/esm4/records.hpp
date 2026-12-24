@@ -27,6 +27,7 @@
 #include <components/esm4/loadclmt.hpp>
 #include <components/esm4/loadclot.hpp>
 #include <components/esm4/loadcmny.hpp>
+#include <components/esm4/loadcobj.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcpth.hpp>
 #include <components/esm4/loadcrea.hpp>

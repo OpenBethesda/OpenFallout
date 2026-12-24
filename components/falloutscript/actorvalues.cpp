@@ -207,6 +207,8 @@ namespace FalloutScript
             return;
         const std::lock_guard lock(mMutex);
         mEntries[{ actor, value }].mBase = bounded(amount);
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     bool ActorValues::hasBase(FormId actor, int value) const
@@ -222,6 +224,8 @@ namespace FalloutScript
         const auto found = mEntries.find({ actor, value });
         if (found != mEntries.end())
             found->second.mBase.reset();
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::addBase(FormId actor, int value, double amount, double minimum)
@@ -231,6 +235,8 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Entry& entry = mEntries[{ actor, value }];
         entry.mBase = bounded(std::max(baseOf(actor, entry, value) + bounded(amount), minimum));
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::modify(FormId actor, int value, double amount)
@@ -240,6 +246,8 @@ namespace FalloutScript
         const std::lock_guard lock(mMutex);
         Entry& entry = mEntries[{ actor, value }];
         entry.mModifier = bounded(entry.mModifier + bounded(amount));
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::setCurrent(FormId actor, int value, double amount)
@@ -250,13 +258,25 @@ namespace FalloutScript
         Entry& entry = mEntries[{ actor, value }];
         // The base stays: the permanent modifier moves by what the current value is short of the amount
         entry.mModifier = bounded(bounded(amount) - baseOf(actor, entry, value) + entry.mDamage);
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::damage(FormId actor, int value, double amount)
     {
         if (actor == 0 || !isValid(value))
             return;
+        // NV 0x8811E0 to 0x881243: damage to the fatigue stops at the floor, and does nothing to fatigue at it or below
+        const std::optional<double> floor
+            = value == ActorValue::fatigue && amount > 0 && mRecords != nullptr ? mRecords->minFatigue() : std::nullopt;
         const std::lock_guard lock(mMutex);
+        if (floor)
+        {
+            const double current = currentOf(actor, value);
+            if (current <= *floor)
+                return;
+            amount = std::min(amount, current - *floor);
+        }
         Entry& entry = mEntries[{ actor, value }];
         // Damage is never below nothing: a negative amount takes damage back, up to what there is. The values that grow
         // with damage keep it the other way round (FalloutNV.exe 0x92CF88: mode 1 of 0x937810, a sum of at least 0
@@ -273,6 +293,8 @@ namespace FalloutScript
                 amount = left;
             entry.mDamage = std::max(bounded(entry.mDamage + bounded(amount)), 0.0);
         }
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::restore(FormId actor, int value, double amount)
@@ -290,6 +312,8 @@ namespace FalloutScript
             entry.mDamage = amount > 0 ? std::min(entry.mDamage + bounded(amount), 0.0) : entry.mDamage;
         else
             entry.mDamage = std::max(entry.mDamage - bounded(amount), 0.0);
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     void ActorValues::heal(FormId actor, int value)
@@ -306,6 +330,8 @@ namespace FalloutScript
         // back to the base
         if (baseOf(actor, entry, value) + entry.mModifier <= 0)
             entry.mModifier = 0;
+        if (mChangeListener)
+            mChangeListener(actor);
     }
 
     double ActorValues::initial(FormId actor, int value) const
@@ -458,18 +484,6 @@ namespace FalloutScript
             // (0x881139-0x881166)
             if (value == ActorValue::fatigue && amount > 0 && !values.takesFatigueLoss(call.mReference))
                 return 0.0;
-            if (value == ActorValue::fatigue && amount > 0)
-            {
-                // New Vegas stops the fatigue at fMinFatigue (0x8811E0-0x881243): no change once it is there, and no
-                // more than down to it. Fallout 3 has neither the setting nor the floor (0x6F5330).
-                if (const std::optional<double> floor = values.minFatigue())
-                {
-                    const double now = values.current(call.mReference, value);
-                    if (now <= *floor)
-                        return 0.0;
-                    amount = std::min(amount, now - *floor);
-                }
-            }
             if (value != ActorValue::health)
             {
                 values.damage(call.mReference, value, amount);

@@ -264,4 +264,56 @@ namespace FalloutScript
     {
         SaveAccess<OpenStates>::read(states, in, version);
     }
+
+    void writeBodyPoses(const BodyPoses& poses, SaveWriter& out)
+    {
+        const auto write = [&out](const auto& values) {
+            for (const float value : values)
+                out.f32(value);
+        };
+        out.count(poses.size());
+        for (const auto& [reference, bodies] : poses)
+        {
+            out.form(reference);
+            out.count(bodies.size());
+            for (const Ragdoll::BodyPose& body : bodies)
+            {
+                write(body.mPosition);
+                write(body.mRotation);
+                out.boolean(body.mActive);
+                if (!body.mActive)
+                    continue;
+                write(body.mLinearVelocity);
+                write(body.mAngularVelocity);
+            }
+        }
+    }
+
+    BodyPoses readBodyPoses(SaveReader& in, std::uint32_t)
+    {
+        const auto read = [&in](auto& values) {
+            for (float& value : values)
+                value = in.f32();
+        };
+        BodyPoses result;
+        const std::size_t count = in.count(4 + 4);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const std::optional<FormId> reference = in.form();
+            std::vector<Ragdoll::BodyPose> bodies(in.count(7 * 4 + 1));
+            for (Ragdoll::BodyPose& body : bodies)
+            {
+                read(body.mPosition);
+                read(body.mRotation);
+                body.mActive = in.boolean();
+                if (!body.mActive)
+                    continue;
+                read(body.mLinearVelocity);
+                read(body.mAngularVelocity);
+            }
+            if (reference)
+                result[*reference] = std::move(bodies);
+        }
+        return result;
+    }
 }

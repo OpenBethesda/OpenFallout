@@ -65,6 +65,8 @@ namespace
     class Records : public FalloutScript::ActorRecords, public FalloutScript::ItemRecords
     {
     public:
+        std::set<FormId> mScripted;
+        bool hasScript(FormId item) override { return mScripted.count(item) != 0; }
         bool initialItems(FormId, std::vector<std::pair<FormId, int>>&) override { return true; }
         std::map<FormId, std::vector<std::pair<FormId, int>>> mFactions;
         bool initialFactions(FormId actor, std::vector<std::pair<FormId, int>>& factions) override
@@ -100,6 +102,35 @@ namespace
         }
     };
 
+    TEST(FalloutScriptSaveCharactersTest, the_numbers_of_the_copies_with_scripts_come_back_and_are_not_given_again)
+    {
+        Records records;
+        records.mScripted = { pistol };
+        ActorState state(records);
+        state.addItem(guard, pistol, 2);
+        const auto copies = state.scriptCopies(guard);
+        ASSERT_EQ(copies.size(), 2u);
+
+        SaveWriter out;
+        FalloutScript::writeActors(state, out);
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_THAT(loaded.scriptHolders(), testing::ElementsAre(guard));
+        std::set<std::uint32_t> numbers;
+        for (const auto& copy : loaded.scriptCopies(guard))
+            numbers.insert(copy.mScript);
+        EXPECT_THAT(numbers, testing::UnorderedElementsAre(copies[0].mScript, copies[1].mScript));
+        const auto changes = loaded.takeChanges();
+        ASSERT_EQ(changes.size(), 1u);
+        EXPECT_EQ(changes[0].mScripts.size(), 2u);
+
+        loaded.addItem(raider, pistol, 1);
+        ASSERT_EQ(loaded.scriptCopies(raider).size(), 1u);
+        EXPECT_EQ(numbers.count(loaded.scriptCopies(raider)[0].mScript), 0u);
+    }
+
     TEST(FalloutScriptSaveCharactersTest, what_scripts_gave_and_took_and_who_died_comes_back)
     {
         Records records;
@@ -114,15 +145,21 @@ namespace
         // The deaths and item changes that nobody has asked for yet are kept too
         state.addItem(player, mentats, 1);
 
-        // The same bytes are written again by what was read: the order is that of the keys
+        // What was read twice is written as the first time: each load turns the list of items round (0x4D3E60)
         ActorState loaded(records);
         SaveWriter out;
         FalloutScript::writeActors(state, out);
         SaveReader in(out.bytes());
         FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
         EXPECT_TRUE(in.atEnd());
+        SaveWriter turned;
+        FalloutScript::writeActors(loaded, turned);
+        EXPECT_NE(turned.bytes(), out.bytes());
+        ActorState twice(records);
+        SaveReader turnedIn(turned.bytes());
+        FalloutScript::readActors(twice, turnedIn, FalloutScript::actorsSectionVersion);
         SaveWriter again;
-        FalloutScript::writeActors(loaded, again);
+        FalloutScript::writeActors(twice, again);
         EXPECT_EQ(again.bytes(), out.bytes());
         EXPECT_EQ(loaded.itemCount(guard, pistol), 2);
         EXPECT_EQ(loaded.itemCount(guard, stimpak), 2);
@@ -138,6 +175,41 @@ namespace
         EXPECT_EQ(deaths[0].mActor, raider);
         EXPECT_EQ(deaths[0].mKiller, guard);
         EXPECT_FALSE(loaded.takeChanges().empty());
+    }
+
+    TEST(FalloutScriptSaveCharactersTest, the_owners_of_copies_come_back_and_an_older_save_has_none)
+    {
+        Records records;
+        ActorState state(records);
+        state.addItem(guard, stimpak, 3);
+        state.stampOwner(guard, stimpak, raider, 2);
+        SaveWriter out;
+        FalloutScript::writeActors(state, out);
+        ActorState loaded(records);
+        SaveReader in(out.bytes());
+        FalloutScript::readActors(loaded, in, FalloutScript::actorsSectionVersion);
+        EXPECT_TRUE(in.atEnd());
+        EXPECT_EQ(loaded.owners(guard, stimpak), (std::map<FormId, int>{ { raider, 2 } }));
+
+        // As version 2 wrote it: the counts, and no owners
+        SaveWriter older;
+        older.count(1); // holders
+        older.form(guard);
+        older.boolean(true); // items known
+        older.boolean(true); // factions known
+        older.count(1); // items
+        older.form(stimpak);
+        older.i32(3);
+        for (int i = 0; i < 10; ++i)
+            older.count(0); // item edits, factions, their edits; dead, start known, killers, limbs, deaths, changes
+        std::string bytes = older.bytes();
+        bytes.resize(bytes.size() - 4);
+        ActorState fromOlder(records);
+        SaveReader olderIn(bytes);
+        FalloutScript::readActors(fromOlder, olderIn, 2);
+        EXPECT_TRUE(olderIn.atEnd());
+        EXPECT_EQ(fromOlder.itemCount(guard, stimpak), 3);
+        EXPECT_TRUE(fromOlder.owners(guard, stimpak).empty());
     }
 
     TEST(FalloutScriptSaveCharactersTest, a_death_that_waits_keeps_the_weapon_of_the_blow_that_killed)
@@ -317,6 +389,7 @@ namespace
         EXPECT_EQ(equipment.equip(guard, cartridge), Equipment::Outcome::Equipped);
         EXPECT_EQ(equipment.equip(guard, vest), Equipment::Outcome::Equipped);
         equipment.setWeaponDrawn(guard, true);
+        equipment.setPowerArmorTraining(true);
 
         // The items are those of the actors section, which is read first
         SaveWriter items;
@@ -328,15 +401,26 @@ namespace
         SaveReader itemsIn(items.bytes());
         FalloutScript::readActors(otherState, itemsIn, FalloutScript::actorsSectionVersion);
         SaveReader in(out.bytes());
-        FalloutScript::readEquipment(loaded, in, 1);
+        FalloutScript::readEquipment(loaded, in, FalloutScript::equipmentSectionVersion);
         EXPECT_TRUE(in.atEnd());
         EXPECT_EQ(loaded.weapon(guard), pistol);
         EXPECT_EQ(loaded.ammo(guard), cartridge);
         EXPECT_THAT(loaded.armor(guard), ElementsAre(vest));
         EXPECT_TRUE(loaded.weaponDrawn(guard));
+        EXPECT_TRUE(loaded.powerArmorTraining());
         SaveWriter again;
         FalloutScript::writeEquipment(loaded, again);
         EXPECT_EQ(again.bytes(), out.bytes());
+
+        // A save of version 1 ends before the power armor flag, and the player has no training then
+        const std::string& bytes = out.bytes();
+        SaveReader oldIn(std::string_view(bytes).substr(0, bytes.size() - 1));
+        Equipment fromOld(records, otherState);
+        fromOld.setPowerArmorTraining(true);
+        FalloutScript::readEquipment(fromOld, oldIn, 1);
+        EXPECT_TRUE(oldIn.atEnd());
+        EXPECT_EQ(fromOld.weapon(guard), pistol);
+        EXPECT_FALSE(fromOld.powerArmorTraining());
     }
 
     TEST(FalloutScriptSaveCharactersTest, the_actor_values_that_scripts_changed_come_back)
@@ -759,9 +843,9 @@ namespace
         SaveReader itemsIn(items.bytes());
         FalloutScript::readActors(otherState, itemsIn, FalloutScript::actorsSectionVersion);
         SaveReader wornIn(worn.bytes());
-        FalloutScript::readEquipment(loaded, wornIn, 1);
+        FalloutScript::readEquipment(loaded, wornIn, FalloutScript::equipmentSectionVersion);
         SaveReader wearIn(wear.bytes());
-        FalloutScript::readItemWear(otherState, loaded, otherReferences, wearIn, 1);
+        FalloutScript::readItemWear(otherState, loaded, otherReferences, wearIn, FalloutScript::itemWearSectionVersion);
         EXPECT_TRUE(wearIn.atEnd());
         EXPECT_EQ(otherReferences.condition(cube), 120);
         EXPECT_EQ(otherReferences.condition(door), 1000);
@@ -777,26 +861,34 @@ namespace
         EXPECT_EQ(again.bytes(), wear.bytes());
     }
 
-    TEST(FalloutScriptSaveCharactersTest, a_save_with_no_wear_has_every_item_at_full_health)
+    TEST(FalloutScriptSaveCharactersTest, the_condition_of_the_copies_of_an_older_save_goes_into_the_list)
     {
         Records records;
         Locks locks;
         ReferenceState references(locks);
-        ReferenceState otherReferences(locks);
         ActorState state(records);
         Equipment equipment(records, state);
-        state.addItem(guard, pistol, 2);
-        equipment.equip(guard, pistol);
+        state.addItem(guard, pistol, 3);
+        // As version 1 wrote it: the copies below full health, the weapon that is on, the references
         SaveWriter wear;
-        FalloutScript::writeItemWear(state, equipment, references, wear);
-        ActorState otherState(records);
-        Equipment loaded(records, otherState);
-        otherState.addItem(guard, pistol, 2);
+        wear.count(1);
+        wear.form(guard);
+        wear.count(1);
+        wear.form(pistol);
+        wear.count(1);
+        wear.i32(350);
+        wear.i32(2);
+        wear.count(0);
+        wear.count(0);
         SaveReader in(wear.bytes());
-        FalloutScript::readItemWear(otherState, loaded, otherReferences, in, 1);
+        FalloutScript::readItemWear(state, equipment, references, in, 1);
         EXPECT_TRUE(in.atEnd());
-        ASSERT_EQ(otherState.conditions(guard, pistol).size(), 1u);
-        EXPECT_EQ(otherState.conditions(guard, pistol).front().mCondition, 1000);
+        const std::vector<ActorState::ConditionStack> stacks = state.conditions(guard, pistol);
+        ASSERT_EQ(stacks.size(), 2u);
+        EXPECT_EQ(stacks[0].mCount, 1);
+        EXPECT_EQ(stacks[1].mCondition, 350);
+        EXPECT_EQ(stacks[1].mCount, 2);
+        EXPECT_EQ(state.itemCount(guard, pistol), 3);
     }
 
     TEST(FalloutScriptSaveCharactersTest, locks_destroyed_references_and_form_lists_come_back)

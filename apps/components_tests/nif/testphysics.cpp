@@ -121,6 +121,65 @@ namespace Nif
             EXPECT_EQ(body->mInfo.mRotation.w(), 0.8f);
         }
 
+        TEST_F(NifBhkRigidBodyTest, shouldLinkTheConstraintsOfABody)
+        {
+            NIFFile file(path);
+            const ToUTF8::StatelessUtf8Encoder* const encoder = nullptr;
+            Reader reader(file, encoder);
+
+            std::ostringstream stream;
+
+            writeString("Gamebryo File Format, Version 20.2.0.7\n", stream);
+            writeUInt32(NIFStream::generateVersion(20, 2, 0, 7), stream);
+            writeUInt8(1, stream); // little endian
+            writeUInt32(11, stream); // user version
+            writeUInt32(2, stream); // records
+            writeUInt32(34, stream); // Fallout 3
+            writeUInt8SizedString("author", stream);
+            writeUInt8SizedString("process_script", stream);
+            writeUInt8SizedString("export_script", stream);
+            writeUInt16(2, stream);
+            writeUInt32SizedString("bhkRigidBody", stream);
+            writeUInt32SizedString("bhkBallAndSocketConstraint", stream);
+            writeUInt16(0, stream); // the types of the records
+            writeUInt16(1, stream);
+            writeZeros(2 * 4, stream); // their sizes, which are not used
+            writeUInt32(0, stream); // no strings
+            writeUInt32(0, stream);
+            writeUInt32(0, stream); // no groups
+
+            // The body, all zeros but for its shape (none) and its one constraint
+            writeUInt32(0xFFFFFFFF, stream);
+            writeZeros(4 + 4 + 1 + 3 + 12 + 4 + 4 * 5 + 16 * 2, stream);
+            writeZeros(16 * 2 + 48 + 16 + 4 * 3 + 4 + 4 + 4 * 3 + 4 + 12, stream);
+            writeUInt32(1, stream);
+            writeUInt32(1, stream);
+            writeUInt32(0, stream); // body flags
+
+            // The constraint: two bodies (here the same one), the priority, the two pivots
+            writeUInt32(2, stream);
+            writeUInt32(0, stream);
+            writeUInt32(0, stream);
+            writeUInt32(1, stream);
+            writeZeros(16 * 2, stream);
+            writeUInt32(0, stream); // no roots
+
+            const std::string buffer = stream.str();
+
+            std::unique_ptr<std::istringstream> input = std::make_unique<std::istringstream>(buffer);
+            input->exceptions(std::ios::failbit | std::ios_base::badbit);
+
+            reader.parse(std::move(input));
+
+            const auto* const body = dynamic_cast<const bhkRigidBody*>(reader.getRecord(0));
+            ASSERT_NE(body, nullptr);
+            ASSERT_EQ(body->mConstraints.size(), 1);
+            EXPECT_EQ(body->mConstraints[0].getPtr(), reader.getRecord(1));
+            const auto* const constraint = dynamic_cast<const bhkConstraint*>(reader.getRecord(1));
+            ASSERT_NE(constraint, nullptr);
+            EXPECT_EQ(constraint->mInfo.mEntityA.getPtr(), body);
+        }
+
         TEST_F(NifBhkRigidBodyTest, shouldReadTheMatrixOfATransformShapeWithItsTranslationInTheLastRow)
         {
             NIFFile file(path);

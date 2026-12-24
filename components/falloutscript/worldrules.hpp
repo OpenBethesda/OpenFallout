@@ -302,18 +302,22 @@ namespace FalloutScript::World
         Vec3 mAngle{};
     };
 
-    /// GetStartingPos and GetStartingAngle: the pose a reference had when its record was loaded (a reference that was
-    /// made while the game runs has the pose it had when it was first asked). SetAtStart sets it to the pose the
-    /// reference has now (the executable's own effect, FalloutNV.exe 0x5C0BF0: the start extra is rewritten from the
-    /// current pose). It can be used from any thread.
+    /// GetStartingPos and GetStartingAngle: the pose an object took at its first post-load (REFR vfunc 0x88), or that
+    /// it has when it is first asked (the getters make the start extra 0x0F from the current pose, 0x430780).
+    /// SetAtStart sets it to the pose the reference has now (FalloutNV.exe 0x5C0BF0). Nothing of it is saved. It can
+    /// be used from any thread.
     class StartingPoses
     {
     public:
         void clear();
-        /// The pose the reference started in; `current` tells where it is now and is only called for a reference that has
-        /// not been looked at, and that the record does not place
+        /// The pose the reference started in, made from `current` (where it is now) when it has none, or from
+        /// `recorded` (where its record places it) when the world cannot say
         std::optional<Pose> poseOf(FormId reference, const std::optional<Pose>& recorded, const std::function<std::optional<Pose>()>& current);
         void setToNow(FormId reference, const Pose& now);
+        /// The start the reference has, without making one (0x561DF0, which SetPos's store reads)
+        std::optional<Pose> find(FormId reference);
+        /// The object is gone (a reference of a file that is not persistent, whose cell was let go)
+        void forget(FormId reference);
 
     private:
         std::mutex mMutex;
@@ -370,8 +374,9 @@ namespace FalloutScript::World
     /// controller's 10, so 5
     double actorSizeResult(double size);
 
-    /// The mask that RedeemCode, RevokeCode and IsCodeRedeemed work on: a code is kept by its name in lower case
-    std::string codeKey(std::string_view code);
+    /// The bit of a code in the mask that RedeemCode, RevokeCode and IsCodeRedeemed work on (FalloutNV.exe 0xA261A0):
+    /// Classic 1, Tribal 2, Caravan 4, Mercenary 8, compared without case (_stricmp); 0 for any other
+    std::uint32_t codeBit(std::string_view code);
 }
 
 #endif

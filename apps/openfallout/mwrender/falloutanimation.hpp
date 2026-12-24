@@ -23,10 +23,14 @@ namespace OFRender
     /// suffix is given back as it is.
     std::string falloutFirstPersonModel(std::string_view model);
 
-    /// Whether a part of a character is one that the first person sees: a hand, or the Pip-Boy glove that stands in the
-    /// place of the left one (`hand` says that the part is a hand of the race). The rest of the body stays behind the
-    /// player's eyes.
-    bool falloutIsFirstPersonPart(bool hand, std::string_view model);
+    /// Whether what is in a biped slot is one that the first person sees: 2 to 6, the body, the hands, the weapon and
+    /// the Pip-Boy (NV 0x4AC1E0)
+    bool falloutIsFirstPersonPart(int slot);
+
+    /// Whether a skinned shape of a worn or bare part is kept, by its name (NV 0x4AD4A0): the first person has no
+    /// `UpperBody` shapes, which leaves the arms, and of the shapes with `PipBoyOn` and `PipBoyOff` in their name one
+    /// kind is there, as something is in the slot of the Pip-Boy or not
+    bool falloutKeepsShape(std::string_view name, bool firstPerson, bool pipBoy);
 
     /// The animation a character plays when it stands, chosen among the paths of the files in the folder of its
     /// skeleton (lower case, as the virtual file system lists them, files of folders below that one included): the file
@@ -45,12 +49,13 @@ namespace OFRender
     /// The files `mtforward.kf` (walking) and `mtfastforward.kf` (running) among the paths of the files in the folder
     /// of the skeleton of a character (lower case, as the virtual file system lists them, files of folders below that
     /// one included). They are in the folder `locomotion` below that of the skeleton or in one below it: a folder named
-    /// for the sex of the character comes first, then `locomotion` itself, then any other, except those named for
-    /// children and for the hurt, which hold the movements of those. Some creatures name the movements otherwise:
-    /// when the usual file is not there, the walk is `mtfoward` (a misspelling in the files of the deathclaw),
-    /// `forwardwalk`, `forward` or `h2hforward`, the run `fastforward` or `h2hfastforward`, and when none of those is
-    /// there, the first file whose name has "forward" in it (and "fast" in it for the run, and not "fast", "run" or
-    /// "sprint" for the walk). Empty for a file that is not there.
+    /// for the sex of the character comes first, then `locomotion` itself and the folder of the skeleton (where a
+    /// robot, a radroach or a bloatfly has its movements), then any other, except those named for children and for the
+    /// hurt, which hold the movements of those. Some creatures name the movements otherwise: when the usual file is not
+    /// there, the walk is `mtfoward` (a misspelling in the files of the deathclaw), `forwardwalk`, `forward` or
+    /// `h2hforward`, the run `fastforward` or `h2hfastforward`, and when none of those is there, the first file of
+    /// `locomotion` whose name has "forward" in it (and "fast" in it for the run, and not "fast", "run" or "sprint" for
+    /// the walk). Empty for a file that is not there.
     FalloutLocomotion chooseFalloutLocomotion(
         std::string_view folder, const std::vector<std::string>& files, bool female);
 
@@ -68,6 +73,11 @@ namespace OFRender
     /// and the one it was in unless the other has clearly more (a character that turns while it walks does not flicker
     /// between two of them).
     FalloutDirection chooseFalloutDirection(float forward, float side, FalloutDirection current);
+
+    /// Whether the folder has the plain file of the way, the one with no weapon's letters (`mtbackward.kf`): what the
+    /// executables ask of an actor's animations with the bare group number (NV 0x494710 with 4, 5 and 6)
+    bool hasFalloutPlainMove(
+        std::string_view folder, FalloutDirection direction, bool female, const std::vector<std::string>& files);
 
     /// The animation file for one way of moving, among the paths of the files in the folder of the skeleton of a
     /// character (lower case, as the virtual file system lists them, files of folders below that one included). The

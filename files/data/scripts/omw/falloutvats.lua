@@ -914,8 +914,9 @@ end
 
 -- On the pad the right trigger queues the attack on the part (the games' own: the file puts Select on it) and A accepts the
 -- queue (the file's Accept, Enter here; the games' help says "Use: attack your target, A: accept your actions, B: cancel an
--- attack"); Y queues too and X carries the queue out, which were the port's first buttons. The left bumper opens the screen
--- and picks the part while it is open, the right bumper picks the character (A clicks where the pointer is while the
+-- attack"); Y queues too and X carries the queue out, which were the port's first buttons. The right bumper opens the
+-- screen (the games' pad table, FalloutNV.exe 0xA24E97: code 14 is the control of V.A.T.S.; the left bumper changes the
+-- view there), the left bumper picks the part while it is open, the right bumper picks the character (A clicks where the pointer is while the
 -- pad holds no pick, and where nothing takes the click it queues the attack as the attack control does)
 local function padActive()
     return isOpen() and I.UI.getMode() == 'Interface' and not messageOpen()
@@ -930,7 +931,7 @@ local function onPad(button)
     if messageOpen() then
         return
     end
-    if not isOpen() and not modeOpen and button == input.CONTROLLER_BUTTON.LeftShoulder then
+    if not isOpen() and not modeOpen and button == input.CONTROLLER_BUTTON.RightShoulder then
         if I.UI.getMode() == nil and not running and controlsAllowed() then
             pad.log('vats', button, 'open')
             open()
