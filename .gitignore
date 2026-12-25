@@ -49,6 +49,7 @@ resources
 /openfallout_*_benchmark
 
 ## generated objects
+scripts/openfallout/round/rounds/.guard-*.json
 apps/openfallout/config.hpp
 apps/launcher/ui_contentselector.h
 apps/launcher/ui_settingspage.h
