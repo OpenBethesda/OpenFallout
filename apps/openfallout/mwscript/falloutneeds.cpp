@@ -214,7 +214,8 @@ namespace OFScript
             facts.mOverencumbered = stats.mWeight > stats.mMaxWeight;
             facts.mTravelWhileOverencumbered
                 = isNewVegas() && mPerks.apply(FalloutScript::EntryPoint::travelOverencumbered, mPlayer, 0.0) >= 1.0;
-            facts.mSpent = mActorValues.current(mPlayer, AV::fatigue) < 1 || mActorValues.current(mPlayer, AV::health) < 1;
+            facts.mSpent = mActorValues.current(mPlayer, AV::fatigue) < 1
+                || FalloutScript::outOfHealth(mActorValues.current(mPlayer, AV::health));
             // The place the records forbid to travel from (0x544520): an interior unless the flag "can travel from here" of
             // its cell is set (the flag the plugin code names CELL_NoTravel); outside, a cell that has the flag, or else a
             // worldspace that has the flag that forbids it

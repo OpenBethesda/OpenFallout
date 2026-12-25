@@ -43,6 +43,9 @@ hooks {
             ["a measured action settles first"] {
                 check = "python3 scripts/openfallout/check_measured_action.py"
             }
+            ["actor death uses outOfHealth"] {
+                check = "python3 CI/check_actor_death.py"
+            }
         }
     }
 }
